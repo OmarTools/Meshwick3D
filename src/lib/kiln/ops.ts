@@ -1,0 +1,576 @@
+import { boundsSize, nodeWorldBox } from "./bounds";
+import { aimCamera } from "./camera";
+import { buildRecipe } from "./recipes";
+import { KIT_MATERIAL } from "./kits";
+import { LOWPOLY_LOOK, isLowpoly, parseCustomMesh } from "./lowpoly";
+import { withPivot } from "./pivot";
+import { isShader } from "./shaders";
+import {
+  NODE_CAP,
+  clamp,
+  coerceCall,
+  defaultParams,
+  describeScene,
+  estimateTris,
+  isEnvironment,
+  isExtrude,
+  isKit,
+  isLathe,
+  isPrimitive,
+  isRecipe,
+  material,
+  mergeMaterial,
+  sanitizeScene,
+  vec3,
+  type MaterialSpec,
+  type Primitive,
+  type SceneDoc,
+  type SceneNode,
+  type ToolCall,
+  type Vec3,
+} from "./types";
+
+export type ApplyResult = { scene: SceneDoc; note: string; ok?: boolean };
+
+function nid(): string {
+  return `n${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function cleanName(value: unknown, fallback: string): string {
+  if (typeof value !== "string" || !value.trim()) return fallback;
+  return value.trim().slice(0, 48);
+}
+
+function readSize(args: Record<string, unknown>): number {
+  return typeof args.size === "number" && Number.isFinite(args.size) ? args.size : 1;
+}
+
+function withDims(shape: Primitive, args: Record<string, unknown>): Record<string, number> {
+  const params = defaultParams(shape, readSize(args));
+  if (shape === "box" || shape === "plane") {
+    if (typeof args.width === "number") params.width = args.width;
+    if (typeof args.height === "number") params.height = args.height;
+    if (typeof args.depth === "number") params.depth = args.depth;
+  }
+  if (typeof args.radius === "number") {
+    params.radius = args.radius;
+    if (shape === "cylinder") {
+      params.radiusTop = args.radius;
+      params.radiusBottom = args.radius;
+    }
+  }
+  if (typeof args.height === "number" && (shape === "cylinder" || shape === "cone" || shape === "capsule")) {
+    params.height = args.height;
+    if (shape === "capsule") params.length = args.height;
+  }
+  for (const key of Object.keys(params)) {
+    const n = params[key];
+    if (n !== undefined) params[key] = Math.min(24, Math.max(0.02, n));
+  }
+  return params;
+}
+
+function place(args: Record<string, unknown>, fallback: Vec3): Vec3 {
+  return vec3(args.position, -40, 40) ?? fallback;
+}
+
+function yaw(args: Record<string, unknown>): Vec3 {
+  const rot = vec3(args.rotation, -720, 720);
+  if (rot) return rot;
+  const y = typeof args.yaw === "number" && Number.isFinite(args.yaw) ? args.yaw : 0;
+  return [0, y, 0];
+}
+
+function readScale(args: Record<string, unknown>): Vec3 {
+  const s = vec3(args.scale, -30, 30);
+  if (s) return s.map((n) => (Math.abs(n) < 0.05 ? 0.05 : n)) as Vec3;
+  const u = typeof args.uniformScale === "number" ? args.uniformScale : 1;
+  const n = Math.min(30, Math.max(0.05, Number.isFinite(u) ? u : 1));
+  return [n, n, n];
+}
+
+function addNode(scene: SceneDoc, node: SceneNode): ApplyResult {
+  if (scene.nodes.length >= NODE_CAP) return { scene, note: "node cap reached (72)", ok: false };
+  return { scene: { ...scene, nodes: [...scene.nodes, node] }, note: `added ${node.name}` };
+}
+
+function makeNode(
+  kind: SceneNode["kind"],
+  shape: string,
+  name: string,
+  args: Record<string, unknown>,
+  mat: MaterialSpec,
+  params: Record<string, number>,
+  fallback: Vec3,
+): SceneNode {
+  return {
+    id: nid(),
+    name: cleanName(args.name, name),
+    kind,
+    shape,
+    params,
+    position: place(args, fallback),
+    rotation: yaw(args),
+    scale: readScale(args),
+    pivot: [0, 0, 0],
+    material: mergeMaterial(mat, args.material),
+    visible: true,
+  };
+}
+
+function find(scene: SceneDoc, id: unknown): SceneNode | undefined {
+  if (typeof id !== "string") return undefined;
+  return scene.nodes.find((node) => node.id === id);
+}
+
+function mapNode(scene: SceneDoc, id: string, fn: (node: SceneNode) => SceneNode): SceneDoc {
+  return { ...scene, nodes: scene.nodes.map((node) => (node.id === id ? fn(node) : node)) };
+}
+
+export function applyTool(scene: SceneDoc, tool: string, args: Record<string, unknown> = {}, depth = 0): ApplyResult {
+  switch (tool) {
+    case "kiln_get_scene":
+      return { scene, note: describeScene(scene) };
+    case "kiln_load_scene": {
+      const loaded = sanitizeScene(args.scene);
+      return { scene: loaded, note: `scene loaded: ${loaded.nodes.length} nodes` };
+    }
+    case "kiln_clear":
+      return { scene: { ...scene, nodes: [], lights: [], groups: [] }, note: "cleared" };
+    case "kiln_set_environment": {
+      if (typeof args.environment !== "string" || !isEnvironment(args.environment)) {
+        return { scene, note: "unknown environment", ok: false };
+      }
+      return { scene: { ...scene, environment: args.environment }, note: `environment ${args.environment}` };
+    }
+    case "kiln_add_primitive": {
+      if (typeof args.shape !== "string" || !isPrimitive(args.shape)) return { scene, note: "unknown primitive", ok: false };
+      const count = scene.nodes.length;
+      const slot: Vec3 = [((count % 4) - 1.5) * 1.35, 0, Math.floor(count / 4) * 1.35];
+      const node = makeNode("primitive", args.shape, args.shape, args, material(), withDims(args.shape, args), slot);
+      return addNode(scene, node);
+    }
+    case "kiln_add_kit": {
+      if (typeof args.kit !== "string" || !isKit(args.kit)) return { scene, note: "unknown kit", ok: false };
+      const count = scene.nodes.length;
+      const slot: Vec3 = [((count % 4) - 1.5) * 1.5, 0, Math.floor(count / 4) * 1.5];
+      const node = makeNode("kit", args.kit, args.kit, args, material(KIT_MATERIAL[args.kit]), {}, slot);
+      return addNode(scene, node);
+    }
+    case "kiln_add_lathe": {
+      const preset = args.preset ?? args.shape;
+      if (typeof preset !== "string" || !isLathe(preset)) return { scene, note: "unknown lathe", ok: false };
+      const node = makeNode("lathe", preset, preset, args, material({ roughness: 0.4 }), {}, [0, 0, 0]);
+      return addNode(scene, node);
+    }
+    case "kiln_add_extrude": {
+      const preset = args.preset ?? args.shape;
+      if (typeof preset !== "string" || !isExtrude(preset)) return { scene, note: "unknown extrude", ok: false };
+      const node = makeNode("extrude", preset, preset, args, material(), {}, [0, 0, 0]);
+      return addNode(scene, node);
+    }
+    case "kiln_add_lowpoly": {
+      const preset = typeof args.preset === "string" ? args.preset : typeof args.shape === "string" ? args.shape : "";
+      const count = scene.nodes.length;
+      const slot: Vec3 = [((count % 4) - 1.5) * 1.7, 0, Math.floor(count / 4) * 1.7];
+      if (isLowpoly(preset)) {
+        const look = LOWPOLY_LOOK[preset];
+        const node = makeNode(
+          "lowpoly",
+          preset,
+          preset,
+          args,
+          material({
+            color: look.color,
+            ...(look.texture ? { texture: look.texture as MaterialSpec["texture"] } : {}),
+            metalness: look.metalness,
+            roughness: look.roughness,
+          }),
+          {},
+          slot,
+        );
+        return addNode(scene, node);
+      }
+      const mesh = parseCustomMesh(args.vertices ?? args.positions, args.faces ?? args.indices);
+      if (!mesh) return { scene, note: "unknown lowpoly. Pass a preset, or vertices and triangle faces.", ok: false };
+      const node = makeNode("lowpoly", "custom", typeof args.name === "string" ? args.name : "mesh", args, material({ roughness: 0.72 }), {}, slot);
+      return addNode(scene, { ...node, mesh });
+    }
+    case "kiln_set_transform": {
+      const node = find(scene, args.id);
+      if (!node) return { scene, note: "node not found", ok: false };
+      return {
+        scene: mapNode(scene, node.id, (current) => ({
+          ...current,
+          position: vec3(args.position, -40, 40) ?? current.position,
+          rotation: vec3(args.rotation, -720, 720) ?? current.rotation,
+          scale: vec3(args.scale, -30, 30) ?? current.scale,
+        })),
+        note: `moved ${node.name}`,
+      };
+    }
+    case "kiln_set_pivot": {
+      const node = find(scene, args.id);
+      if (!node) return { scene, note: "node not found", ok: false };
+      const pivot = vec3(args.pivot, -40, 40);
+      if (!pivot) return { scene, note: "pivot must be [x, y, z]", ok: false };
+      return {
+        scene: mapNode(scene, node.id, (current) => withPivot(current, pivot)),
+        note: `pivot ${node.name} at ${pivot.map((n) => n.toFixed(2)).join(",")}`,
+      };
+    }
+    case "kiln_set_material": {
+      const node = find(scene, args.id);
+      if (!node) return { scene, note: "node not found", ok: false };
+      if (node.kind === "model") return { scene, note: "imported model materials are preserved", ok: false };
+      const partial = args.material ?? args;
+      return {
+        scene: mapNode(scene, node.id, (current) => ({ ...current, material: mergeMaterial(current.material, partial) })),
+        note: `material ${node.name}`,
+      };
+    }
+    case "kiln_set_shader": {
+      if (typeof args.shader !== "string" || !isShader(args.shader)) return { scene, note: "unknown shader" };
+      const patch = { shader: args.shader, ...(args.speed !== undefined ? { shaderSpeed: args.speed } : {}) };
+      const node = find(scene, args.id);
+      if (node?.kind === "model") return { scene, note: "imported model materials are preserved", ok: false };
+      if (!node) {
+        return {
+          scene: {
+            ...scene,
+            nodes: scene.nodes.map((item) => (item.kind === "model" ? item : { ...item, material: mergeMaterial(item.material, patch) })),
+          },
+          note: scene.nodes.length ? `shader ${args.shader} on ${scene.nodes.length}` : "no meshes to shade; add meshes first or pass id",
+          ok: scene.nodes.length > 0,
+        };
+      }
+      return {
+        scene: mapNode(scene, node.id, (current) => ({ ...current, material: mergeMaterial(current.material, patch) })),
+        note: `shader ${args.shader} on ${node.name}`,
+      };
+    }
+    case "kiln_camera": {
+      const camera = aimCamera(scene, args);
+      return {
+        scene: { ...scene, camera },
+        note: `camera d=${camera.distance.toFixed(2)} yaw=${camera.yaw.toFixed(0)} pitch=${camera.pitch.toFixed(0)}`,
+      };
+    }
+    case "kiln_rename": {
+      const node = find(scene, args.id);
+      if (!node) return { scene, note: "node not found", ok: false };
+      return {
+        scene: mapNode(scene, node.id, (current) => ({ ...current, name: cleanName(args.name, current.name) })),
+        note: `renamed ${node.name}`,
+      };
+    }
+    case "kiln_delete": {
+      const ids = new Set<string>();
+      const group = typeof args.group === "string" ? scene.groups.find((item) => item.id === args.group) : undefined;
+      if (typeof args.group === "string" && !group) return { scene, note: "group not found", ok: false };
+      if (group) for (const nodeId of group.nodeIds) ids.add(nodeId);
+      if (typeof args.id === "string") ids.add(args.id);
+      if (Array.isArray(args.ids)) for (const value of args.ids) if (typeof value === "string") ids.add(value);
+      if (!ids.size) return { scene, note: "pass id, ids, or group", ok: false };
+      const targets = scene.nodes.filter((node) => ids.has(node.id));
+      if (!targets.length) return { scene, note: "node not found", ok: false };
+      const targetIds = new Set(targets.map((node) => node.id));
+      const groups = scene.groups
+        .map((item) => ({ ...item, nodeIds: item.nodeIds.filter((nodeId) => !targetIds.has(nodeId)) }))
+        .filter((item) => item.nodeIds.length > 0);
+      return {
+        scene: { ...scene, nodes: scene.nodes.filter((node) => !targetIds.has(node.id)), groups },
+        note: `deleted ${targets.length} mesh${targets.length === 1 ? "" : "es"}`,
+      };
+    }
+    case "kiln_group": {
+      const ids = new Set<string>();
+      if (typeof args.id === "string") ids.add(args.id);
+      if (Array.isArray(args.ids)) for (const value of args.ids) if (typeof value === "string") ids.add(value);
+      for (const nodeId of ids) {
+        if (!scene.nodes.some((node) => node.id === nodeId)) ids.delete(nodeId);
+      }
+      if (ids.size < 2) return { scene, note: "group needs at least two existing nodes", ok: false };
+      const groups = scene.groups
+        .map((item) => ({ ...item, nodeIds: item.nodeIds.filter((nodeId) => !ids.has(nodeId)) }))
+        .filter((item) => item.nodeIds.length > 0);
+      if (groups.length >= 24) return { scene, note: "group cap reached (24)", ok: false };
+      const group = {
+        id: nid(),
+        name: cleanName(args.name, `Assembly ${groups.length + 1}`),
+        nodeIds: [...ids],
+      };
+      return {
+        scene: { ...scene, groups: [...groups, group] },
+        note: `grouped ${ids.size} meshes as ${group.name} (${group.id})`,
+      };
+    }
+    case "kiln_ungroup": {
+      const groupId = typeof args.group === "string" ? args.group : typeof args.id === "string" ? args.id : "";
+      const group = scene.groups.find((item) => item.id === groupId);
+      if (!group) return { scene, note: "group not found", ok: false };
+      return {
+        scene: { ...scene, groups: scene.groups.filter((item) => item.id !== group.id) },
+        note: `ungrouped ${group.name}`,
+      };
+    }
+    case "kiln_transform_nodes": {
+      const group = typeof args.group === "string" ? scene.groups.find((item) => item.id === args.group) : undefined;
+      if (typeof args.group === "string" && !group) return { scene, note: "group not found", ok: false };
+      const ids = new Set<string>(group ? group.nodeIds : []);
+      if (typeof args.id === "string") ids.add(args.id);
+      if (Array.isArray(args.ids)) for (const value of args.ids) if (typeof value === "string") ids.add(value);
+      const targets = scene.nodes.filter((node) => ids.has(node.id));
+      if (!targets.length) return { scene, note: "node or group not found", ok: false };
+      const offset = vec3(args.offset, -40, 40) ?? [0, 0, 0];
+      const rotateY = clamp(args.rotateY, -360, 360, 0);
+      const scaleBy = clamp(args.scaleBy, 0.05, 20, 1);
+      if (offset.every((n) => n === 0) && rotateY === 0 && scaleBy === 1) {
+        return { scene, note: "nothing to transform; pass offset, rotateY, or scaleBy", ok: false };
+      }
+      const pivot =
+        vec3(args.pivot, -40, 40) ??
+        ([
+          targets.reduce((sum, node) => sum + node.position[0], 0) / targets.length,
+          targets.reduce((sum, node) => sum + node.position[1], 0) / targets.length,
+          targets.reduce((sum, node) => sum + node.position[2], 0) / targets.length,
+        ] as Vec3);
+      const rad = (rotateY * Math.PI) / 180;
+      const cos = Math.cos(rad);
+      const sin = Math.sin(rad);
+      const targetIds = new Set(targets.map((node) => node.id));
+      const next = scene.nodes.map((node) => {
+        if (!targetIds.has(node.id)) return node;
+        let [x, y, z] = node.position;
+        if (scaleBy !== 1) {
+          x = pivot[0] + (x - pivot[0]) * scaleBy;
+          y = pivot[1] + (y - pivot[1]) * scaleBy;
+          z = pivot[2] + (z - pivot[2]) * scaleBy;
+        }
+        if (rotateY !== 0) {
+          const dx = x - pivot[0];
+          const dz = z - pivot[2];
+          x = pivot[0] + dx * cos - dz * sin;
+          z = pivot[2] + dx * sin + dz * cos;
+        }
+        x = Math.min(40, Math.max(-40, x + offset[0]));
+        y = Math.min(40, Math.max(-40, y + offset[1]));
+        z = Math.min(40, Math.max(-40, z + offset[2]));
+        return {
+          ...node,
+          position: [x, y, z] as Vec3,
+          rotation: [
+            node.rotation[0],
+            Math.min(720, Math.max(-720, node.rotation[1] + rotateY)),
+            node.rotation[2],
+          ] as Vec3,
+          scale: [
+            Math.min(30, Math.max(-30, node.scale[0] * scaleBy)),
+            Math.min(30, Math.max(-30, node.scale[1] * scaleBy)),
+            Math.min(30, Math.max(-30, node.scale[2] * scaleBy)),
+          ] as Vec3,
+        };
+      });
+      return {
+        scene: { ...scene, nodes: next },
+        note: `transformed ${targets.length} mesh${targets.length === 1 ? "" : "es"}${group ? ` in ${group.name}` : ""}`,
+      };
+    }
+    case "kiln_duplicate": {
+      const node = find(scene, args.id);
+      if (!node) return { scene, note: "node not found", ok: false };
+      const offset = vec3(args.offset, -20, 20) ?? [0.8, 0, 0.45];
+      const copy: SceneNode = {
+        ...structuredClone(node),
+        id: nid(),
+        name: `${node.name} copy`.slice(0, 48),
+        position: [node.position[0] + offset[0], node.position[1] + offset[1], node.position[2] + offset[2]],
+      };
+      return addNode(scene, copy);
+    }
+    case "kiln_add_light": {
+      if (scene.lights.length >= 8) return { scene, note: "light cap reached", ok: false };
+      const light = {
+        id: nid(),
+        color: typeof args.color === "string" ? args.color : "#ffb15a",
+        intensity: typeof args.intensity === "number" ? args.intensity : 6,
+        position: vec3(args.position, -40, 40) ?? [0, 1.4, 0],
+        distance: typeof args.distance === "number" ? args.distance : 8,
+      };
+      const next = sanitizeScene({ ...scene, lights: [...scene.lights, light] });
+      return { scene: next, note: "light added" };
+    }
+    case "kiln_recipe": {
+      if (typeof args.recipe !== "string" || !isRecipe(args.recipe)) return { scene, note: "unknown recipe", ok: false };
+      const built = buildRecipe(args.recipe);
+      const origin = vec3(args.origin, -40, 40) ?? [0, 0, 0];
+      const stamped = built.nodes.map((item) => ({
+        ...item,
+        id: nid(),
+        position: [item.position[0] + origin[0], item.position[1] + origin[1], item.position[2] + origin[2]] as Vec3,
+      }));
+      const lights = built.lights.map((light) => ({
+        ...light,
+        id: nid(),
+        position: [light.position[0] + origin[0], light.position[1] + origin[1], light.position[2] + origin[2]] as Vec3,
+      }));
+      const cleared = args.replace === true ? { ...scene, nodes: [], lights: [] } : scene;
+      const env = typeof args.environment === "string" && isEnvironment(args.environment) ? args.environment : built.environment;
+      return {
+        scene: sanitizeScene({
+          ...cleared,
+          name: built.name,
+          environment: env,
+          nodes: [...cleared.nodes, ...stamped],
+          lights: [...cleared.lights, ...lights],
+        }),
+        note: `recipe ${built.name}`,
+      };
+    }
+    case "kiln_compose": {
+      if (depth > 0) return { scene, note: "nested compose ignored", ok: false };
+      const next = args.replace === true ? { ...scene, nodes: [], lights: [] } : scene;
+      const ops = Array.isArray(args.operations) ? args.operations.slice(0, 24) : [];
+      const notes: string[] = [];
+      const failures: string[] = [];
+      let current = next;
+      for (const raw of ops) {
+        const call: ToolCall | null = coerceCall(raw);
+        if (!call || call.tool === "kiln_compose") continue;
+        const result = applyTool(current, call.tool, call.arguments, depth + 1);
+        current = result.scene;
+        notes.push(result.note);
+        if (result.ok === false) failures.push(result.note);
+      }
+      if (typeof args.name === "string" && args.name.trim()) {
+        current = { ...current, name: cleanName(args.name, current.name) };
+      }
+      if (!ops.length) return { scene: current, note: "no operations", ok: false };
+      const summary = notes.filter(Boolean).slice(0, 8).join("; ");
+      const suffix = failures.length ? ` — failed: ${failures.slice(0, 4).join("; ")}` : "";
+      return { scene: current, note: (summary || `composed ${ops.length}`) + suffix, ok: failures.length === 0 };
+    }
+    case "kiln_screenshot":
+    case "kiln_turntable":
+      return { scene, note: `${tool} must be its own call, not inside compose`, ok: false };
+    case "kiln_repeat": {
+      const node = find(scene, args.id);
+      if (!node) return { scene, note: "node not found", ok: false };
+      if (node.kind === "model") return { scene, note: "repeat is not available for imported models; use kiln_duplicate instead", ok: false };
+      const mode = args.mode === "grid" || args.mode === "ring" ? args.mode : "line";
+      const requested = Math.round(clamp(args.count, 1, 24, 3));
+      const room = NODE_CAP - scene.nodes.length;
+      const count = Math.min(requested, room);
+      if (count < 1) return { scene, note: "node cap reached (72)", ok: false };
+      const size = boundsSize(node);
+      const spacing = clamp(args.spacing, 0.1, 12, Math.max(size[0], size[2]) + 0.3);
+      const axis = args.axis === "z" ? 2 : 0;
+      const columns = Math.round(clamp(args.columns, 1, 12, Math.max(1, Math.ceil(Math.sqrt(count + 1)))));
+      const radius = clamp(args.radius, 0.2, 20, Math.max(1.2, Math.max(size[0], size[2]) * 1.5));
+      const faceCenter = args.faceCenter !== false;
+      let next = scene;
+      let added = 0;
+      for (let i = 1; i <= count; i += 1) {
+        if (next.nodes.length >= NODE_CAP) break;
+        const position: Vec3 = [...node.position];
+        let yawNow = node.rotation[1];
+        if (mode === "line") {
+          position[axis] += spacing * i;
+        } else if (mode === "grid") {
+          const col = i % columns;
+          const row = Math.floor(i / columns);
+          position[0] += col * spacing;
+          position[2] += row * spacing;
+        } else {
+          const angle = (i / count) * Math.PI * 2;
+          position[0] += Math.sin(angle) * radius;
+          position[2] += Math.cos(angle) * radius;
+          if (faceCenter) yawNow += (angle * 180) / Math.PI + 180;
+        }
+        next = {
+          ...next,
+          nodes: [
+            ...next.nodes,
+            {
+              ...node,
+              id: nid(),
+              name: `${node.name} ${i + 1}`.slice(0, 48),
+              position,
+              rotation: [node.rotation[0], yawNow, node.rotation[2]],
+            },
+          ],
+        };
+        added += 1;
+      }
+      const capped = added < requested ? ` (node cap ${NODE_CAP})` : "";
+      return { scene: next, note: `repeated ${node.name} ${added}× ${mode}${capped}` };
+    }
+    case "kiln_ground": {
+      const targetY = clamp(args.y, -20, 20, 0);
+      const ids = new Set<string>();
+      if (Array.isArray(args.ids)) {
+        for (const value of args.ids) if (typeof value === "string") ids.add(value);
+      }
+      if (typeof args.id === "string") ids.add(args.id);
+      const targets = scene.nodes.filter((node) => (ids.size ? ids.has(node.id) : node.visible));
+      if (!targets.length) return { scene, note: ids.size ? "node not found" : "no visible nodes to ground", ok: false };
+      const targetIds = new Set(targets.map((node) => node.id));
+      const next: SceneDoc = {
+        ...scene,
+        nodes: scene.nodes.map((node) => {
+          if (!targetIds.has(node.id)) return node;
+          const box = nodeWorldBox(node);
+          return { ...node, position: [node.position[0], node.position[1] + targetY - box.min[1], node.position[2]] };
+        }),
+      };
+      return { scene: next, note: `grounded ${targets.length} mesh${targets.length === 1 ? "" : "es"} at y=${targetY}` };
+    }
+    case "kiln_budget": {
+      const group = typeof args.group === "string" ? scene.groups.find((item) => item.id === args.group) : undefined;
+      if (typeof args.group === "string" && !group) return { scene, note: "group not found", ok: false };
+      const only = group
+        ? scene.nodes.filter((node) => group.nodeIds.includes(node.id))
+        : typeof args.id === "string"
+          ? scene.nodes.filter((node) => node.id === args.id)
+          : scene.nodes;
+      if (typeof args.id === "string" && !group && only.length === 0) return { scene, note: "node not found", ok: false };
+      const maxTris = typeof args.maxTriangles === "number" && Number.isFinite(args.maxTriangles) ? args.maxTriangles : only.length > 1 ? 8000 : 2000;
+      const lines: string[] = [];
+      let tris = 0;
+      let shaders = 0;
+      let minX = Infinity;
+      let minY = Infinity;
+      let minZ = Infinity;
+      let maxX = -Infinity;
+      let maxY = -Infinity;
+      let maxZ = -Infinity;
+      for (const node of only) {
+        const count = estimateTris(node);
+        tris += count;
+        if (node.material.shader !== "lit") shaders += 1;
+        const size = boundsSize(node);
+        const box = nodeWorldBox(node);
+        minX = Math.min(minX, box.min[0]);
+        minY = Math.min(minY, box.min[1]);
+        minZ = Math.min(minZ, box.min[2]);
+        maxX = Math.max(maxX, box.max[0]);
+        maxY = Math.max(maxY, box.max[1]);
+        maxZ = Math.max(maxZ, box.max[2]);
+        lines.push(
+          `- ${node.name} ${node.kind}:${node.shape} tris≈${count} size ${size.map((n) => n.toFixed(2)).join("×")}m shader=${node.material.shader}`,
+        );
+      }
+      const width = Number.isFinite(minX) ? maxX - minX : 0;
+      const height = Number.isFinite(minY) ? maxY - minY : 0;
+      const depth = Number.isFinite(minZ) ? maxZ - minZ : 0;
+      const warnings: string[] = [];
+      if (tris > maxTris) warnings.push(`over triangle budget (${tris} > ${maxTris})`);
+      if (shaders) warnings.push(`${shaders} game shader${shaders === 1 ? "" : "s"} will export as base color`);
+      if (!only.length) warnings.push("empty scene");
+      const head = `${only.length} mesh${only.length === 1 ? "" : "es"}, ≈${tris} tris, bounds ${width.toFixed(2)}×${height.toFixed(2)}×${depth.toFixed(2)}m. ${warnings.length ? warnings.join(". ") + "." : "Within budget."}`;
+      return { scene, note: [head, ...lines].join("\n") };
+    }
+    default:
+      return { scene, note: `unknown tool ${tool}`, ok: false };
+  }
+}

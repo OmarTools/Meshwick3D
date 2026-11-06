@@ -1,0 +1,33 @@
+# Dependencies
+node_modules/
+.node_modules.lock
+
+# Build output
+dist/
+.tanstack/
+.vercel/
+.output/
+*.tsbuildinfo
+
+# Local app state and logs
+.kiln/
+*.log
+
+# Environment and local secrets
+.env
+.env.*
+.dev.vars*
+!.env.example
+!.env.template
+
+# Tooling / workspace metadata
+.freebuff/
+.grok/
+.project_id
+.DS_Store
+Thumbs.db
+
+# Generated QA artifacts
+artifacts/
+screenshots/
+coverage/

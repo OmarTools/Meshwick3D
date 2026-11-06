@@ -1,0 +1,348 @@
+import { ENVIRONMENTS, EXTRUDES, KITS, LATHES, NODE_CAP, PRIMITIVES, RECIPES, TEXTURES } from "./types";
+import { LOWPOLY } from "./lowpoly";
+import { SHADERS } from "./shaders";
+
+const vec = {
+  type: "array",
+  items: { type: "number" },
+  minItems: 3,
+  maxItems: 3,
+  description: "Meters. Y is up. Position is the base center, so y=0 sits on the ground.",
+};
+
+const material = {
+  type: "object",
+  properties: {
+    color: { type: "string", description: "#rrggbb" },
+    accent: { type: "string" },
+    metalness: { type: "number" },
+    roughness: { type: "number" },
+    emissive: { type: "string" },
+    emissiveIntensity: { type: "number" },
+    opacity: { type: "number" },
+    wireframe: { type: "boolean" },
+    texture: { type: "string", enum: [...TEXTURES] },
+    textureScale: { type: "number" },
+    image: { type: "string", description: "Optional data:image/png|jpeg|webp;base64 albedo texture. The file limit is 2 MB." },
+    imageName: { type: "string" },
+    uvScale: { type: "array", items: { type: "number" }, minItems: 2, maxItems: 2 },
+    uvOffset: { type: "array", items: { type: "number" }, minItems: 2, maxItems: 2 },
+    uvRotation: { type: "number" },
+    shader: { type: "string", enum: SHADERS.map((shader) => shader.id) },
+    shaderSpeed: { type: "number", description: "0 pauses the shader. 1 is the authored speed." },
+  },
+};
+
+const place = {
+  name: { type: "string" },
+  position: vec,
+  rotation: { ...vec, description: "Euler degrees, yaw-only keeps the base on the ground." },
+  scale: vec,
+  material,
+};
+
+export type ToolSpec = {
+  name: string;
+  description: string;
+  inputSchema: Record<string, unknown>;
+};
+
+const SHADER_IDS = SHADERS.map((shader) => shader.id);
+
+/** One JSON payload an agent can read to discover everything the studio can build. */
+export function catalogResource() {
+  return {
+    units: "meters; Y is up; node position is the base center, so y=0 sits on the ground",
+    primitives: [...PRIMITIVES],
+    kits: [...KITS],
+    lowpoly: [...LOWPOLY],
+    lathes: [...LATHES],
+    extrudes: [...EXTRUDES],
+    textures: [...TEXTURES],
+    environments: [...ENVIRONMENTS],
+    shaders: SHADER_IDS,
+    recipes: [...RECIPES],
+    limits: { nodes: NODE_CAP, lights: 8, lowpolyVertices: 180, lowpolyTriangles: 360, composeOperations: 24 },
+  };
+}
+
+export const TOOLS: ToolSpec[] = [
+  {
+    name: "kiln_get_scene",
+    description: "Summarize the current scene: names, ids, transforms, materials, shaders, and camera.",
+    inputSchema: { type: "object", properties: {} },
+  },
+  {
+    name: "kiln_load_scene",
+    description: "Replace the working scene with a full scene document.",
+    inputSchema: { type: "object", properties: { scene: { type: "object" } }, required: ["scene"] },
+  },
+  {
+    name: "kiln_clear",
+    description: "Remove every node and point light. Keeps the environment and camera.",
+    inputSchema: { type: "object", properties: {} },
+  },
+  {
+    name: "kiln_set_environment",
+    description: "Set the viewport mood.",
+    inputSchema: { type: "object", properties: { environment: { type: "string", enum: [...ENVIRONMENTS] } }, required: ["environment"] },
+  },
+  {
+    name: "kiln_add_primitive",
+    description: `Add a mesh primitive: ${PRIMITIVES.join(", ")}.`,
+    inputSchema: {
+      type: "object",
+      properties: { shape: { enum: [...PRIMITIVES] }, size: { type: "number" }, width: { type: "number" }, height: { type: "number" }, depth: { type: "number" }, radius: { type: "number" }, ...place },
+      required: ["shape"],
+    },
+  },
+  {
+    name: "kiln_add_kit",
+    description: `Add a authored prop kit: ${KITS.join(", ")}. Prefer kits over piles of boxes.`,
+    inputSchema: { type: "object", properties: { kit: { enum: [...KITS] }, ...place }, required: ["kit"] },
+  },
+  {
+    name: "kiln_add_lathe",
+    description: `Add a turned profile: ${LATHES.join(", ")}.`,
+    inputSchema: { type: "object", properties: { preset: { enum: [...LATHES] }, ...place }, required: ["preset"] },
+  },
+  {
+    name: "kiln_add_extrude",
+    description: `Extrude a preset silhouette: ${EXTRUDES.join(", ")}.`,
+    inputSchema: { type: "object", properties: { preset: { enum: [...EXTRUDES] }, ...place }, required: ["preset"] },
+  },
+  {
+    name: "kiln_add_lowpoly",
+    description: `Add a flat-shaded lowpoly model. Presets: ${LOWPOLY.join(", ")}. Or author one with vertices ([[x,y,z], ...], max 180) and faces (triangles, max 360). The mesh is dropped so its lowest point sits on y=0.`,
+    inputSchema: {
+      type: "object",
+      properties: {
+        preset: { enum: [...LOWPOLY] },
+        vertices: { type: "array", description: "[[x,y,z], ...] or a flat xyz list." },
+        faces: { type: "array", description: "[[i,j,k], ...] or a flat index list." },
+        ...place,
+      },
+    },
+  },
+  {
+    name: "kiln_set_transform",
+    description: "Move, rotate (degrees), or scale a node by id.",
+    inputSchema: { type: "object", properties: { id: { type: "string" }, position: vec, rotation: vec, scale: vec }, required: ["id"] },
+  },
+  {
+    name: "kiln_set_pivot",
+    description: "Move the local point that rotation and scale happen around, without moving the mesh. Pivot is an offset from the node's base centre in meters. Center a door hinge, a chest lid, or a turntable this way.",
+    inputSchema: { type: "object", properties: { id: { type: "string" }, pivot: vec }, required: ["id", "pivot"] },
+  },
+  {
+    name: "kiln_set_material",
+    description: "Patch PBR, procedural texture, or shader on a node. Shader ids belong in material.shader. Imported models keep their original materials.",
+    inputSchema: { type: "object", properties: { id: { type: "string" }, material }, required: ["id"] },
+  },
+  {
+    name: "kiln_set_shader",
+    description: `Apply a game shader: ${SHADER_IDS.join(", ")}. Omit id to paint every mesh. lit restores PBR.`,
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "string" },
+        shader: { type: "string", enum: SHADER_IDS },
+        speed: { type: "number" },
+      },
+      required: ["shader"],
+    },
+  },
+  {
+    name: "kiln_camera",
+    description:
+      "Aim or zoom the viewport. distance is meters from target. zoom is a closeness multiplier (2 = twice as close). frame is iso, front, back, left, right, top, fit, or node (pass id). Then call kiln_screenshot as its own request — not inside the same compose — to receive the JPEG.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        frame: { type: "string", enum: ["iso", "front", "back", "left", "right", "top", "fit", "node"] },
+        id: { type: "string", description: "Node to frame when frame is node." },
+        target: vec,
+        distance: { type: "number" },
+        zoom: { type: "number" },
+        yaw: { type: "number", description: "Degrees." },
+        pitch: { type: "number", description: "Degrees. 4 is near the horizon, 86 is top-down." },
+      },
+    },
+  },
+  {
+    name: "kiln_screenshot",
+    description:
+      "Return a JPEG of the live viewport. The Kiln tab must be open. Waits briefly for a frame newer than the last edit or kiln_camera. Image bytes are in content[], not in the scene document.",
+    inputSchema: { type: "object", properties: { fresh: { type: "boolean" } } },
+  },
+  {
+    name: "kiln_budget",
+    description:
+      "Check a prop or the whole scene against a triangle budget. Reports size in meters and warns when a game shader will export as flat base color. Pass id to measure one node. maxTriangles defaults to 2000 for one mesh and 8000 for a scene.",
+    inputSchema: {
+      type: "object",
+      properties: { id: { type: "string" }, group: { type: "string" }, maxTriangles: { type: "number" } },
+    },
+  },
+  {
+    name: "kiln_turntable",
+    description:
+      "Photograph the live viewport from the front, right, back, and top. The Kiln tab must be open. Call it on its own, not inside kiln_compose. Pass id to frame one node. Four JPEGs come back in content[].",
+    inputSchema: { type: "object", properties: { id: { type: "string" } } },
+  },
+  {
+    name: "kiln_rename",
+    description: "Rename a node.",
+    inputSchema: { type: "object", properties: { id: { type: "string" }, name: { type: "string" } }, required: ["id", "name"] },
+  },
+  {
+    name: "kiln_delete",
+    description: "Delete nodes by id, ids, or group id. Membership is cleaned out of groups.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "string" },
+        ids: { type: "array", items: { type: "string" } },
+        group: { type: "string" },
+      },
+    },
+  },
+  {
+    name: "kiln_group",
+    description: "Group two or more nodes into a named assembly. A node belongs to at most one group. Returns the group id.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        ids: { type: "array", items: { type: "string" } },
+        id: { type: "string" },
+        name: { type: "string" },
+      },
+    },
+  },
+  {
+    name: "kiln_ungroup",
+    description: "Dissolve a group without deleting its meshes. Pass the group id.",
+    inputSchema: { type: "object", properties: { id: { type: "string" }, group: { type: "string" } } },
+  },
+  {
+    name: "kiln_transform_nodes",
+    description:
+      "Move, rotate around Y, or scale a selection or an entire group as one unit. Deltas apply around the selection pivot, which defaults to the average member position.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        ids: { type: "array", items: { type: "string" } },
+        id: { type: "string" },
+        group: { type: "string" },
+        offset: vec,
+        rotateY: { type: "number", description: "Degrees around the pivot's Y axis." },
+        scaleBy: { type: "number", description: "Uniform scale factor, 0.05 to 20." },
+        pivot: { ...vec, description: "Optional pivot in meters. Defaults to the average member position." },
+      },
+    },
+  },
+  {
+    name: "kiln_duplicate",
+    description: "Duplicate a node. Optional offset [x,y,z].",
+    inputSchema: { type: "object", properties: { id: { type: "string" }, offset: vec }, required: ["id"] },
+  },
+  {
+    name: "kiln_repeat",
+    description:
+      "Clone a node into a line, grid, or ring. Good for fences, crate stacks, colonnades, and tree rings. Copies inherit material, params, and mesh data.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "string" },
+        count: { type: "integer", minimum: 1, maximum: 24, description: "Copies to add, not counting the original." },
+        mode: { type: "string", enum: ["line", "grid", "ring"], description: "Defaults to line." },
+        axis: { type: "string", enum: ["x", "z"], description: "Line direction. Defaults to x." },
+        spacing: { type: "number", description: "Meters between copies. Defaults to the node width + 0.3." },
+        columns: { type: "integer", minimum: 1, maximum: 12, description: "Grid columns. Defaults to a near-square grid." },
+        radius: { type: "number", description: "Ring radius in meters. Defaults from the node size." },
+        faceCenter: { type: "boolean", description: "Ring copies turn to face the original. Defaults to true." },
+      },
+      required: ["id"],
+    },
+  },
+  {
+    name: "kiln_ground",
+    description: "Drop nodes so their base sits at y=0 (or a given y). Omit id and ids to settle every visible mesh.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "string" },
+        ids: { type: "array", items: { type: "string" } },
+        y: { type: "number", description: "Ground height in meters. Defaults to 0." },
+      },
+    },
+  },
+  {
+    name: "kiln_add_light",
+    description: "Add a point light. Keep intensity modest (4-12) and distance under 10.",
+    inputSchema: {
+      type: "object",
+      properties: { color: { type: "string" }, intensity: { type: "number" }, distance: { type: "number" }, position: vec },
+    },
+  },
+  {
+    name: "kiln_recipe",
+    description: `Drop a full layout: ${RECIPES.join(", ")}.`,
+    inputSchema: {
+      type: "object",
+      properties: {
+        recipe: { enum: [...RECIPES] },
+        replace: { type: "boolean" },
+        origin: vec,
+        environment: { enum: [...ENVIRONMENTS] },
+      },
+      required: ["recipe"],
+    },
+  },
+  {
+    name: "kiln_compose",
+    description: "Apply up to 24 tool calls in order. Pass scene to stay stateless. Set replace true to clear first. Do not put screenshots or project save/load inside compose.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        scene: { type: "object" },
+        replace: { type: "boolean" },
+        name: { type: "string" },
+        operations: { type: "array", items: { type: "object" } },
+      },
+      required: ["operations"],
+    },
+  },
+  {
+    name: "kiln_save_project",
+    description: "Save the current scene to server storage. Pass id to overwrite a project, or omit it to create one.",
+    inputSchema: {
+      type: "object",
+      properties: { id: { type: "string" }, name: { type: "string" }, scene: { type: "object" } },
+    },
+  },
+  {
+    name: "kiln_list_projects",
+    description: "List saved server projects with node counts and update times.",
+    inputSchema: { type: "object", properties: {} },
+  },
+  {
+    name: "kiln_load_project",
+    description: "Load a saved project into the session and the open studio by id.",
+    inputSchema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
+  },
+  {
+    name: "kiln_delete_project",
+    description: "Delete a saved project by id.",
+    inputSchema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
+  },
+];
+
+export const SERVER_INSTRUCTIONS = [
+  "Kiln is a browser 3D blockout studio. Tools build a scene document of kits, lowpoly meshes, primitives, lathes, extrudes, PBR materials, procedural textures, and game shaders.",
+  "Y is up. Units are meters. Node position is the base center on the ground (y=0). Keep layouts inside x/z -6..6 and prefer yaw-only rotation.",
+  "Prefer kiln_add_lowpoly when the brief asks for lowpoly or faceted models, kiln_add_kit for quick props, and kiln_recipe for a whole layout. Use kiln_repeat for rows, grids, and rings and kiln_ground to settle a blockout on y=0. Groups are logical assemblies: kiln_group makes one, kiln_transform_nodes moves, rotates, or scales it as a unit, and kiln_ungroup dissolves it. Mutations update the session; when the URL carries ?session=<id> from the Kiln Wire pane, edits appear in the open studio live. Otherwise pass arguments.scene on every mutating call so it is stateless; structuredContent.scene is the next document.",
+  "Textures are procedural ids (wood, planks, stone, brick, metal, rust, cloth, clay, hex, sand, moss, lava, stripes), not image files.",
+  `Game shaders (material.shader or kiln_set_shader): ${SHADER_IDS.filter((id) => id !== "lit").join(", ")}. lit is ordinary PBR.`,
+  "kiln_budget reports triangles, meter size, and whether a shader will survive glTF. kiln_turntable returns four JPEGs (front, right, back, top) while the Kiln tab is open. Call kiln_screenshot or kiln_turntable on their own, not inside kiln_compose. Failures come back with isError true and a plain reason. Persist work with kiln_save_project and restore it with kiln_load_project; kiln_list_projects shows saved ids.",
+].join(" ");

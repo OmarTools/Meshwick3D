@@ -1,0 +1,1493 @@
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  Box,
+  Check,
+  Copy,
+  Crosshair,
+  Download,
+  Eye,
+  EyeOff,
+  Focus,
+  Layers,
+  Moon,
+  Move,
+  RefreshCw,
+  Save,
+  Redo2,
+  RotateCw,
+  Sun,
+  Trash2,
+  Undo2,
+  Upload,
+  Sparkles,
+  Scaling,
+  ZoomIn,
+  ZoomOut,
+  Camera,
+} from "lucide-react";
+import { drawTexture } from "@/lib/kiln/draw-texture";
+import { localBox } from "@/lib/kiln/bounds";
+import { applyTool } from "@/lib/kiln/ops";
+import { planAsset } from "@/lib/kiln/plan-asset";
+import { localPlan, normalizeModelPlan } from "@/lib/kiln/planner";
+import { withPivot } from "@/lib/kiln/pivot";
+import { SHADER_GROUPS, SHADERS, type ShaderId } from "@/lib/kiln/shaders";
+import type { ProjectSummary } from "@/lib/kiln/projects";
+import { describeScene, estimateTris, material, MAX_IMAGE_SOURCE, mergeMaterial, sanitizeScene, NODE_CAP, type CameraDoc, type EnvironmentId, type KitId, type MaterialSpec, type Primitive, type RecipeId, type SceneNode, type TextureKind, type ToolCall, type Vec3 } from "@/lib/kiln/types";
+import { EXTRUDES, KITS, LATHES, PRIMITIVES, TEXTURES } from "@/lib/kiln/types";
+import { LOWPOLY, type LowpolyId } from "@/lib/kiln/lowpoly";
+import { patchVec, selectedNode, useKiln, type Gizmo } from "@/lib/kiln/store";
+import { grabJpeg, setCaptureSession, watchShots } from "./capture";
+import { exportGlb, exportJson, exportObj, exportStl, slugName } from "./export-scene";
+
+type Panel = "library" | "tree" | "inspect" | "agent";
+
+const LAYOUTS: { id: RecipeId; label: string }[] = [
+  { id: "desert_camp", label: "Desert camp" },
+  { id: "temple_gate", label: "Temple gate" },
+  { id: "reliquary", label: "Reliquary" },
+  { id: "potion_shelf", label: "Potion shelf" },
+  { id: "dockyard", label: "Dockyard" },
+  { id: "shrine", label: "Night shrine" },
+  { id: "armory", label: "Armory" },
+  { id: "watchtower", label: "Watchtower" },
+];
+
+const BRUSHES: { label: string; texture: TextureKind; mat: Partial<MaterialSpec> }[] = [
+  { label: "Oak", texture: "planks", mat: { color: "#a56b3c", texture: "planks", roughness: 0.76, metalness: 0.04 } },
+  { label: "Stone", texture: "stone", mat: { color: "#8d887f", texture: "stone", roughness: 0.9, metalness: 0.02 } },
+  { label: "Copper", texture: "metal", mat: { color: "#c56a3a", texture: "metal", metalness: 0.72, roughness: 0.32 } },
+  { label: "Iron", texture: "metal", mat: { color: "#6e7278", texture: "metal", metalness: 0.84, roughness: 0.3 } },
+  { label: "Clay", texture: "clay", mat: { color: "#b46545", texture: "clay", roughness: 0.62, metalness: 0.02 } },
+  { label: "Cloth", texture: "cloth", mat: { color: "#c46a45", texture: "cloth", roughness: 0.9, metalness: 0 } },
+  { label: "Moss", texture: "moss", mat: { color: "#5f7a45", texture: "moss", roughness: 0.92, metalness: 0 } },
+  { label: "Sand", texture: "sand", mat: { color: "#e0c48a", texture: "sand", roughness: 0.95, metalness: 0 } },
+];
+
+function stripImage(data: unknown) {
+  if (!data || typeof data !== "object") return data;
+  const clone = structuredClone(data) as { result?: { content?: Array<{ type?: string; data?: string }> } };
+  const content = clone.result?.content;
+  if (Array.isArray(content)) {
+    for (const item of content) {
+      if (item?.type === "image" && typeof item.data === "string") item.data = `[jpeg ${item.data.length} chars]`;
+    }
+  }
+  return clone;
+}
+
+async function fetchProjects(): Promise<ProjectSummary[]> {
+  const response = await fetch("/api/projects");
+  if (!response.ok) throw new Error("project list failed");
+  const data = (await response.json()) as { projects?: ProjectSummary[] };
+  return Array.isArray(data.projects) ? data.projects : [];
+}
+
+function TexThumb({ kind }: { kind: string }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const canvas = ref.current;
+    const ctx = canvas?.getContext("2d");
+    if (!canvas || !ctx) return;
+    drawTexture(kind === "none" ? "solid" : kind, ctx, 64, 64);
+  }, [kind]);
+  return <canvas ref={ref} width={64} height={64} className="thumb" />;
+}
+
+export function Studio() {
+  const scene = useKiln((state) => state.scene);
+  const selectedId = useKiln((state) => state.selectedId);
+  const selectedIds = useKiln((state) => state.selectedIds);
+  const tool = useKiln((state) => state.tool);
+  const snap = useKiln((state) => state.snap);
+  const wire = useKiln((state) => state.wire);
+  const axes = useKiln((state) => state.axes);
+  const past = useKiln((state) => state.past.length);
+  const future = useKiln((state) => state.future.length);
+  const brush = useKiln((state) => state.brush);
+  const pivotPick = useKiln((state) => state.pivotPick);
+  const [mounted, setMounted] = useState(false);
+  const [wide, setWide] = useState(true);
+  const [panel, setPanel] = useState<Panel>("library");
+  const [prompt, setPrompt] = useState("A dusk watch with a tower, a lantern, and two crates");
+  const [replace, setReplace] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState("Shelf adds are instant. Forge and layouts run the MCP endpoint.");
+  const [wireText, setWireText] = useState("The wire log fills after a forge or a raw call.");
+  const [copied, setCopied] = useState(false);
+  const [shotUrl, setShotUrl] = useState("");
+  const [sub, setSub] = useState<"brief" | "wire">("brief");
+  const [projects, setProjects] = useState<ProjectSummary[]>([]);
+  const [projectName, setProjectName] = useState("");
+  const [projectId, setProjectId] = useState<string | null>(null);
+  const [projectBusy, setProjectBusy] = useState(false);
+  const sid = useRef("kiln_local");
+  const pushed = useRef("");
+  const rev = useRef<number | null>(null);
+  const autoSaveTimer = useRef<number | null>(null);
+  const autoSaved = useRef("");
+  const fileRef = useRef<HTMLInputElement>(null);
+  const modelRef = useRef<HTMLInputElement>(null);
+  const selected = selectedNode(scene, selectedId);
+  const tris = scene.nodes.reduce((sum, node) => sum + estimateTris(node), 0);
+  const visibleProjects = projects.filter((project) => project.id !== "autosave" || project.nodes > 0);
+  const exportLabel = selectedIds.length === 1 ? selected?.name || scene.name : selectedIds.length > 1 ? `${scene.name} selection` : scene.name;
+
+  useEffect(() => {
+    const media = window.matchMedia("(min-width: 961px)");
+    const apply = () => setWide(media.matches);
+    apply();
+    media.addEventListener("change", apply);
+    const existing = sessionStorage.getItem("kiln.sid");
+    const id = existing && /^[a-zA-Z0-9_-]{8,64}$/.test(existing) ? existing : `kiln_${Math.random().toString(36).slice(2, 12)}`;
+    sessionStorage.setItem("kiln.sid", id);
+    sid.current = id;
+    setCaptureSession(id);
+    const unwatch = watchShots(setShotUrl);
+    void fetchProjects().then(setProjects).catch(() => setProjects([]));
+    let ready = false;
+    let restoredLocal = false;
+    const unsub = useKiln.subscribe((state, prev) => {
+      if (!ready) return;
+      if (state.scene !== prev.scene) {
+        try {
+          localStorage.setItem("kiln.scene.v1", JSON.stringify(state.scene));
+        } catch {
+          // Embedded imports can exceed the browser quota; the server autosave still has them.
+        }
+        if (autoSaveTimer.current) window.clearTimeout(autoSaveTimer.current);
+        autoSaveTimer.current = window.setTimeout(() => {
+          const sceneNow = useKiln.getState().scene;
+          if (!sceneNow.nodes.length && !sceneNow.lights.length) {
+            if (!autoSaved.current) return;
+            autoSaved.current = "";
+            void fetch("/api/projects?id=autosave", { method: "DELETE" })
+              .then((response) => {
+                if (response.ok) void fetchProjects().then(setProjects).catch(() => {});
+              })
+              .catch(() => {});
+            return;
+          }
+          const text = JSON.stringify(sceneNow);
+          if (text === autoSaved.current) return;
+          autoSaved.current = text;
+          void fetch("/api/projects", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ id: "autosave", name: sceneNow.name, scene: sceneNow }),
+          })
+            .then((response) => {
+              if (response.ok) void fetchProjects().then(setProjects).catch(() => {});
+            })
+            .catch(() => {});
+        }, 2500);
+      }
+    });
+    try {
+      const raw = localStorage.getItem("kiln.scene.v1");
+      if (raw) {
+        const loaded = sanitizeScene(JSON.parse(raw));
+        if (loaded.nodes.length) {
+          useKiln.getState().replaceSilent(loaded);
+          restoredLocal = true;
+        }
+      }
+    } catch {
+      /* keep the empty floor */
+    }
+    if (!restoredLocal) {
+      void fetch("/api/projects?id=autosave")
+        .then(async (response) => (response.ok ? response.json() : null))
+        .then((data) => {
+          const stored = data?.project?.scene;
+          if (!stored || useKiln.getState().scene.nodes.length > 0) return;
+          const loaded = sanitizeScene(stored);
+          if (loaded.nodes.length) {
+            useKiln.getState().replaceSilent(loaded);
+            autoSaved.current = JSON.stringify(loaded);
+            setStatus("Restored the server autosave.");
+          }
+        })
+        .catch(() => {});
+    }
+    ready = true;
+    setMounted(true);
+    let pulling = false;
+    const timer = window.setInterval(() => {
+      if (pulling || document.hidden) return;
+      pulling = true;
+      void (async () => {
+        try {
+          const live = useKiln.getState().scene;
+          const serialized = JSON.stringify(live);
+          const outgoing = serialized !== pushed.current ? live : null;
+          const params: Record<string, unknown> = { rev: rev.current };
+          if (outgoing) params.scene = outgoing;
+          const response = await fetch("/api/mcp", {
+            method: "POST",
+            headers: { "content-type": "application/json", accept: "application/json", "mcp-session-id": id },
+            body: JSON.stringify({ jsonrpc: "2.0", id: Date.now(), method: "kiln/pull", params }),
+          });
+          const data = await response.json();
+          const payload = data?.result as {
+            step?: string | null;
+            token?: string;
+            camera?: CameraDoc;
+            rev?: number;
+            scene?: unknown;
+          };
+          if (typeof payload?.rev === "number") rev.current = payload.rev;
+          if (payload?.scene) {
+            const adopted = sanitizeScene(payload.scene);
+            const next = JSON.stringify(adopted);
+            pushed.current = next;
+            if (next !== JSON.stringify(useKiln.getState().scene)) {
+              useKiln.getState().commit(adopted, null);
+              setStatus("Live edit from a connected agent");
+            }
+          } else if (outgoing && typeof payload?.rev === "number") {
+            pushed.current = serialized;
+          }
+          if (payload?.camera) useKiln.getState().setCamera(payload.camera);
+          if (!payload?.step || !payload.camera || !payload.token) return;
+          await new Promise((resolve) => window.setTimeout(resolve, 520));
+          const canvas = document.querySelector("canvas");
+          if (!(canvas instanceof HTMLCanvasElement)) return;
+          const shot = grabJpeg(canvas);
+          if (!shot) return;
+          await fetch("/api/mcp", {
+            method: "POST",
+            headers: { "content-type": "application/json", accept: "application/json", "mcp-session-id": id },
+            body: JSON.stringify({
+              jsonrpc: "2.0",
+              method: "notifications/kiln_reel",
+              params: { token: payload.token, step: payload.step, image: shot.data, width: shot.width, height: shot.height },
+            }),
+          });
+        } catch {
+          /* the next tick retries */
+        } finally {
+          pulling = false;
+        }
+      })();
+    }, 700);
+    return () => {
+      media.removeEventListener("change", apply);
+      unsub();
+      unwatch();
+      window.clearInterval(timer);
+      if (autoSaveTimer.current) window.clearTimeout(autoSaveTimer.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable)) return;
+      if (event.key === "Delete" || event.key === "Backspace") {
+        const ids = useKiln.getState().selectedIds;
+        if (!ids.length) return;
+        event.preventDefault();
+        const result = applyTool(useKiln.getState().scene, "kiln_delete", { ids });
+        useKiln.getState().commit(result.scene, null);
+      } else if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "g") {
+        event.preventDefault();
+        const state = useKiln.getState();
+        if (event.shiftKey) {
+          const group = state.scene.groups.find((item) => item.nodeIds.some((id) => state.selectedIds.includes(id)));
+          if (group) {
+            const result = applyTool(state.scene, "kiln_ungroup", { id: group.id });
+            state.commit(result.scene);
+            setStatus(result.note);
+          }
+        } else if (state.selectedIds.length > 1) {
+          const result = applyTool(state.scene, "kiln_group", { ids: state.selectedIds, name: "Assembly" });
+          state.commit(result.scene);
+          setStatus(result.note);
+        }
+      } else if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "z") {
+        event.preventDefault();
+        if (event.shiftKey) useKiln.getState().redo();
+        else useKiln.getState().undo();
+      } else if (event.key === "Escape") {
+        if (useKiln.getState().pivotPick) useKiln.getState().setPivotPick(false);
+        else useKiln.getState().select(null);
+      } else if (event.key.toLowerCase() === "p") {
+        const state = useKiln.getState();
+        if (state.selectedIds.length === 1) state.setPivotPick(!state.pivotPick);
+      } else if (event.key === "1") useKiln.getState().setTool("translate");
+      else if (event.key === "2") useKiln.getState().setTool("rotate");
+      else if (event.key === "3") useKiln.getState().setTool("scale");
+      else if (event.key.toLowerCase() === "f") useKiln.getState().frame("focus");
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  async function execute(calls: ToolCall[], options: { replace?: boolean; name?: string; environment?: EnvironmentId; select?: "last" | "none" }) {
+    const current = useKiln.getState().scene;
+    const operations = [
+      ...(options.environment ? [{ tool: "kiln_set_environment", arguments: { environment: options.environment } }] : []),
+      ...calls,
+    ];
+    const payload = {
+      jsonrpc: "2.0",
+      id: Date.now(),
+      method: "tools/call",
+      params: {
+        name: "kiln_compose",
+        arguments: { scene: current, replace: Boolean(options.replace), name: options.name, operations },
+      },
+    };
+    try {
+      const response = await fetch("/api/mcp", {
+        method: "POST",
+        headers: { "content-type": "application/json", accept: "application/json", "mcp-session-id": sid.current },
+        body: JSON.stringify(payload),
+      });
+      const data = await response.json();
+      const next = data?.result?.structuredContent?.scene;
+      const image = Array.isArray(data?.result?.content) ? data.result.content.find((item: { type?: string }) => item?.type === "image") : null;
+      if (image?.data) setShotUrl(`data:${image.mimeType || "image/jpeg"};base64,${image.data}`);
+      if (!next) throw new Error(data?.error?.message || "MCP returned no scene");
+      const clean = sanitizeScene(next);
+      const last = clean.nodes.at(-1)?.id ?? null;
+      useKiln.getState().commit(clean, options.select === "last" ? last : null);
+      setWireText(JSON.stringify(stripImage(data), null, 2));
+      setStatus(String(data.result.structuredContent.summary || "Scene updated"));
+    } catch (error) {
+      const local = applyTool(current, "kiln_compose", {
+        operations,
+        name: options.name,
+        replace: Boolean(options.replace),
+      });
+      const last = local.scene.nodes.at(-1)?.id ?? null;
+      useKiln.getState().commit(local.scene, options.select === "last" ? last : null);
+      setStatus(`Applied on the local engine (${error instanceof Error ? error.message : "request failed"}).`);
+    }
+  }
+
+  function addCall(call: ToolCall) {
+    const brushNow = useKiln.getState().brush;
+    const args = { ...call.arguments };
+    if (brushNow && Object.keys(brushNow).length && !args.material) args.material = brushNow;
+    const result = applyTool(useKiln.getState().scene, call.tool, args);
+    const last = result.scene.nodes.at(-1)?.id ?? null;
+    useKiln.getState().commit(result.scene, last);
+    setStatus(result.note);
+  }
+
+  async function importModel(file: File) {
+    const current = useKiln.getState().scene;
+    if (current.nodes.length >= NODE_CAP) {
+      setStatus(`Node cap reached (${NODE_CAP}). Delete a mesh before importing.`);
+      return;
+    }
+    setStatus(`Reading ${file.name}…`);
+    try {
+      const { readModelFile } = await import("@/lib/kiln/import-model");
+      const model = await readModelFile(file);
+      const sceneNow = useKiln.getState().scene;
+      if (sceneNow.nodes.length >= NODE_CAP) {
+        setStatus(`Node cap reached (${NODE_CAP}). Delete a mesh before importing.`);
+        return;
+      }
+      const node: SceneNode = {
+        id: `n${Math.random().toString(36).slice(2, 8)}`,
+        name: model.name,
+        kind: "model",
+        shape: model.format,
+        params: {},
+        position: [0, 0, 0],
+        rotation: [0, 0, 0],
+        scale: [1, 1, 1],
+        pivot: [0, 0, 0],
+        material: material(),
+        visible: true,
+        model,
+      };
+      useKiln.getState().commit({ ...sceneNow, nodes: [...sceneNow.nodes, node] }, node.id);
+      useKiln.getState().frame("focus");
+      setStatus(`Imported ${model.name} — ${model.triangles.toLocaleString()} tris. Use Pivot in the Inspector for hinges.`);
+    } catch (error) {
+      setStatus(`Import failed: ${error instanceof Error ? error.message : "unknown error"}`);
+    }
+  }
+
+  async function refreshProjects() {
+    try {
+      setProjects(await fetchProjects());
+    } catch {
+      setProjects([]);
+      setStatus("Server projects are unavailable.");
+    }
+  }
+
+  async function saveServerProject(asNew = false) {
+    if (projectBusy) return;
+    setProjectBusy(true);
+    const name = projectName.trim() || scene.name;
+    try {
+      const response = await fetch("/api/projects", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          ...(asNew || !projectId ? {} : { id: projectId }),
+          name,
+          scene: useKiln.getState().scene,
+        }),
+      });
+      const data = (await response.json()) as { project?: ProjectSummary; error?: string };
+      if (!response.ok || !data.project) throw new Error(data.error || "save failed");
+      setProjectId(data.project.id);
+      setProjectName(data.project.name);
+      setStatus(`Saved “${data.project.name}” to the server.`);
+      await refreshProjects();
+    } catch (error) {
+      setStatus(`Server save failed: ${error instanceof Error ? error.message : "unknown error"}`);
+    } finally {
+      setProjectBusy(false);
+    }
+  }
+
+  async function openServerProject(id: string) {
+    if (projectBusy) return;
+    setProjectBusy(true);
+    try {
+      const response = await fetch(`/api/projects?id=${encodeURIComponent(id)}`);
+      const data = (await response.json()) as { project?: { name?: string; scene?: unknown }; error?: string };
+      if (!response.ok || !data.project?.scene) throw new Error(data.error || "load failed");
+      const loaded = sanitizeScene(data.project.scene);
+      useKiln.getState().commit(loaded, null);
+      setProjectId(id === "autosave" ? null : id);
+      setProjectName(data.project.name ?? loaded.name);
+      setStatus(`Opened “${data.project.name ?? loaded.name}” from the server.`);
+    } catch (error) {
+      setStatus(`Server load failed: ${error instanceof Error ? error.message : "unknown error"}`);
+    } finally {
+      setProjectBusy(false);
+    }
+  }
+
+  async function deleteServerProject(id: string) {
+    if (projectBusy) return;
+    if (!window.confirm("Delete this server project? The open scene stays as it is.")) return;
+    setProjectBusy(true);
+    try {
+      const response = await fetch(`/api/projects?id=${encodeURIComponent(id)}`, { method: "DELETE" });
+      const data = (await response.json()) as { error?: string };
+      if (!response.ok) throw new Error(data.error || "delete failed");
+      if (projectId === id) setProjectId(null);
+      setStatus("Server project deleted.");
+      await refreshProjects();
+    } catch (error) {
+      setStatus(`Server delete failed: ${error instanceof Error ? error.message : "unknown error"}`);
+    } finally {
+      setProjectBusy(false);
+    }
+  }
+
+  async function forge() {
+    const text = prompt.trim();
+    if (text.length < 2 || busy) return;
+    setBusy(true);
+    setStatus("Asking Grok for tool calls…");
+    let plan = null as ReturnType<typeof localPlan> | null;
+    let via = "Pattern planner";
+    try {
+      const remote = await planAsset({ data: { prompt: text, summary: describeScene(useKiln.getState().scene) } });
+      if (remote.ok) {
+        const parsed = normalizeModelPlan({
+          title: remote.title,
+          environment: remote.environment,
+          operations: JSON.parse(remote.operationsJson) as unknown,
+        });
+        if (parsed) {
+          plan = parsed;
+          via = "Grok";
+        } else {
+          via = "Pattern planner — model returned no usable calls";
+        }
+      } else {
+        via = `Pattern planner — ${remote.error}`;
+      }
+    } catch {
+      via = "Pattern planner — request failed";
+    }
+    if (!plan) plan = localPlan(text);
+    if (!plan.operations.length) {
+      setStatus(plan.note || "Nothing matched.");
+      setBusy(false);
+      return;
+    }
+    await execute(plan.operations, { replace, name: plan.title, environment: plan.environment, select: "none" });
+    setStatus((current) => `${via}. ${current}`);
+    setBusy(false);
+    setSub("wire");
+    if (!wide) setPanel("agent");
+  }
+
+  async function grab() {
+    setStatus("Capturing the viewport…");
+    try {
+      const response = await fetch("/api/mcp", {
+        method: "POST",
+        headers: { "content-type": "application/json", accept: "application/json", "mcp-session-id": sid.current },
+        body: JSON.stringify({ jsonrpc: "2.0", id: Date.now(), method: "tools/call", params: { name: "kiln_screenshot", arguments: { fresh: true } } }),
+      });
+      const data = await response.json();
+      const image = Array.isArray(data?.result?.content) ? data.result.content.find((item: { type?: string; data?: string; mimeType?: string }) => item?.type === "image") : null;
+      if (image?.data) setShotUrl(`data:${image.mimeType || "image/jpeg"};base64,${image.data}`);
+      const note = data?.result?.content?.find((item: { type?: string; text?: string }) => item?.type === "text")?.text;
+      setStatus(typeof note === "string" ? note : "Viewport captured");
+      setWireText(JSON.stringify(stripImage(data), null, 2));
+      setSub("wire");
+      if (!wide) setPanel("agent");
+    } catch {
+      setStatus("Could not capture the viewport.");
+    }
+  }
+  async function spin() {
+    setStatus("Spinning the turntable…");
+    const id = useKiln.getState().selectedId;
+    try {
+      const response = await fetch("/api/mcp", {
+        method: "POST",
+        headers: { "content-type": "application/json", accept: "application/json", "mcp-session-id": sid.current },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: Date.now(),
+          method: "tools/call",
+          params: { name: "kiln_turntable", arguments: { scene: useKiln.getState().scene, ...(id ? { id } : {}) } },
+        }),
+      });
+      const data = await response.json();
+      const image = Array.isArray(data?.result?.content)
+        ? data.result.content.find((item: { type?: string; data?: string; mimeType?: string }) => item?.type === "image")
+        : null;
+      if (image?.data) setShotUrl(`data:${image.mimeType || "image/jpeg"};base64,${image.data}`);
+      const note = data?.result?.content?.find((item: { type?: string; text?: string }) => item?.type === "text")?.text;
+      setStatus(typeof note === "string" ? note : "Turntable captured");
+      setWireText(JSON.stringify(stripImage(data), null, 2));
+      setSub("wire");
+      if (!wide) setPanel("agent");
+    } catch {
+      setStatus("Turntable failed.");
+    }
+  }
+
+  function paintShader(shader: ShaderId) {
+    const id = useKiln.getState().selectedId;
+    const result = applyTool(useKiln.getState().scene, "kiln_set_shader", id ? { id, shader } : { shader });
+    useKiln.getState().setBrush({ ...useKiln.getState().brush, shader });
+    if (result.scene.nodes.length) useKiln.getState().commit(result.scene, id);
+    setStatus(result.note);
+  }
+
+  function applyBrush(mat: Partial<MaterialSpec>) {
+    useKiln.getState().setBrush(mat);
+    const id = useKiln.getState().selectedId;
+    if (!id) return;
+    useKiln.getState().patchNode(id, (node) => ({ ...node, material: mergeMaterial(node.material, mat) }), true);
+  }
+
+  const showLibrary = wide || panel === "library";
+  const showTree = wide || panel === "tree";
+  const showInspect = wide || panel === "inspect";
+  const showAgent = wide || panel === "agent";
+  const sideOn = wide || panel === "library" || panel === "tree";
+  const dockOn = wide || panel === "inspect" || panel === "agent";
+
+  return (
+    <div className="kiln">
+      <header className="kiln-top">
+        <div className="brand">
+          <span className="mark" aria-hidden="true" />
+          <div>
+            <strong>Kiln</strong>
+            <span>MCP asset studio</span>
+          </div>
+        </div>
+        <input
+          className="name-input"
+          aria-label="Scene name"
+          value={scene.name}
+          onChange={(event) => useKiln.getState().replaceSilent({ ...scene, name: event.target.value.slice(0, 48) })}
+        />
+        <div className="cluster">
+          <button type="button" className="icon-btn" aria-label="Undo" disabled={!past} onClick={() => useKiln.getState().undo()}>
+            <Undo2 />
+          </button>
+          <button type="button" className="icon-btn" aria-label="Redo" disabled={!future} onClick={() => useKiln.getState().redo()}>
+            <Redo2 />
+          </button>
+          <span className="sep" />
+          <GizmoButton mode="translate" current={tool} label="Move" icon={<Move />} />
+          <GizmoButton mode="rotate" current={tool} label="Rotate" icon={<RotateCw />} />
+          <GizmoButton mode="scale" current={tool} label="Scale" icon={<Scaling />} />
+          <button type="button" className={snap ? "icon-btn is-on" : "icon-btn"} aria-pressed={snap} onClick={() => useKiln.getState().setSnap(!snap)}>
+            Snap
+          </button>
+          <button type="button" className="icon-btn" aria-label="Frame" onClick={() => useKiln.getState().frame("focus")}>
+            <Focus />
+          </button>
+          <button type="button" className="icon-btn" aria-label="Zoom in" onClick={() => useKiln.getState().zoomBy(0.75)}>
+            <ZoomIn />
+          </button>
+          <button type="button" className="icon-btn" aria-label="Zoom out" onClick={() => useKiln.getState().zoomBy(1.33)}>
+            <ZoomOut />
+          </button>
+          <button type="button" className="icon-btn" aria-label="Screenshot" onClick={() => void grab()}>
+            <Camera />
+          </button>
+        </div>
+        <div className="cluster">
+          <button type="button" className="icon-btn" onClick={() => useKiln.getState().frame("iso")}>Iso</button>
+          <button type="button" className="icon-btn" onClick={() => useKiln.getState().frame("front")}>Front</button>
+          <button type="button" className="icon-btn" onClick={() => useKiln.getState().frame("top")}>Top</button>
+          <button type="button" className="icon-btn" onClick={() => void spin()}>Spin</button>
+          <button type="button" className={wire ? "icon-btn is-on" : "icon-btn"} aria-pressed={wire} onClick={() => useKiln.getState().setWire(!wire)}>
+            Wire
+          </button>
+          <button type="button" className={axes ? "icon-btn is-on" : "icon-btn"} aria-pressed={axes} onClick={() => useKiln.getState().setAxes(!axes)}>
+            Axes
+          </button>
+          <details className="menu">
+            <summary className="icon-btn">
+              <Download /> Export
+            </summary>
+            <div className="menu-pop">
+              <button type="button" onClick={() => modelRef.current?.click()}>
+                <Upload /> Import GLB / OBJ
+              </button>
+              <button type="button" onClick={() => fileRef.current?.click()}>
+                <Upload /> Import Kiln scene
+              </button>
+              <p className="muted">Models up to 8 MB are embedded in this project. Pivot is in the Inspector.</p>
+              <button type="button" onClick={() => exportGlb(`${slugName(scene.name)}.glb`)}>glTF scene</button>
+              <button type="button" disabled={!selectedIds.length} onClick={() => exportGlb(`${slugName(exportLabel)}.glb`, selectedIds)}>
+                glTF selection ({selectedIds.length})
+              </button>
+              <button type="button" onClick={() => exportObj(`${slugName(scene.name)}.obj`)}>OBJ scene</button>
+              <button type="button" disabled={!selectedIds.length} onClick={() => exportObj(`${slugName(exportLabel)}.obj`, selectedIds)}>
+                OBJ selection ({selectedIds.length})
+              </button>
+              <button type="button" onClick={() => exportStl(`${slugName(scene.name)}.stl`)}>STL scene</button>
+              <button type="button" disabled={!selectedIds.length} onClick={() => exportStl(`${slugName(exportLabel)}.stl`, selectedIds)}>
+                STL selection ({selectedIds.length})
+              </button>
+              <p className="muted">Game shaders export as their base color. PBR textures stay in the file. Selections and groups export as one mesh file.</p>
+              <button type="button" onClick={() => exportJson(`${slugName(scene.name)}.kiln.json`, scene)}>Scene JSON</button>
+            </div>
+          </details>
+          <input
+            ref={modelRef}
+            type="file"
+            accept=".glb,.obj"
+            hidden
+            aria-label="Import model file"
+            onChange={async (event) => {
+              const file = event.target.files?.[0];
+              event.target.value = "";
+              if (file) await importModel(file);
+            }}
+          />
+          <input
+            ref={fileRef}
+            type="file"
+            accept="application/json,.json"
+            hidden
+            onChange={async (event) => {
+              const file = event.target.files?.[0];
+              event.target.value = "";
+              if (!file) return;
+              try {
+                const loaded = sanitizeScene(JSON.parse(await file.text()));
+                useKiln.getState().commit(loaded, null);
+                setStatus(`Imported ${loaded.nodes.length} nodes`);
+              } catch {
+                setStatus("That file is not a Kiln scene.");
+              }
+            }}
+          />
+        </div>
+      </header>
+      <div className="kiln-body">
+        <aside className={sideOn ? "kiln-side is-on" : "kiln-side"}>
+          {showLibrary && (
+            <section className="pane kiln-library">
+              <header className="pane-h">Library</header>
+              <div className="pane-scroll">
+                <Shelf
+                  title="Primitives"
+                  items={PRIMITIVES.map((id) => ({ id, label: id }))}
+                  onPick={(id) => addCall({ tool: "kiln_add_primitive", arguments: { shape: id as Primitive } })}
+                />
+                <Shelf
+                  title="Kits"
+                  items={KITS.map((id) => ({ id, label: id }))}
+                  onPick={(id) => addCall({ tool: "kiln_add_kit", arguments: { kit: id as KitId } })}
+                />
+                <Shelf
+                  title="Lowpoly"
+                  items={LOWPOLY.map((id) => ({ id, label: id }))}
+                  onPick={(id) => addCall({ tool: "kiln_add_lowpoly", arguments: { preset: id as LowpolyId } })}
+                />
+                <Shelf
+                  title="Turned"
+                  items={LATHES.map((id) => ({ id, label: id }))}
+                  onPick={(id) => addCall({ tool: "kiln_add_lathe", arguments: { preset: id } })}
+                />
+                <Shelf
+                  title="Extruded"
+                  items={EXTRUDES.map((id) => ({ id, label: id }))}
+                  onPick={(id) => addCall({ tool: "kiln_add_extrude", arguments: { preset: id } })}
+                />
+                <p className="kicker">Brush</p>
+                <div className="swatches">
+                  {BRUSHES.map((item) => (
+                    <button
+                      key={item.label}
+                      type="button"
+                      className={brush.texture === item.texture && brush.color === item.mat.color ? "swatch is-on" : "swatch"}
+                      onClick={() => applyBrush(item.mat)}
+                      aria-label={item.label}
+                    >
+                      <TexThumb kind={item.texture} />
+                      <span>{item.label}</span>
+                    </button>
+                  ))}
+                </div>
+                {SHADER_GROUPS.map((group) => (
+                  <div key={group}>
+                    <p className="kicker">{group}</p>
+                    <div className="shelf">
+                      {SHADERS.filter((shader) => shader.group === group).map((shader) => (
+                        <button
+                          key={shader.id}
+                          type="button"
+                          className={brush.shader === shader.id ? "kit-btn is-on" : "kit-btn"}
+                          style={{ boxShadow: `inset 3px 0 0 ${shader.swatch}` }}
+                          onClick={() => paintShader(shader.id)}
+                        >
+                          {shader.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+          {showTree && (
+            <section className="pane kiln-tree">
+              <header className="pane-h">
+                Outliner
+                <button
+                  type="button"
+                  className="text-btn"
+                  onClick={() => useKiln.getState().commit({ ...scene, nodes: [], lights: [], groups: [] }, null)}
+                >
+                  Clear
+                </button>
+              </header>
+              <div className="pane-scroll">
+                {scene.nodes.length === 0 && <p className="muted">Nothing on the floor yet.</p>}
+                {scene.groups.length > 0 && (
+                  <>
+                    <p className="kicker">Groups</p>
+                    {scene.groups.map((group) => (
+                      <div key={group.id} className="row">
+                        <button type="button" className="row-main" onClick={() => useKiln.getState().selectMany(group.nodeIds)}>
+                          <Layers />
+                          <span>{group.name}</span>
+                          <em>{group.nodeIds.length}</em>
+                        </button>
+                      </div>
+                    ))}
+                  </>
+                )}
+                {scene.nodes.map((node) => (
+                  <div key={node.id} className={selectedIds.includes(node.id) ? "row is-on" : "row"}>
+                    <button
+                      type="button"
+                      className="row-main"
+                      onClick={(event) =>
+                        useKiln.getState().select(node.id, event.shiftKey || event.metaKey || event.ctrlKey)
+                      }
+                    >
+                      <Box />
+                      <span>{node.name}</span>
+                      <em>{node.shape}</em>
+                    </button>
+                    <button
+                      type="button"
+                      className="icon-btn tiny"
+                      aria-label={node.visible ? "Hide" : "Show"}
+                      onClick={() => useKiln.getState().patchNode(node.id, (item) => ({ ...item, visible: !item.visible }), true)}
+                    >
+                      {node.visible ? <Eye /> : <EyeOff />}
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+        </aside>
+        <div className="kiln-stage">
+          {mounted ? <ClientViewport /> : <div className="stage-wait">Opening the viewport</div>}
+          {pivotPick && selectedIds.length === 1 && (
+            <div className="pivot-hint">Click the mesh to place its pivot · P or Esc cancels</div>
+          )}
+          {scene.nodes.length === 0 && (
+            <div className="empty">
+              <div className="empty-card">
+                <p className="kicker">Empty floor</p>
+                <h2>Block out a prop. Hand the same tools to an agent.</h2>
+                <p>Kits, flat-shaded lowpoly meshes, and procedural textures share one scene document with the MCP endpoint.</p>
+                <div className="empty-actions">
+                  <button type="button" className="btn btn-primary" onClick={() => void execute([{ tool: "kiln_recipe", arguments: { recipe: "desert_camp" } }], { replace: true })}>
+                    Desert camp
+                  </button>
+                  <button type="button" className="btn" onClick={() => void execute([{ tool: "kiln_recipe", arguments: { recipe: "reliquary" } }], { replace: true })}>
+                    Reliquary
+                  </button>
+                  <button type="button" className="btn" onClick={() => void execute([
+                    { tool: "kiln_add_lowpoly", arguments: { preset: "pine", position: [-1.5, 0, 0.2] } },
+                    { tool: "kiln_add_lowpoly", arguments: { preset: "hero", position: [0, 0, 0.15] } },
+                    { tool: "kiln_add_lowpoly", arguments: { preset: "boulder", position: [1.45, 0, 0] } },
+                    { tool: "kiln_add_lowpoly", arguments: { preset: "crystal", position: [0.15, 0, -1.25] } },
+                  ], { replace: true, name: "Lowpoly" })}>
+                    Lowpoly set
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+        <aside className={dockOn ? "kiln-dock is-on" : "kiln-dock"}>
+          {showInspect && (
+            <section className="pane">
+              <header className="pane-h">Inspector</header>
+              <div className="pane-scroll">
+                {selectedIds.length > 1 ? (
+                  <MultiInspector ids={selectedIds} onNote={setStatus} />
+                ) : selected ? (
+                  <Inspector node={selected} />
+                ) : (
+                  <p className="muted">Select a mesh to edit transforms and materials. Shift-click adds to the selection. 1 move, 2 rotate, 3 scale, F frames it.</p>
+                )}
+                <p className="kicker">Environment</p>
+                <div className="env-row">
+                  {(["studio", "dusk", "noon", "night"] as EnvironmentId[]).map((id) => (
+                    <button
+                      key={id}
+                      type="button"
+                      className={scene.environment === id ? "chip is-on" : "chip"}
+                      onClick={() => useKiln.getState().commit({ ...scene, environment: id })}
+                    >
+                      {id === "night" ? <Moon /> : <Sun />}
+                      {id}
+                    </button>
+                  ))}
+                </div>
+                <p className="kicker">Server projects</p>
+                <div className="project-save">
+                  <input
+                    className="project-name"
+                    aria-label="Project name"
+                    placeholder={scene.name}
+                    value={projectName}
+                    onChange={(event) => setProjectName(event.target.value.slice(0, 48))}
+                  />
+                  <button type="button" className="btn" disabled={projectBusy} onClick={() => void saveServerProject()}>
+                    <Save /> {projectId ? "Update" : "Save"}
+                  </button>
+                  <button type="button" className="btn" disabled={projectBusy} onClick={() => void saveServerProject(true)}>
+                    New
+                  </button>
+                  <button type="button" className="icon-btn" aria-label="Refresh server projects" onClick={() => void refreshProjects()}>
+                    <RefreshCw />
+                  </button>
+                </div>
+                {visibleProjects.length === 0 ? (
+                  <p className="muted">No server saves yet. Saves survive restarts.</p>
+                ) : (
+                  <div className="project-list">
+                    {visibleProjects.map((project) => (
+                      <div key={project.id} className="row">
+                        <button
+                          type="button"
+                          className="row-main"
+                          title={`Updated ${project.updatedAt}`}
+                          onClick={() => void openServerProject(project.id)}
+                        >
+                          <Layers />
+                          <span>{project.name}</span>
+                          <em>
+                            {project.nodes}
+                            {project.id === "autosave" ? " · auto" : ""}
+                          </em>
+                        </button>
+                        <button
+                          type="button"
+                          className="icon-btn tiny"
+                          aria-label={`Delete ${project.name}`}
+                          onClick={() => void deleteServerProject(project.id)}
+                        >
+                          <Trash2 />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                <p className="muted">Autosaves to this server every few seconds.</p>
+              </div>
+            </section>
+          )}
+          {showAgent && (
+            <section className="pane">
+              <header className="pane-h">
+                <span>Forge</span>
+                <div className="subtabs">
+                  <button type="button" className={sub === "brief" ? "is-on" : ""} onClick={() => setSub("brief")}>Brief</button>
+                  <button type="button" className={sub === "wire" ? "is-on" : ""} onClick={() => setSub("wire")}>Wire</button>
+                </div>
+              </header>
+              <div className="pane-scroll">
+                {sub === "brief" ? (
+                  <>
+                    <textarea className="brief" value={prompt} onChange={(event) => setPrompt(event.target.value)} rows={4} aria-label="Asset brief" />
+                    <label className="check">
+                      <input type="checkbox" checked={replace} onChange={(event) => setReplace(event.target.checked)} />
+                      Replace the floor
+                    </label>
+                    <button type="button" className="btn btn-primary wide" disabled={busy} onClick={() => void forge()}>
+                      <Sparkles />
+                      {busy ? "Forging…" : "Forge with Grok"}
+                    </button>
+                    <p className="status-line">{status}</p>
+                    <p className="kicker">Layouts</p>
+                    <div className="layout-grid">
+                      {LAYOUTS.map((layout) => (
+                        <button key={layout.id} type="button" className="chip" onClick={() => void execute([{ tool: "kiln_recipe", arguments: { recipe: layout.id } }], { replace: true })}>
+                          {layout.label}
+                        </button>
+                      ))}
+                    </div>
+                  </>
+                ) : (
+                  <WirePane
+                    sid={sid.current}
+                    copied={copied}
+                    wireText={wireText}
+                    onCopy={async () => {
+                      const origin = window.location.origin;
+                      const join = `${origin}/api/mcp?session=${encodeURIComponent(sid.current)}`;
+                      await navigator.clipboard.writeText(`{\n  "mcpServers": {\n    "kiln": { "url": "${join}" }\n  }\n}`);
+                      setCopied(true);
+                    }}
+                    onRun={async () => {
+                      const response = await fetch("/api/mcp", {
+                        method: "POST",
+                        headers: { "content-type": "application/json", "mcp-session-id": sid.current },
+                        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+                      });
+                      setWireText(JSON.stringify(stripImage(await response.json()), null, 2));
+                    }}
+                    onShot={() => void grab()}
+                    shotUrl={shotUrl}
+                  />
+                )}
+              </div>
+            </section>
+          )}
+        </aside>
+      </div>
+      <footer className="kiln-status">
+        <span>{scene.nodes.length} nodes</span>
+        {selectedIds.length > 1 && <span>{selectedIds.length} selected</span>}
+        <span>≈ {tris} tris</span>
+        <span className="hide-sm">{scene.environment}</span>
+        <span className="hide-sm kiln-hints">Shift-click multi · Ctrl G group · F frame · P pivot</span>
+        <span className="status-grow">{status}</span>
+      </footer>
+      <nav className="kiln-tabs" aria-label="Panels">
+        {(["library", "tree", "inspect", "agent"] as Panel[]).map((id) => (
+          <button key={id} type="button" className={panel === id ? "is-on" : ""} onClick={() => setPanel(id)}>
+            {id}
+          </button>
+        ))}
+      </nav>
+    </div>
+  );
+}
+
+function ClientViewport() {
+  const [View, setView] = useState<((props: Record<string, never>) => ReactNode) | null>(null);
+  useEffect(() => {
+    void import("./Viewport").then((mod) => setView(() => mod.Viewport));
+  }, []);
+  if (!View) return <div className="stage-wait">Opening the viewport</div>;
+  return <View />;
+}
+
+function GizmoButton({ mode, current, label, icon }: { mode: Gizmo; current: Gizmo; label: string; icon: ReactNode }) {
+  return (
+    <button type="button" className={current === mode ? "icon-btn is-on" : "icon-btn"} aria-label={label} aria-pressed={current === mode} onClick={() => useKiln.getState().setTool(mode)}>
+      {icon}
+    </button>
+  );
+}
+
+function Shelf({ title, items, onPick }: { title: string; items: { id: string; label: string }[]; onPick: (id: string) => void }) {
+  return (
+    <>
+      <p className="kicker">{title}</p>
+      <div className="shelf">
+        {items.map((item) => (
+          <button key={item.id} type="button" className="kit-btn" onClick={() => onPick(item.id)}>
+            {item.label}
+          </button>
+        ))}
+      </div>
+    </>
+  );
+}
+
+function MultiInspector({ ids, onNote }: { ids: string[]; onNote: (text: string) => void }) {
+  const [name, setName] = useState("Assembly");
+  const scene = useKiln((state) => state.scene);
+  const group = scene.groups.find(
+    (item) => item.nodeIds.length === ids.length && ids.every((id) => item.nodeIds.includes(id)),
+  );
+  const containing = scene.groups.find((item) => item.nodeIds.some((id) => ids.includes(id)));
+  const run = (tool: string, args: Record<string, unknown>, clear: boolean) => {
+    const result = applyTool(useKiln.getState().scene, tool, args);
+    onNote(result.note);
+    if (result.ok === false) return;
+    useKiln.getState().commit(result.scene, clear ? null : undefined);
+  };
+  return (
+    <div className="inspector">
+      <p className="muted">
+        {ids.length} meshes selected. Shift-click adds or removes. The viewport gizmo transforms them together.
+      </p>
+      <label className="field">
+        Group name
+        <input value={name} onChange={(event) => setName(event.target.value.slice(0, 48))} />
+      </label>
+      <div className="row-actions">
+        <button
+          type="button"
+          className="btn btn-primary"
+          disabled={Boolean(group)}
+          onClick={() => run("kiln_group", { ids, name }, false)}
+        >
+          <Layers /> Group
+        </button>
+        {containing && (
+          <button type="button" className="btn" onClick={() => run("kiln_ungroup", { id: containing.id }, false)}>
+            Ungroup {containing.name}
+          </button>
+        )}
+        <button type="button" className="btn" onClick={() => run("kiln_ground", { ids }, false)}>
+          Ground
+        </button>
+        <button type="button" className="btn danger" onClick={() => run("kiln_delete", { ids }, true)}>
+          <Trash2 /> Delete
+        </button>
+      </div>
+      {group ? (
+        <p className="muted">“{group.name}” is grouped; use the gizmo to move the assembly.</p>
+      ) : containing ? (
+        <p className="muted">Selection overlaps “{containing.name}”. Ungroup it to regroup under a new name.</p>
+      ) : null}
+    </div>
+  );
+}
+
+function Inspector({ node }: { node: SceneNode }) {
+  const scene = useKiln((state) => state.scene);
+  const pivotPick = useKiln((state) => state.pivotPick);
+  const setPivotPick = useKiln((state) => state.setPivotPick);
+  const group = scene.groups.find((item) => item.nodeIds.includes(node.id));
+  const base = useRef<ReturnType<typeof useKiln.getState>["scene"] | null>(null);
+  const [imageError, setImageError] = useState("");
+  const imageRef = useRef<HTMLInputElement>(null);
+  const patchMaterial = (patch: Partial<MaterialSpec>) =>
+    useKiln.getState().patchNode(node.id, (current) => ({ ...current, material: mergeMaterial(current.material, patch) }), true);
+  async function importImage(file: File) {
+    setImageError("");
+    if (!["image/png", "image/jpeg", "image/webp"].includes(file.type)) {
+      setImageError("Choose a PNG, JPEG, or WebP image.");
+      return;
+    }
+    if (file.size > 2_000_000) {
+      setImageError("That image is " + (file.size / 1024 / 1024).toFixed(1) + " MB. The limit is 2 MB.");
+      return;
+    }
+    try {
+      const url = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => {
+          if (typeof reader.result === "string") resolve(reader.result);
+          else reject(new Error("Could not read that image."));
+        };
+        reader.onerror = () => reject(new Error("Could not read that image."));
+        reader.readAsDataURL(file);
+      });
+      if (url.length > MAX_IMAGE_SOURCE) {
+        setImageError("That image is too large once encoded. Try a smaller file.");
+        return;
+      }
+      patchMaterial({ image: url, imageName: file.name });
+    } catch (error) {
+      setImageError(error instanceof Error ? error.message : "Could not read that image.");
+    }
+  }
+  const setVec = (key: "position" | "rotation" | "scale", axis: 0 | 1 | 2, value: number, record: boolean) => {
+    useKiln.getState().patchNode(node.id, (current) => ({ ...current, [key]: patchVec(current[key], axis, value) }), record);
+  };
+  const setPivot = (pivot: Vec3) => {
+    const current = useKiln.getState().scene.nodes.find((item) => item.id === node.id);
+    if (!current) return;
+    const next = withPivot(current, pivot);
+    useKiln.getState().patchNode(node.id, () => next, true);
+  };
+  return (
+    <div className="inspector">
+      <label className="field">
+        Name
+        <input
+          value={node.name}
+          onChange={(event) => useKiln.getState().patchNode(node.id, (current) => ({ ...current, name: event.target.value.slice(0, 48) }), false)}
+        />
+      </label>
+      {group && (
+        <button type="button" className="btn" onClick={() => useKiln.getState().selectMany(group.nodeIds)}>
+          <Layers /> Select {group.name} ({group.nodeIds.length})
+        </button>
+      )}
+      <VecFields label="Position" value={node.position} onChange={(axis, value) => setVec("position", axis, value, true)} />
+      <VecFields label="Rotation" value={node.rotation} onChange={(axis, value) => setVec("rotation", axis, value, true)} />
+      <VecFields label="Scale" value={node.scale} step={0.05} onChange={(axis, value) => setVec("scale", axis, value, true)} />
+      <VecFields
+        label="Pivot (local)"
+        value={node.pivot}
+        step={0.05}
+        onChange={(axis, value) => {
+          if (!Number.isFinite(value)) return;
+          const next = [...node.pivot] as Vec3;
+          next[axis] = value;
+          setPivot(next);
+        }}
+      />
+      <div className="row-actions">
+        <button type="button" className={pivotPick ? "btn btn-primary" : "btn"} onClick={() => setPivotPick(!pivotPick)}>
+          <Crosshair /> {pivotPick ? "Click the mesh…" : "Pick pivot"}
+        </button>
+        <button type="button" className="btn" onClick={() => setPivot([0, 0, 0])}>Base pivot</button>
+        <button type="button" className="btn" onClick={() => {
+          const box = localBox(node);
+          setPivot([
+            (box.min[0] + box.max[0]) / 2,
+            (box.min[1] + box.max[1]) / 2,
+            (box.min[2] + box.max[2]) / 2,
+          ]);
+        }}>Center pivot</button>
+      </div>
+      <p className="muted">Rotation and scale turn around the pivot. Pick pivot snaps it to a clicked point; the mesh stays in place.</p>
+      {node.kind === "model" && node.model ? (
+        <div className="model-meta">
+          <p><strong>{node.model.name}</strong> · {node.model.format.toUpperCase()}</p>
+          <p>{node.model.triangles.toLocaleString()} tris · {node.model.size.map((n) => n.toFixed(2)).join(" × ")} m</p>
+          <p className="muted">Original materials are preserved. Animation playback is not enabled yet.</p>
+        </div>
+      ) : (
+        <>
+          <label className="field">
+            Color
+            <input
+              type="color"
+              value={node.material.color}
+              onChange={(event) => useKiln.getState().patchNode(node.id, (current) => ({ ...current, material: mergeMaterial(current.material, { color: event.target.value }) }), true)}
+            />
+          </label>
+          <label className="field">
+            Shader
+            <select
+              value={node.material.shader}
+              onChange={(event) =>
+                useKiln.getState().patchNode(
+                  node.id,
+                  (current) => ({ ...current, material: mergeMaterial(current.material, { shader: event.target.value as ShaderId }) }),
+                  true,
+                )
+              }
+            >
+              {SHADERS.map((shader) => (
+                <option key={shader.id} value={shader.id}>{shader.label}</option>
+              ))}
+            </select>
+          </label>
+          {node.material.shader !== "lit" && (
+            <Slider
+              label="Shader speed"
+              value={node.material.shaderSpeed / 4}
+              onStart={() => { base.current = useKiln.getState().scene; }}
+              onChange={(value) => useKiln.getState().patchNode(node.id, (current) => ({ ...current, material: { ...current.material, shaderSpeed: value * 4 } }), false)}
+              onEnd={() => {
+                const prev = base.current;
+                if (prev && JSON.stringify(prev) !== JSON.stringify(useKiln.getState().scene)) useKiln.getState().pushPast(prev);
+              }}
+            />
+          )}
+          <label className="field">
+            Texture
+            <select
+              value={node.material.texture}
+              onChange={(event) =>
+                useKiln.getState().patchNode(
+                  node.id,
+                  (current) => ({ ...current, material: mergeMaterial(current.material, { texture: event.target.value as TextureKind }) }),
+                  true,
+                )
+              }
+            >
+              {TEXTURES.map((texture) => (
+                <option key={texture} value={texture}>{texture}</option>
+              ))}
+            </select>
+          </label>
+          <div className="image-slot">
+            <span className="kicker">Image texture</span>
+            {node.material.image ? (
+              <div className="image-card">
+                <img src={node.material.image} alt="" />
+                <div>
+                  <strong>{node.material.imageName || "Imported image"}</strong>
+                  <p className="muted">Replaces the base color and tiles on the model UVs.</p>
+                </div>
+                <button type="button" className="text-btn" onClick={() => patchMaterial({ image: "", imageName: "" })}>
+                  Remove
+                </button>
+              </div>
+            ) : (
+              <button type="button" className="btn" onClick={() => imageRef.current?.click()}>
+                <Upload /> Import image
+              </button>
+            )}
+            <input
+              ref={imageRef}
+              type="file"
+              accept="image/png,image/jpeg,image/webp"
+              hidden
+              aria-label="Import image texture"
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                event.target.value = "";
+                if (file) void importImage(file);
+              }}
+            />
+            {imageError && <p className="muted warn">{imageError}</p>}
+            {node.material.image && (
+              <>
+                <div className="uv-row">
+                  <label>
+                    Tiling U
+                    <input
+                      type="number"
+                      min={0.1}
+                      max={16}
+                      step={0.1}
+                      value={node.material.uvScale[0]}
+                      onChange={(event) => {
+                        if (event.target.value === "") return;
+                        const value = Number(event.target.value);
+                        if (Number.isFinite(value)) patchMaterial({ uvScale: [value, node.material.uvScale[1]] });
+                      }}
+                    />
+                  </label>
+                  <label>
+                    Tiling V
+                    <input
+                      type="number"
+                      min={0.1}
+                      max={16}
+                      step={0.1}
+                      value={node.material.uvScale[1]}
+                      onChange={(event) => {
+                        if (event.target.value === "") return;
+                        const value = Number(event.target.value);
+                        if (Number.isFinite(value)) patchMaterial({ uvScale: [node.material.uvScale[0], value] });
+                      }}
+                    />
+                  </label>
+                </div>
+                <div className="uv-row">
+                  <label>
+                    Offset U
+                    <input
+                      type="number"
+                      min={-8}
+                      max={8}
+                      step={0.05}
+                      value={node.material.uvOffset[0]}
+                      onChange={(event) => {
+                        if (event.target.value === "") return;
+                        const value = Number(event.target.value);
+                        if (Number.isFinite(value)) patchMaterial({ uvOffset: [value, node.material.uvOffset[1]] });
+                      }}
+                    />
+                  </label>
+                  <label>
+                    Offset V
+                    <input
+                      type="number"
+                      min={-8}
+                      max={8}
+                      step={0.05}
+                      value={node.material.uvOffset[1]}
+                      onChange={(event) => {
+                        if (event.target.value === "") return;
+                        const value = Number(event.target.value);
+                        if (Number.isFinite(value)) patchMaterial({ uvOffset: [node.material.uvOffset[0], value] });
+                      }}
+                    />
+                  </label>
+                </div>
+                <label className="field">
+                  UV rotation (deg)
+                  <input
+                    type="number"
+                    min={0}
+                    max={360}
+                    step={1}
+                    value={node.material.uvRotation}
+                    onChange={(event) => {
+                      if (event.target.value === "") return;
+                      const value = Number(event.target.value);
+                      if (Number.isFinite(value)) patchMaterial({ uvRotation: value });
+                    }}
+                  />
+                </label>
+              </>
+            )}
+          </div>
+          <Slider
+            label="Metal"
+            value={node.material.metalness}
+            onStart={() => { base.current = useKiln.getState().scene; }}
+            onChange={(value) => useKiln.getState().patchNode(node.id, (current) => ({ ...current, material: { ...current.material, metalness: value } }), false)}
+            onEnd={() => {
+              const prev = base.current;
+              if (prev && JSON.stringify(prev) !== JSON.stringify(useKiln.getState().scene)) useKiln.getState().pushPast(prev);
+            }}
+          />
+          <Slider
+            label="Rough"
+            value={node.material.roughness}
+            onStart={() => { base.current = useKiln.getState().scene; }}
+            onChange={(value) => useKiln.getState().patchNode(node.id, (current) => ({ ...current, material: { ...current.material, roughness: value } }), false)}
+            onEnd={() => {
+              const prev = base.current;
+              if (prev && JSON.stringify(prev) !== JSON.stringify(useKiln.getState().scene)) useKiln.getState().pushPast(prev);
+            }}
+          />
+        </>
+      )}
+      <div className="row-actions">
+        <button type="button" className="btn" onClick={() => {
+          const result = applyTool(useKiln.getState().scene, "kiln_ground", { id: node.id });
+          useKiln.getState().commit(result.scene, node.id);
+        }}>
+          Drop
+        </button>
+        <button type="button" className="btn" onClick={() => {
+          const result = applyTool(useKiln.getState().scene, "kiln_duplicate", { id: node.id });
+          useKiln.getState().commit(result.scene, result.scene.nodes.at(-1)?.id ?? null);
+        }}>
+          <Copy /> Copy
+        </button>
+        <button type="button" className="btn danger" onClick={() => {
+          const result = applyTool(useKiln.getState().scene, "kiln_delete", { id: node.id });
+          useKiln.getState().commit(result.scene, null);
+        }}>
+          <Trash2 /> Delete
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function VecFields({ label, value, onChange, step = 0.1 }: { label: string; value: Vec3; step?: number; onChange: (axis: 0 | 1 | 2, value: number) => void }) {
+  return (
+    <fieldset className="vecs">
+      <legend>{label}</legend>
+      {(["X", "Y", "Z"] as const).map((axis, index) => (
+        <label key={axis}>
+          {axis}
+          <input
+            type="number"
+            step={step}
+            value={Number(value[index as 0 | 1 | 2].toFixed(3))}
+            onChange={(event) => onChange(index as 0 | 1 | 2, Number(event.target.value))}
+          />
+        </label>
+      ))}
+    </fieldset>
+  );
+}
+
+function Slider({ label, value, onChange, onStart, onEnd }: { label: string; value: number; onChange: (value: number) => void; onStart: () => void; onEnd: () => void }) {
+  return (
+    <label className="field">
+      {label}
+      <input
+        type="range"
+        min={0}
+        max={1}
+        step={0.01}
+        value={value}
+        onPointerDown={onStart}
+        onChange={(event) => onChange(Number(event.target.value))}
+        onPointerUp={onEnd}
+      />
+    </label>
+  );
+}
+
+function WirePane({
+  sid,
+  wireText,
+  copied,
+  shotUrl,
+  onCopy,
+  onRun,
+  onShot,
+}: {
+  sid: string;
+  wireText: string;
+  copied: boolean;
+  shotUrl: string;
+  onCopy: () => void;
+  onRun: () => void;
+  onShot: () => void;
+}) {
+  return (
+    <div className="wire">
+      <p className="muted">
+        Agents call <code>kiln_camera</code>, then <code>kiln_screenshot</code>. The JPEG is the live viewport, so this tab has to stay open. The copied config carries this session, so an agent edits and captures the same live scene.
+      </p>
+      <p className="mono">session {sid}</p>
+      {shotUrl && <img className="shot" src={shotUrl} alt="Latest viewport capture" />}
+      <div className="row-actions">
+        <button type="button" className="btn" onClick={onShot}><Camera /> Capture</button>
+        <button type="button" className="btn" onClick={onRun}>List tools</button>
+        <button type="button" className="btn" onClick={onCopy}>{copied ? <Check /> : <Copy />} {copied ? "Copied" : "Copy config"}</button>
+      </div>
+      <pre className="wire-log">{wireText}</pre>
+    </div>
+  );
+}
