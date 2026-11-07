@@ -26,6 +26,8 @@ import {
   Camera,
 } from "lucide-react";
 import { drawTexture } from "@/lib/kiln/draw-texture";
+import { ASSET_BYTES_LIMIT, ASSET_LIMIT, assetFromScene, assetLibraryBytes, instantiateAsset, type PrefabAsset } from "@/lib/kiln/assets";
+import { useAssetLibrary } from "@/lib/kiln/asset-store";
 import { localBox } from "@/lib/kiln/bounds";
 import { applyTool } from "@/lib/kiln/ops";
 import { planAsset } from "@/lib/kiln/plan-asset";
@@ -39,6 +41,7 @@ import { LOWPOLY, type LowpolyId } from "@/lib/kiln/lowpoly";
 import { patchVec, selectedNode, useKiln, type Gizmo } from "@/lib/kiln/store";
 import { grabJpeg, setCaptureSession, watchShots } from "./capture";
 import { exportGlb, exportJson, exportObj, exportStl, slugName } from "./export-scene";
+import { useAssetLibrarySync } from "./use-asset-sync";
 
 type Panel = "library" | "tree" | "inspect" | "agent";
 
@@ -106,6 +109,7 @@ export function Studio() {
   const future = useKiln((state) => state.future.length);
   const brush = useKiln((state) => state.brush);
   const pivotPick = useKiln((state) => state.pivotPick);
+  const assets = useAssetLibrary((state) => state.assets);
   const [mounted, setMounted] = useState(false);
   const [wide, setWide] = useState(true);
   const [panel, setPanel] = useState<Panel>("library");
@@ -119,6 +123,7 @@ export function Studio() {
   const [sub, setSub] = useState<"brief" | "wire">("brief");
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [projectName, setProjectName] = useState("");
+  const [assetName, setAssetName] = useState("");
   const [projectId, setProjectId] = useState<string | null>(null);
   const [projectBusy, setProjectBusy] = useState(false);
   const sid = useRef("kiln_local");
@@ -128,6 +133,7 @@ export function Studio() {
   const autoSaved = useRef("");
   const fileRef = useRef<HTMLInputElement>(null);
   const modelRef = useRef<HTMLInputElement>(null);
+  useAssetLibrarySync(sid, setStatus);
   const selected = selectedNode(scene, selectedId);
   const tris = scene.nodes.reduce((sum, node) => sum + estimateTris(node), 0);
   const visibleProjects = projects.filter((project) => project.id !== "autosave" || project.nodes > 0);
@@ -375,6 +381,51 @@ export function Studio() {
     const last = result.scene.nodes.at(-1)?.id ?? null;
     useKiln.getState().commit(result.scene, last);
     setStatus(result.note);
+  }
+
+  function saveLocalAsset() {
+    const name = assetName.trim();
+    if (!name) {
+      setStatus("Name the asset before saving it.");
+      return;
+    }
+    const state = useKiln.getState();
+    const ids = state.selectedIds.length ? state.selectedIds : state.scene.nodes.map((node) => node.id);
+    const result = assetFromScene(state.scene, ids, name);
+    if (!result.asset) {
+      setStatus(result.error ?? "Could not save this asset.");
+      return;
+    }
+    const library = useAssetLibrary.getState().assets;
+    if (library.length >= ASSET_LIMIT) {
+      setStatus(`Your asset library is full (${ASSET_LIMIT} assets).`);
+      return;
+    }
+    if (assetLibraryBytes([...library, result.asset]) > ASSET_BYTES_LIMIT) {
+      setStatus("Your asset library is at its local size limit. Delete an asset or remove an embedded image.");
+      return;
+    }
+    useAssetLibrary.getState().add(result.asset);
+    setAssetName("");
+    setStatus(`Saved “${result.asset.name}” to your local library.`);
+  }
+
+  function addLocalAsset(asset: PrefabAsset) {
+    const state = useKiln.getState();
+    const count = state.scene.nodes.length;
+    const slot: Vec3 = [((count % 4) - 1.5) * 1.4, 0, Math.floor(count / 4) * 1.4];
+    const result = instantiateAsset(state.scene, asset, slot);
+    if (result.error) {
+      setStatus(result.error);
+      return;
+    }
+    state.commit(result.scene, result.nodeIds[0] ?? null);
+    setStatus(result.note);
+  }
+
+  function deleteLocalAsset(asset: PrefabAsset) {
+    useAssetLibrary.getState().remove(asset.id);
+    setStatus(`Deleted “${asset.name}” from your local library.`);
   }
 
   async function importModel(file: File) {
@@ -718,6 +769,55 @@ export function Studio() {
             <section className="pane kiln-library">
               <header className="pane-h">Library</header>
               <div className="pane-scroll">
+                <p className="kicker">My assets</p>
+                <div className="asset-save">
+                  <input
+                    className="project-name"
+                    aria-label="Asset name"
+                    placeholder="Name this prefab"
+                    value={assetName}
+                    maxLength={48}
+                    onChange={(event) => setAssetName(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter") saveLocalAsset();
+                    }}
+                  />
+                  <button type="button" className="btn" disabled={!scene.nodes.length || !assetName.trim()} onClick={saveLocalAsset}>
+                    <Save /> Save
+                  </button>
+                </div>
+                <p className="muted">Saves selected meshes, or the whole scene when nothing is selected. Stored locally in this browser.</p>
+                {assets.length === 0 ? (
+                  <p className="muted">No saved assets yet. Build something, name it, and save it here.</p>
+                ) : (
+                  <div className="asset-grid">
+                    {assets.map((asset) => (
+                      <div key={asset.id} className="asset-card">
+                        <button
+                          type="button"
+                          className="asset-main"
+                          title={asset.description || `Add ${asset.name}`}
+                          onClick={() => addLocalAsset(asset)}
+                        >
+                          <span className="asset-swatch" style={{ background: asset.color }} aria-hidden="true" />
+                          <span>
+                            <strong>{asset.name}</strong>
+                            <em>{asset.nodes.length} mesh{asset.nodes.length === 1 ? "" : "es"}{asset.tags.length ? ` · ${asset.tags.join(" · ")}` : ""}</em>
+                            {asset.description && <em>{asset.description}</em>}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          className="icon-btn tiny"
+                          aria-label={`Delete ${asset.name}`}
+                          onClick={() => deleteLocalAsset(asset)}
+                        >
+                          <Trash2 />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
                 <Shelf
                   title="Primitives"
                   items={PRIMITIVES.map((id) => ({ id, label: id }))}

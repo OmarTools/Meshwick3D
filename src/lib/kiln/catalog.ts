@@ -336,6 +336,44 @@ export const TOOLS: ToolSpec[] = [
     description: "Delete a saved project by id.",
     inputSchema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
   },
+  {
+    name: "kiln_list_assets",
+    description: "List the user's browser-local prefab library. Requires the Kiln tab to be open so it can sync. Optionally filter by tag.",
+    inputSchema: { type: "object", properties: { tag: { type: "string" } } },
+  },
+  {
+    name: "kiln_save_asset",
+    description: "Save selected meshes, a group, or the whole scene as a reusable prefab in the user's local library. Omit ids and group to save the whole scene. Returns an asset id for kiln_add_asset. Requires the Kiln tab to be open.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        name: { type: "string" },
+        ids: { type: "array", items: { type: "string" } },
+        id: { type: "string", description: "A single node id; ids may be used instead." },
+        group: { type: "string" },
+        description: { type: "string" },
+        tags: { type: "array", items: { type: "string" } },
+      },
+      required: ["name"],
+    },
+  },
+  {
+    name: "kiln_add_asset",
+    description: "Place a prefab from the user's local library. Position is the placed asset's base center; it defaults to the origin. Requires the Kiln tab to be open.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "string" },
+        position: vec,
+      },
+      required: ["id"],
+    },
+  },
+  {
+    name: "kiln_delete_asset",
+    description: "Delete a prefab from the user's local library by id. Requires the Kiln tab to be open.",
+    inputSchema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
+  },
 ];
 
 export const SERVER_INSTRUCTIONS = [
@@ -345,4 +383,5 @@ export const SERVER_INSTRUCTIONS = [
   "Textures are procedural ids (wood, planks, stone, brick, metal, rust, cloth, clay, hex, sand, moss, lava, stripes), not image files.",
   `Game shaders (material.shader or kiln_set_shader): ${SHADER_IDS.filter((id) => id !== "lit").join(", ")}. lit is ordinary PBR.`,
   "kiln_budget reports triangles, meter size, and whether a shader will survive glTF. kiln_turntable returns four JPEGs (front, right, back, top) while the Kiln tab is open. Call kiln_screenshot or kiln_turntable on their own, not inside kiln_compose. Failures come back with isError true and a plain reason. Persist work with kiln_save_project and restore it with kiln_load_project; kiln_list_projects shows saved ids.",
+  "The user's local prefab library is available through kiln_list_assets, kiln_save_asset, kiln_add_asset, and kiln_delete_asset. Save a selection or the whole scene as a reusable asset, then place copies with kiln_add_asset. Assets live in the open Kiln tab IndexedDB and sync to this session; keep the tab open. kiln://assets returns the current library summaries.",
 ].join(" ");

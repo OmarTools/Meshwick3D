@@ -10,12 +10,18 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as ApiAssetsRouteImport } from './routes/api/assets'
 import { Route as ApiMcpRouteImport } from './routes/api/mcp'
 import { Route as ApiProjectsRouteImport } from './routes/api/projects'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiAssetsRoute = ApiAssetsRouteImport.update({
+  id: '/api/assets',
+  path: '/api/assets',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiMcpRoute = ApiMcpRouteImport.update({
@@ -31,30 +37,34 @@ const ApiProjectsRoute = ApiProjectsRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/api/assets': typeof ApiAssetsRoute
   '/api/mcp': typeof ApiMcpRoute
   '/api/projects': typeof ApiProjectsRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/api/assets': typeof ApiAssetsRoute
   '/api/mcp': typeof ApiMcpRoute
   '/api/projects': typeof ApiProjectsRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/api/assets': typeof ApiAssetsRoute
   '/api/mcp': typeof ApiMcpRoute
   '/api/projects': typeof ApiProjectsRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/api/mcp' | '/api/projects'
+  fullPaths: '/' | '/api/assets' | '/api/mcp' | '/api/projects'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/api/mcp' | '/api/projects'
-  id: '__root__' | '/' | '/api/mcp' | '/api/projects'
+  to: '/' | '/api/assets' | '/api/mcp' | '/api/projects'
+  id: '__root__' | '/' | '/api/assets' | '/api/mcp' | '/api/projects'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  ApiAssetsRoute: typeof ApiAssetsRoute
   ApiMcpRoute: typeof ApiMcpRoute
   ApiProjectsRoute: typeof ApiProjectsRoute
 }
@@ -66,6 +76,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/assets': {
+      id: '/api/assets'
+      path: '/api/assets'
+      fullPath: '/api/assets'
+      preLoaderRoute: typeof ApiAssetsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/mcp': {
@@ -87,6 +104,7 @@ declare module '@tanstack/react-router' {
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  ApiAssetsRoute: ApiAssetsRoute,
   ApiMcpRoute: ApiMcpRoute,
   ApiProjectsRoute: ApiProjectsRoute,
 }

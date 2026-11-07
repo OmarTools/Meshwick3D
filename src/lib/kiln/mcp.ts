@@ -1,5 +1,6 @@
 import { turntableCameras } from "./camera";
 import { SERVER_INSTRUCTIONS, TOOLS, catalogResource } from "./catalog";
+import { ASSET_TOOL_NAMES, applyAssetTool, assetSummary, sanitizeAssets, type PrefabAsset } from "./assets";
 import { applyTool } from "./ops";
 import { buildRecipe } from "./recipes";
 import { RECIPES, defaultCamera, defaultScene, describeScene, estimateTris, sanitizeScene, type CameraDoc, type SceneDoc } from "./types";
@@ -17,7 +18,7 @@ type Reel = {
   restore?: CameraDoc;
 };
 
-type Bucket = { scene: SceneDoc; touched: number; shot?: Shot; lookAt?: number; reel?: Reel; rev: number };
+type Bucket = { scene: SceneDoc; assets: PrefabAsset[]; assetRev: number; touched: number; shot?: Shot; lookAt?: number; reel?: Reel; rev: number };
 
 const globalRef = globalThis as typeof globalThis & { __kilnSessions?: Map<string, Bucket> };
 
@@ -26,11 +27,20 @@ function sessions(): Map<string, Bucket> {
   return globalRef.__kilnSessions;
 }
 
-function touch(id: string, scene: SceneDoc, look = false, mutates = false) {
+function touch(
+  id: string,
+  scene: SceneDoc,
+  look = false,
+  mutates = false,
+  nextAssets?: PrefabAsset[],
+  assetMutates = false,
+) {
   const map = sessions();
   const prev = map.get(id);
   map.set(id, {
     scene,
+    assets: nextAssets ?? prev?.assets ?? [],
+    assetRev: assetMutates ? Math.max(Date.now(), (prev?.assetRev ?? 0) + 1) : prev?.assetRev ?? 0,
     touched: Date.now(),
     shot: prev?.shot,
     lookAt: look ? Date.now() : prev?.lookAt,
@@ -51,7 +61,7 @@ function ensureSession(id: string): Bucket {
     existing.touched = Date.now();
     return existing;
   }
-  const next: Bucket = { scene: defaultScene(), touched: Date.now(), rev: 0 };
+  const next: Bucket = { scene: defaultScene(), assets: [], assetRev: 0, touched: Date.now(), rev: 0 };
   map.set(id, next);
   return next;
 }
@@ -95,7 +105,7 @@ function fail(id: unknown, code: number, message: string, sessionId?: string | n
   return json({ jsonrpc: "2.0", id, error: { code, message } }, 200, sessionId);
 }
 
-function sessionIdFrom(request: Request): string | null {
+export function sessionIdFrom(request: Request): string | null {
   // A join link (?session=kiln_…) lets an agent edit the live studio scene;
   // the header stays authoritative once a client has been issued an id.
   const candidates = [request.headers.get("mcp-session-id"), new URL(request.url).searchParams.get("session")];
@@ -141,9 +151,10 @@ const MUTATORS = new Set([
   "kiln_compose",
   "kiln_repeat",
   "kiln_ground",
+  "kiln_add_asset",
 ]);
 
-function dispatch(msg: Rpc, session: SceneDoc | null, sessionId: string | null): { body: unknown; scene: SceneDoc | null; look?: boolean; mutates?: boolean } | null {
+function dispatch(msg: Rpc, session: SceneDoc | null, sessionId: string | null): { body: unknown; scene: SceneDoc | null; look?: boolean; mutates?: boolean; assets?: PrefabAsset[]; assetMutates?: boolean } | null {
   const id = msg.id;
   const method = msg.method ?? "";
   const params = msg.params ?? {};
@@ -155,7 +166,7 @@ function dispatch(msg: Rpc, session: SceneDoc | null, sessionId: string | null):
       const map = sessions();
       const prev = map.get(sessionId);
       const shot: Shot = { at: Date.now(), mimeType: "image/jpeg", data: image, width, height };
-      map.set(sessionId, { scene: prev?.scene ?? session ?? defaultScene(), touched: Date.now(), shot, lookAt: prev?.lookAt, reel: prev?.reel, rev: prev?.rev ?? 0 });
+      map.set(sessionId, { scene: prev?.scene ?? session ?? defaultScene(), assets: prev?.assets ?? [], assetRev: prev?.assetRev ?? 0, touched: Date.now(), shot, lookAt: prev?.lookAt, reel: prev?.reel, rev: prev?.rev ?? 0 });
     }
     return null;
   }
@@ -187,7 +198,7 @@ function dispatch(msg: Rpc, session: SceneDoc | null, sessionId: string | null):
     const incoming = params.scene && typeof params.scene === "object" ? sanitizeScene(params.scene) : null;
     let accepted = false;
     if (sessionId && !bucket) {
-      bucket = { scene: incoming ?? session ?? defaultScene(), touched: Date.now(), rev: incoming ? 1 : 0 };
+      bucket = { scene: incoming ?? session ?? defaultScene(), assets: [], assetRev: 0, touched: Date.now(), rev: incoming ? 1 : 0 };
       map.set(sessionId, bucket);
       accepted = Boolean(incoming);
     }
@@ -248,6 +259,7 @@ function dispatch(msg: Rpc, session: SceneDoc | null, sessionId: string | null):
           { uri: "kiln://catalog", name: "Shape and shader catalog", mimeType: "application/json" },
           { uri: "kiln://recipes", name: "Layout recipes", mimeType: "application/json" },
           { uri: "kiln://scene", name: "Session scene", mimeType: "text/plain" },
+          { uri: "kiln://assets", name: "Local asset library", mimeType: "application/json" },
         ],
       },
     };
@@ -261,7 +273,11 @@ function dispatch(msg: Rpc, session: SceneDoc | null, sessionId: string | null):
       text = JSON.stringify(RECIPES.map((id) => ({ id, ...buildRecipe(id), nodes: undefined, lights: undefined, nodeCount: buildRecipe(id).nodes.length })));
     }
     if (uri === "kiln://scene") text = describeScene(session ?? defaultScene());
-    const mimeType = uri === "kiln://catalog" || uri === "kiln://recipes" ? "application/json" : "text/plain";
+    if (uri === "kiln://assets") {
+      const bucket = sessionId ? sessions().get(sessionId) : undefined;
+      text = JSON.stringify((bucket?.assets ?? []).map(assetSummary), null, 2);
+    }
+    const mimeType = uri === "kiln://catalog" || uri === "kiln://recipes" || uri === "kiln://assets" ? "application/json" : "text/plain";
     return { scene: session, body: { contents: [{ uri, mimeType, text }] } };
   }
   if (method === "prompts/list") {
@@ -306,6 +322,29 @@ function dispatch(msg: Rpc, session: SceneDoc | null, sessionId: string | null):
     const base = name === "kiln_load_scene" ? (session ?? defaultScene()) : baseScene(args, session);
     const stripped = { ...args };
     if (name !== "kiln_load_scene") delete stripped.scene;
+    if (ASSET_TOOL_NAMES.has(name)) {
+      const bucket = sessionId ? sessions().get(sessionId) : undefined;
+      const assetResult = applyAssetTool(base, bucket?.assets ?? [], name, stripped);
+      const triangles = assetResult.scene.nodes.reduce((sum, node) => sum + estimateTris(node), 0);
+      const body = {
+        content: [{ type: "text", text: assetResult.note }],
+        structuredContent: {
+          summary: assetResult.note,
+          scene: assetResult.scene,
+          stats: { nodes: assetResult.scene.nodes.length, triangles },
+          assets: assetResult.assets.map(assetSummary),
+        },
+        isError: assetResult.ok === false,
+      };
+      return {
+        scene: assetResult.scene,
+        body,
+        look: name === "kiln_add_asset" && assetResult.ok !== false,
+        mutates: name === "kiln_add_asset" && assetResult.ok !== false,
+        assets: assetResult.assets,
+        assetMutates: assetResult.assetMutates === true,
+      };
+    }
     const result = applyTool(base, name, stripped);
     const look = name !== "kiln_get_scene" && name !== "kiln_budget";
     const mutates = MUTATORS.has(name) && result.ok !== false;
@@ -384,7 +423,7 @@ async function turntableResponse(msg: Rpc, request: Request): Promise<Response> 
   if (sessionId) {
     const map = sessions();
     const prev = map.get(sessionId);
-    map.set(sessionId, { scene, touched: Date.now(), shot: prev?.shot, lookAt: prev?.lookAt, reel, rev: prev?.rev ?? 0 });
+    map.set(sessionId, { scene, assets: prev?.assets ?? [], assetRev: prev?.assetRev ?? 0, touched: Date.now(), shot: prev?.shot, lookAt: prev?.lookAt, reel, rev: prev?.rev ?? 0 });
   }
   const deadline = Date.now() + 9000;
   while (Date.now() < deadline) {
@@ -482,6 +521,32 @@ async function projectToolResponse(msg: Rpc, request: Request): Promise<Response
   }
 }
 
+/** The browser-local prefab library mirrored for this MCP session. */
+export function readSessionAssets(id: string): { assets: PrefabAsset[]; rev: number } {
+  const bucket = sessions().get(id);
+  if (!bucket || Date.now() - bucket.touched > 30 * 60 * 1000) {
+    if (bucket) sessions().delete(id);
+    return { assets: [], rev: 0 };
+  }
+  bucket.touched = Date.now();
+  return { assets: bucket.assets, rev: bucket.assetRev };
+}
+
+/** Merge a browser library snapshot into the session, last writer wins. */
+export function writeSessionAssets(
+  id: string,
+  assets: PrefabAsset[],
+  rev: number,
+): { assets: PrefabAsset[]; rev: number } {
+  const bucket = ensureSession(id);
+  if (rev >= bucket.assetRev) {
+    bucket.assets = sanitizeAssets(assets);
+    bucket.assetRev = Math.max(Math.floor(rev), Date.now());
+    bucket.touched = Date.now();
+  }
+  return { assets: bucket.assets, rev: bucket.assetRev };
+}
+
 async function respond(msg: Rpc, request: Request): Promise<Response | null> {
   const params = msg.params ?? {};
   if (msg.method === "tools/call" && String(params.name ?? "") === "kiln_screenshot" && msg.id !== undefined && msg.id !== null) {
@@ -502,7 +567,7 @@ async function respond(msg: Rpc, request: Request): Promise<Response | null> {
   const result = dispatch(msg, session, sessionId);
   if (!result) return new Response(null, { status: 202, headers: cors });
   if (sessionId && result.scene && msg.method !== "initialize") {
-    touch(sessionId, result.scene, Boolean(result.look), Boolean(result.mutates));
+    touch(sessionId, result.scene, Boolean(result.look), Boolean(result.mutates), result.assets, Boolean(result.assetMutates));
   }
   const body = result.body as { __error?: boolean; id?: unknown; code?: number; message?: string };
   if (body && body.__error) return fail(msg.id, body.code ?? -32601, body.message ?? "error", sessionId);

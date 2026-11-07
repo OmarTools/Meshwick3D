@@ -343,3 +343,46 @@
 @media (prefers-reduced-motion: reduce) {
   .kiln * { transition: none !important; }
 }
+
+/* Browser-local prefab library */
+.asset-save { display: flex; align-items: center; gap: 0.35rem; margin-bottom: 0.3rem; }
+.asset-save .project-name { flex: 1 1 auto; }
+.asset-grid { display: flex; flex-direction: column; gap: 0.3rem; margin-bottom: 0.75rem; }
+.asset-card {
+  display: flex;
+  align-items: center;
+  gap: 0.15rem;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg);
+}
+.asset-main {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex: 1;
+  min-width: 0;
+  min-height: 2.75rem;
+  padding: 0.35rem 0.45rem;
+  border: 0;
+  background: transparent;
+  color: var(--color-fg);
+  text-align: left;
+}
+.asset-main:hover { background: var(--color-surface); }
+.asset-main strong, .asset-main em {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.asset-main strong { font-size: 0.78rem; }
+.asset-main em { color: var(--color-muted); font-style: normal; font-size: 0.68rem; }
+.asset-swatch {
+  width: 1.45rem;
+  height: 1.45rem;
+  flex: none;
+  border-radius: 0.35rem;
+  border: 1px solid var(--color-line);
+}
+.asset-card .icon-btn { margin-right: 0.2rem; }
