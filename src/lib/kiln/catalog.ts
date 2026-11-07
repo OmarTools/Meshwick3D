@@ -178,7 +178,7 @@ export const TOOLS: ToolSpec[] = [
   {
     name: "kiln_budget",
     description:
-      "Check a prop or the whole scene against a triangle budget. Reports size in meters and warns when a game shader will export as flat base color. Pass id to measure one node. maxTriangles defaults to 2000 for one mesh and 8000 for a scene.",
+      "Check a prop or the whole scene against a triangle budget. Reports size in meters and warns when a game shader will export as flat base color. Pass id to measure one node, or group to measure a group subtree. maxTriangles defaults to 2000 for one mesh and 8000 for a scene.",
     inputSchema: {
       type: "object",
       properties: { id: { type: "string" }, group: { type: "string" }, maxTriangles: { type: "number" } },
@@ -197,7 +197,7 @@ export const TOOLS: ToolSpec[] = [
   },
   {
     name: "kiln_delete",
-    description: "Delete nodes by id, ids, or group id. Membership is cleaned out of groups.",
+    description: "Delete nodes by id, ids, or a group id. Deleting a group removes its whole subtree, including nested child groups, and cleans up empty assemblies.",
     inputSchema: {
       type: "object",
       properties: {
@@ -209,25 +209,27 @@ export const TOOLS: ToolSpec[] = [
   },
   {
     name: "kiln_group",
-    description: "Group two or more nodes into a named assembly. A node belongs to at most one group. Returns the group id.",
+    description:
+      "Group two or more nodes or groups into a named assembly. Pass parent to nest under an existing group; a subset selected inside a group is inferred as its child. Cycles, depth 8, and 24 groups are enforced. Returns the group id.",
     inputSchema: {
       type: "object",
       properties: {
         ids: { type: "array", items: { type: "string" } },
         id: { type: "string" },
         name: { type: "string" },
+        parent: { type: "string", description: "Optional parent group id for nesting." },
       },
     },
   },
   {
     name: "kiln_ungroup",
-    description: "Dissolve a group without deleting its meshes. Pass the group id.",
+    description: "Dissolve one group without deleting its meshes. Child groups and direct meshes move up to its parent.",
     inputSchema: { type: "object", properties: { id: { type: "string" }, group: { type: "string" } } },
   },
   {
     name: "kiln_transform_nodes",
     description:
-      "Move, rotate around Y, or scale a selection or an entire group as one unit. Deltas apply around the selection pivot, which defaults to the average member position.",
+      "Move, rotate around Y, or scale a selection or an entire group subtree as one unit. Deltas apply around the selection pivot, which defaults to the average member position.",
     inputSchema: {
       type: "object",
       properties: {
@@ -343,7 +345,7 @@ export const TOOLS: ToolSpec[] = [
   },
   {
     name: "kiln_save_asset",
-    description: "Save selected meshes, a group, or the whole scene as a reusable prefab in the user's local library. Omit ids and group to save the whole scene. Returns an asset id for kiln_add_asset. Requires the Kiln tab to be open.",
+    description: "Save selected meshes, a group subtree, or the whole scene as a reusable prefab in the user's local library. Omit ids and group to save the whole scene. Returns an asset id for kiln_add_asset. Requires the Kiln tab to be open.",
     inputSchema: {
       type: "object",
       properties: {
@@ -379,7 +381,7 @@ export const TOOLS: ToolSpec[] = [
 export const SERVER_INSTRUCTIONS = [
   "Kiln is a browser 3D blockout studio. Tools build a scene document of kits, lowpoly meshes, primitives, lathes, extrudes, PBR materials, procedural textures, and game shaders.",
   "Y is up. Units are meters. Node position is the base center on the ground (y=0). Keep layouts inside x/z -6..6 and prefer yaw-only rotation.",
-  "Prefer kiln_add_lowpoly when the brief asks for lowpoly or faceted models, kiln_add_kit for quick props, and kiln_recipe for a whole layout. Use kiln_repeat for rows, grids, and rings and kiln_ground to settle a blockout on y=0. Groups are logical assemblies: kiln_group makes one, kiln_transform_nodes moves, rotates, or scales it as a unit, and kiln_ungroup dissolves it. Mutations update the session; when the URL carries ?session=<id> from the Kiln Wire pane, edits appear in the open studio live. Otherwise pass arguments.scene on every mutating call so it is stateless; structuredContent.scene is the next document.",
+  "Prefer kiln_add_lowpoly when the brief asks for lowpoly or faceted models, kiln_add_kit for quick props, and kiln_recipe for a whole layout. Use kiln_repeat for rows, grids, and rings and kiln_ground to settle a blockout on y=0. Groups are nested logical assemblies: kiln_group makes one, optionally under a parent, and a selected subset inside a group becomes a child assembly; kiln_transform_nodes moves, rotates, or scales a whole subtree as a unit, and kiln_ungroup dissolves one group while promoting its children. Mutations update the session; when the URL carries ?session=<id> from the Kiln Wire pane, edits appear in the open studio live. Otherwise pass arguments.scene on every mutating call so it is stateless; structuredContent.scene is the next document.",
   "Textures are procedural ids (wood, planks, stone, brick, metal, rust, cloth, clay, hex, sand, moss, lava, stripes), not image files.",
   `Game shaders (material.shader or kiln_set_shader): ${SHADER_IDS.filter((id) => id !== "lit").join(", ")}. lit is ordinary PBR.`,
   "kiln_budget reports triangles, meter size, and whether a shader will survive glTF. kiln_turntable returns four JPEGs (front, right, back, top) while the Kiln tab is open. Call kiln_screenshot or kiln_turntable on their own, not inside kiln_compose. Failures come back with isError true and a plain reason. Persist work with kiln_save_project and restore it with kiln_load_project; kiln_list_projects shows saved ids.",

@@ -1,8 +1,10 @@
 import { nodeWorldBox } from "./bounds";
 import {
+  MAX_GROUPS,
   NODE_CAP,
   defaultScene,
   estimateTris,
+  groupNodeIds,
   hex,
   sanitizeScene,
   vec3,
@@ -141,7 +143,7 @@ export function sanitizeAsset(value: unknown): PrefabAsset | null {
     updatedAt: now(raw.updatedAt),
     color: hex(raw.color, colorOf(validated.nodes)),
     nodes: validated.nodes.slice(0, NODE_CAP),
-    groups: validated.groups.slice(0, 24),
+    groups: validated.groups.slice(0, MAX_GROUPS),
   };
 }
 
@@ -169,9 +171,17 @@ export function assetFromScene(
   const ids = new Set(nodeIds);
   const nodes = scene.nodes.filter((node) => ids.has(node.id)).map((node) => structuredClone(node));
   if (!nodes.length) return { error: "Select at least one mesh to save." };
-  const groups = scene.groups
-    .filter((group) => group.nodeIds.length > 0 && group.nodeIds.every((id) => ids.has(id)))
+  const selectedGroups = scene.groups
+    .filter((group) => {
+      const members = groupNodeIds(scene.groups, group.id);
+      return members.length > 0 && members.every((id) => ids.has(id));
+    })
     .map((group) => structuredClone(group));
+  const keptGroups = new Set(selectedGroups.map((group) => group.id));
+  const groups = selectedGroups.map((group) => {
+    if (!group.parentId || keptGroups.has(group.parentId)) return group;
+    return { id: group.id, name: group.name, nodeIds: group.nodeIds };
+  });
   const asset: PrefabAsset = {
     id: newAssetId(),
     kind: "prefab",
@@ -200,8 +210,13 @@ export function instantiateAsset(
   if (scene.nodes.length + asset.nodes.length > NODE_CAP) {
     return { scene, nodeIds: [], note: "node cap reached", error: `Not enough room for ${asset.nodes.length} meshes (node cap ${NODE_CAP}).` };
   }
-  if (scene.groups.length + asset.groups.length > 24) {
-    return { scene, nodeIds: [], note: "group cap reached", error: "Not enough room for this asset's groups (group cap 24)." };
+  if (scene.groups.length + asset.groups.length > MAX_GROUPS) {
+    return {
+      scene,
+      nodeIds: [],
+      note: "group cap reached",
+      error: `Not enough room for this asset's groups (group cap ${MAX_GROUPS}).`,
+    };
   }
   const target = position ?? [0, 0, 0];
   const boxes = asset.nodes.map((node) => nodeWorldBox(node));
@@ -224,13 +239,16 @@ export function instantiateAsset(
       position: [node.position[0] + offset[0], node.position[1] + offset[1], node.position[2] + offset[2]] as Vec3,
     };
   });
-  const groups = asset.groups
-    .map((group) => ({
-      ...structuredClone(group),
-      id: newGroupId(usedGroups),
-      nodeIds: group.nodeIds.map((id) => nodeMap.get(id)).filter((id): id is string => Boolean(id)),
-    }))
-    .filter((group) => group.nodeIds.length > 0);
+  const groupMap = new Map<string, string>();
+  for (const group of asset.groups) groupMap.set(group.id, newGroupId(usedGroups));
+  const mappedGroups = asset.groups.map((group) => ({
+    ...structuredClone(group),
+    id: groupMap.get(group.id)!,
+    nodeIds: group.nodeIds.map((id) => nodeMap.get(id)).filter((id): id is string => Boolean(id)),
+    ...(group.parentId && groupMap.has(group.parentId) ? { parentId: groupMap.get(group.parentId) } : {}),
+  }));
+  const parentIds = new Set(mappedGroups.map((group) => group.parentId).filter((id): id is string => Boolean(id)));
+  const groups = mappedGroups.filter((group) => group.nodeIds.length > 0 || parentIds.has(group.id));
   return {
     scene: { ...scene, nodes: [...scene.nodes, ...nodes], groups: [...scene.groups, ...groups] },
     nodeIds: nodes.map((node) => node.id),
@@ -283,7 +301,7 @@ export function applyAssetTool(
       if (typeof args.group === "string") {
         const group = scene.groups.find((item) => item.id === args.group);
         if (!group) return { scene, assets, note: "group not found", ok: false };
-        for (const id of group.nodeIds) ids.add(id);
+        for (const id of groupNodeIds(scene.groups, group.id)) ids.add(id);
       }
       if (!ids.size) for (const node of scene.nodes) ids.add(node.id);
       if (!ids.size) return { scene, assets, note: "nothing to save", ok: false };

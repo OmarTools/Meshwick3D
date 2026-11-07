@@ -6,11 +6,17 @@ import { LOWPOLY_LOOK, isLowpoly, parseCustomMesh } from "./lowpoly";
 import { withPivot } from "./pivot";
 import { isShader } from "./shaders";
 import {
+  MAX_GROUP_DEPTH,
+  MAX_GROUPS,
   NODE_CAP,
   clamp,
   coerceCall,
   defaultParams,
+  deepestGroupForNodes,
   describeScene,
+  groupDepth,
+  groupNodeIds,
+  isGroupAncestor,
   estimateTris,
   isEnvironment,
   isExtrude,
@@ -25,6 +31,7 @@ import {
   type MaterialSpec,
   type Primitive,
   type SceneDoc,
+  type SceneGroup,
   type SceneNode,
   type ToolCall,
   type Vec3,
@@ -34,6 +41,51 @@ export type ApplyResult = { scene: SceneDoc; note: string; ok?: boolean };
 
 function nid(): string {
   return `n${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function gid(): string {
+  return `g${Math.random().toString(36).slice(2, 8)}`;
+}
+
+/** Empty leaf groups disappear; parent groups survive through their children. */
+function pruneGroups(groups: SceneGroup[]): SceneGroup[] {
+  let current = groups;
+  for (;;) {
+    const parents = new Set(current.map((group) => group.parentId).filter((id): id is string => Boolean(id)));
+    const next = current.filter((group) => group.nodeIds.length > 0 || parents.has(group.id));
+    if (next.length === current.length) break;
+    current = next;
+  }
+  const kept = new Set(current.map((group) => group.id));
+  return current.map((group) => {
+    if (!group.parentId || kept.has(group.parentId)) return group;
+    return { id: group.id, name: group.name, nodeIds: group.nodeIds };
+  });
+}
+
+/** Resolve node ids and group ids (including nested descendants) to a node set. */
+function nodeIdsForTargets(scene: SceneDoc, values: Iterable<string>): Set<string> {
+  const ids = new Set<string>();
+  for (const value of values) {
+    if (scene.nodes.some((node) => node.id === value)) {
+      ids.add(value);
+      continue;
+    }
+    const group = scene.groups.find((item) => item.id === value);
+    if (group) for (const id of groupNodeIds(scene.groups, group.id)) ids.add(id);
+  }
+  return ids;
+}
+
+/** Number of group levels below this group. */
+function groupHeight(groups: readonly SceneGroup[], groupId: string, seen = new Set<string>()): number {
+  if (seen.has(groupId)) return 0;
+  seen.add(groupId);
+  let height = 0;
+  for (const child of groups) {
+    if (child.parentId === groupId) height = Math.max(height, 1 + groupHeight(groups, child.id, seen));
+  }
+  return height;
 }
 
 function cleanName(value: unknown, fallback: string): string {
@@ -265,61 +317,117 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
       };
     }
     case "kiln_delete": {
-      const ids = new Set<string>();
       const group = typeof args.group === "string" ? scene.groups.find((item) => item.id === args.group) : undefined;
       if (typeof args.group === "string" && !group) return { scene, note: "group not found", ok: false };
-      if (group) for (const nodeId of group.nodeIds) ids.add(nodeId);
-      if (typeof args.id === "string") ids.add(args.id);
-      if (Array.isArray(args.ids)) for (const value of args.ids) if (typeof value === "string") ids.add(value);
-      if (!ids.size) return { scene, note: "pass id, ids, or group", ok: false };
+      const requested = new Set<string>();
+      if (group) requested.add(group.id);
+      if (typeof args.id === "string") requested.add(args.id);
+      if (Array.isArray(args.ids)) for (const value of args.ids) if (typeof value === "string") requested.add(value);
+      if (!requested.size) return { scene, note: "pass id, ids, or group", ok: false };
+      const ids = nodeIdsForTargets(scene, requested);
       const targets = scene.nodes.filter((node) => ids.has(node.id));
-      if (!targets.length) return { scene, note: "node not found", ok: false };
+      if (!targets.length) return { scene, note: "node or group not found", ok: false };
       const targetIds = new Set(targets.map((node) => node.id));
-      const groups = scene.groups
-        .map((item) => ({ ...item, nodeIds: item.nodeIds.filter((nodeId) => !targetIds.has(nodeId)) }))
-        .filter((item) => item.nodeIds.length > 0);
+      const groups = pruneGroups(
+        scene.groups.map((item) => ({ ...item, nodeIds: item.nodeIds.filter((nodeId) => !targetIds.has(nodeId)) })),
+      );
       return {
         scene: { ...scene, nodes: scene.nodes.filter((node) => !targetIds.has(node.id)), groups },
         note: `deleted ${targets.length} mesh${targets.length === 1 ? "" : "es"}`,
       };
     }
     case "kiln_group": {
-      const ids = new Set<string>();
-      if (typeof args.id === "string") ids.add(args.id);
-      if (Array.isArray(args.ids)) for (const value of args.ids) if (typeof value === "string") ids.add(value);
-      for (const nodeId of ids) {
-        if (!scene.nodes.some((node) => node.id === nodeId)) ids.delete(nodeId);
+      const raw = new Set<string>();
+      if (typeof args.id === "string") raw.add(args.id);
+      if (Array.isArray(args.ids)) for (const value of args.ids) if (typeof value === "string") raw.add(value);
+      const nodeIds = new Set<string>();
+      const groupIds = new Set<string>();
+      for (const id of raw) {
+        if (scene.nodes.some((node) => node.id === id)) nodeIds.add(id);
+        else if (scene.groups.some((group) => group.id === id)) groupIds.add(id);
       }
-      if (ids.size < 2) return { scene, note: "group needs at least two existing nodes", ok: false };
-      const groups = scene.groups
-        .map((item) => ({ ...item, nodeIds: item.nodeIds.filter((nodeId) => !ids.has(nodeId)) }))
-        .filter((item) => item.nodeIds.length > 0);
-      if (groups.length >= 24) return { scene, note: "group cap reached (24)", ok: false };
-      const group = {
-        id: nid(),
-        name: cleanName(args.name, `Assembly ${groups.length + 1}`),
-        nodeIds: [...ids],
+      // Keep the outermost group when both an ancestor and descendant are selected.
+      const selectedGroups = [...groupIds].filter(
+        (id) => ![...groupIds].some((other) => other !== id && isGroupAncestor(scene.groups, other, id)),
+      );
+      for (const id of selectedGroups) {
+        for (const nodeId of groupNodeIds(scene.groups, id)) nodeIds.delete(nodeId);
+      }
+      const totalNodes =
+        nodeIds.size + selectedGroups.reduce((sum, id) => sum + groupNodeIds(scene.groups, id).length, 0);
+      if (totalNodes < 2) return { scene, note: "group needs at least two existing nodes", ok: false };
+      let parentId = typeof args.parent === "string" && args.parent ? args.parent : undefined;
+      if (parentId) {
+        const parent = scene.groups.find((item) => item.id === parentId);
+        if (!parent) return { scene, note: "parent group not found", ok: false };
+        if (selectedGroups.includes(parentId)) return { scene, note: "cannot nest a group under itself", ok: false };
+        for (const id of selectedGroups) {
+          if (isGroupAncestor(scene.groups, id, parentId)) {
+            return { scene, note: "cannot nest a group inside its own child", ok: false };
+          }
+        }
+      }
+      if (!parentId && selectedGroups.length === 0 && nodeIds.size) {
+        const containing = deepestGroupForNodes(scene.groups, [...nodeIds]);
+        if (containing && groupNodeIds(scene.groups, containing.id).length > nodeIds.size) parentId = containing.id;
+      }
+      let id = gid();
+      while (scene.groups.some((group) => group.id === id)) id = gid();
+      const newDepth = parentId ? groupDepth(scene.groups, parentId) + 1 : 0;
+      const height = selectedGroups.length
+        ? selectedGroups.reduce((max, groupId) => Math.max(max, groupHeight(scene.groups, groupId)), 0)
+        : -1;
+      if (newDepth + 1 + height > MAX_GROUP_DEPTH) {
+        return { scene, note: `group depth limit reached (${MAX_GROUP_DEPTH})`, ok: false };
+      }
+      const selected = new Set(selectedGroups);
+      const next = scene.groups.map((group) => {
+        if (selected.has(group.id)) return { ...group, parentId: id };
+        if (group.nodeIds.some((nodeId) => nodeIds.has(nodeId))) {
+          return { ...group, nodeIds: group.nodeIds.filter((nodeId) => !nodeIds.has(nodeId)) };
+        }
+        return group;
+      });
+      const group: SceneGroup = {
+        id,
+        name: cleanName(args.name, `Assembly ${scene.groups.length + 1}`),
+        nodeIds: [...nodeIds],
+        ...(parentId ? { parentId } : {}),
       };
+      const groups = pruneGroups([...next, group]);
+      if (groups.length > MAX_GROUPS) return { scene, note: `group cap reached (${MAX_GROUPS})`, ok: false };
+      const parent = parentId ? scene.groups.find((item) => item.id === parentId) : undefined;
       return {
-        scene: { ...scene, groups: [...groups, group] },
-        note: `grouped ${ids.size} meshes as ${group.name} (${group.id})`,
+        scene: { ...scene, groups },
+        note: `grouped ${totalNodes} meshes as ${group.name} (${group.id})${parent ? ` under ${parent.name}` : ""}`,
       };
     }
     case "kiln_ungroup": {
       const groupId = typeof args.group === "string" ? args.group : typeof args.id === "string" ? args.id : "";
       const group = scene.groups.find((item) => item.id === groupId);
       if (!group) return { scene, note: "group not found", ok: false };
+      const parent = group.parentId ? scene.groups.find((item) => item.id === group.parentId) : undefined;
+      let groups = scene.groups.filter((item) => item.id !== group.id);
+      groups = groups.map((item) => (item.parentId === group.id ? { ...item, parentId: group.parentId } : item));
+      if (parent) {
+        groups = groups.map((item) =>
+          item.id === parent.id ? { ...item, nodeIds: [...new Set([...item.nodeIds, ...group.nodeIds])] } : item,
+        );
+      }
+      groups = pruneGroups(groups);
       return {
-        scene: { ...scene, groups: scene.groups.filter((item) => item.id !== group.id) },
-        note: `ungrouped ${group.name}`,
+        scene: { ...scene, groups },
+        note: `ungrouped ${group.name}${parent ? ` into ${parent.name}` : ""}`,
       };
     }
     case "kiln_transform_nodes": {
       const group = typeof args.group === "string" ? scene.groups.find((item) => item.id === args.group) : undefined;
       if (typeof args.group === "string" && !group) return { scene, note: "group not found", ok: false };
-      const ids = new Set<string>(group ? group.nodeIds : []);
-      if (typeof args.id === "string") ids.add(args.id);
-      if (Array.isArray(args.ids)) for (const value of args.ids) if (typeof value === "string") ids.add(value);
+      const requested = new Set<string>();
+      if (group) requested.add(group.id);
+      if (typeof args.id === "string") requested.add(args.id);
+      if (Array.isArray(args.ids)) for (const value of args.ids) if (typeof value === "string") requested.add(value);
+      const ids = nodeIdsForTargets(scene, requested);
       const targets = scene.nodes.filter((node) => ids.has(node.id));
       if (!targets.length) return { scene, note: "node or group not found", ok: false };
       const offset = vec3(args.offset, -40, 40) ?? [0, 0, 0];
@@ -414,7 +522,7 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
         id: nid(),
         position: [light.position[0] + origin[0], light.position[1] + origin[1], light.position[2] + origin[2]] as Vec3,
       }));
-      const cleared = args.replace === true ? { ...scene, nodes: [], lights: [] } : scene;
+      const cleared = args.replace === true ? { ...scene, nodes: [], lights: [], groups: [] } : scene;
       const env = typeof args.environment === "string" && isEnvironment(args.environment) ? args.environment : built.environment;
       return {
         scene: sanitizeScene({
@@ -429,7 +537,7 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
     }
     case "kiln_compose": {
       if (depth > 0) return { scene, note: "nested compose ignored", ok: false };
-      const next = args.replace === true ? { ...scene, nodes: [], lights: [] } : scene;
+      const next = args.replace === true ? { ...scene, nodes: [], lights: [], groups: [] } : scene;
       const ops = Array.isArray(args.operations) ? args.operations.slice(0, 24) : [];
       const notes: string[] = [];
       const failures: string[] = [];
@@ -507,11 +615,18 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
     }
     case "kiln_ground": {
       const targetY = clamp(args.y, -20, 20, 0);
-      const ids = new Set<string>();
-      if (Array.isArray(args.ids)) {
-        for (const value of args.ids) if (typeof value === "string") ids.add(value);
+      const requested = new Set<string>();
+      if (typeof args.group === "string") {
+        const group = scene.groups.find((item) => item.id === args.group);
+        if (!group) return { scene, note: "group not found", ok: false };
+        requested.add(group.id);
       }
-      if (typeof args.id === "string") ids.add(args.id);
+      if (Array.isArray(args.ids)) {
+        for (const value of args.ids) if (typeof value === "string") requested.add(value);
+      }
+      if (typeof args.id === "string") requested.add(args.id);
+      const ids = nodeIdsForTargets(scene, requested);
+      if (requested.size && !ids.size) return { scene, note: "node or group not found", ok: false };
       const targets = scene.nodes.filter((node) => (ids.size ? ids.has(node.id) : node.visible));
       if (!targets.length) return { scene, note: ids.size ? "node not found" : "no visible nodes to ground", ok: false };
       const targetIds = new Set(targets.map((node) => node.id));
@@ -529,7 +644,7 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
       const group = typeof args.group === "string" ? scene.groups.find((item) => item.id === args.group) : undefined;
       if (typeof args.group === "string" && !group) return { scene, note: "group not found", ok: false };
       const only = group
-        ? scene.nodes.filter((node) => group.nodeIds.includes(node.id))
+        ? scene.nodes.filter((node) => nodeIdsForTargets(scene, [group.id]).has(node.id))
         : typeof args.id === "string"
           ? scene.nodes.filter((node) => node.id === args.id)
           : scene.nodes;

@@ -36,6 +36,7 @@ import { withPivot } from "@/lib/kiln/pivot";
 import { SHADER_GROUPS, SHADERS, type ShaderId } from "@/lib/kiln/shaders";
 import type { ProjectSummary } from "@/lib/kiln/projects";
 import { describeScene, estimateTris, material, MAX_IMAGE_SOURCE, mergeMaterial, sanitizeScene, NODE_CAP, type CameraDoc, type EnvironmentId, type KitId, type MaterialSpec, type Primitive, type RecipeId, type SceneNode, type TextureKind, type ToolCall, type Vec3 } from "@/lib/kiln/types";
+import { deepestGroupForNodes, groupNodeIds, nodeGroup, type SceneGroup } from "@/lib/kiln/types";
 import { EXTRUDES, KITS, LATHES, PRIMITIVES, TEXTURES } from "@/lib/kiln/types";
 import { LOWPOLY, type LowpolyId } from "@/lib/kiln/lowpoly";
 import { patchVec, selectedNode, useKiln, type Gizmo } from "@/lib/kiln/store";
@@ -84,6 +85,48 @@ async function fetchProjects(): Promise<ProjectSummary[]> {
   if (!response.ok) throw new Error("project list failed");
   const data = (await response.json()) as { projects?: ProjectSummary[] };
   return Array.isArray(data.projects) ? data.projects : [];
+}
+
+function GroupRows({
+  groups,
+  parentId,
+  depth,
+  selectedIds,
+}: {
+  groups: readonly SceneGroup[];
+  parentId?: string;
+  depth: number;
+  selectedIds: readonly string[];
+}) {
+  const rows = parentId
+    ? groups.filter((group) => group.parentId === parentId)
+    : groups.filter((group) => !group.parentId || !groups.some((parent) => parent.id === group.parentId));
+  if (!rows.length) return null;
+  return (
+    <>
+      {rows.map((group) => {
+        const memberIds = groupNodeIds(groups, group.id);
+        const allSelected = memberIds.length > 0 && memberIds.every((id) => selectedIds.includes(id));
+        return (
+          <div key={group.id}>
+            <div className={allSelected ? "row is-on" : "row"}>
+              <button
+                type="button"
+                className="row-main"
+                title={`Select ${group.name}: ${memberIds.length} mesh${memberIds.length === 1 ? "" : "es"}`}
+                onClick={() => useKiln.getState().selectMany(memberIds)}
+              >
+                <Layers />
+                <span style={{ paddingLeft: depth * 14 }}>{group.name}</span>
+                <em>{memberIds.length}</em>
+              </button>
+            </div>
+            <GroupRows groups={groups} parentId={group.id} depth={depth + 1} selectedIds={selectedIds} />
+          </div>
+        );
+      })}
+    </>
+  );
 }
 
 function TexThumb({ kind }: { kind: string }) {
@@ -300,11 +343,13 @@ export function Studio() {
         event.preventDefault();
         const state = useKiln.getState();
         if (event.shiftKey) {
-          const group = state.scene.groups.find((item) => item.nodeIds.some((id) => state.selectedIds.includes(id)));
-          if (group) {
+          const group = deepestGroupForNodes(state.scene.groups, state.selectedIds);
+          if (group && groupNodeIds(state.scene.groups, group.id).length === state.selectedIds.length) {
             const result = applyTool(state.scene, "kiln_ungroup", { id: group.id });
             state.commit(result.scene);
             setStatus(result.note);
+          } else {
+            setStatus("Select the whole group to ungroup it.");
           }
         } else if (state.selectedIds.length > 1) {
           const result = applyTool(state.scene, "kiln_group", { ids: state.selectedIds, name: "Assembly" });
@@ -896,15 +941,7 @@ export function Studio() {
                 {scene.groups.length > 0 && (
                   <>
                     <p className="kicker">Groups</p>
-                    {scene.groups.map((group) => (
-                      <div key={group.id} className="row">
-                        <button type="button" className="row-main" onClick={() => useKiln.getState().selectMany(group.nodeIds)}>
-                          <Layers />
-                          <span>{group.name}</span>
-                          <em>{group.nodeIds.length}</em>
-                        </button>
-                      </div>
-                    ))}
+                    <GroupRows groups={scene.groups} depth={0} selectedIds={selectedIds} />
                   </>
                 )}
                 {scene.nodes.map((node) => (
@@ -1158,10 +1195,13 @@ function Shelf({ title, items, onPick }: { title: string; items: { id: string; l
 function MultiInspector({ ids, onNote }: { ids: string[]; onNote: (text: string) => void }) {
   const [name, setName] = useState("Assembly");
   const scene = useKiln((state) => state.scene);
-  const group = scene.groups.find(
-    (item) => item.nodeIds.length === ids.length && ids.every((id) => item.nodeIds.includes(id)),
-  );
-  const containing = scene.groups.find((item) => item.nodeIds.some((id) => ids.includes(id)));
+  const selected = new Set(ids);
+  const group = scene.groups.find((item) => {
+    const members = groupNodeIds(scene.groups, item.id);
+    return members.length === selected.size && members.every((id) => selected.has(id));
+  });
+  const containing = deepestGroupForNodes(scene.groups, ids);
+  const containingIds = containing ? groupNodeIds(scene.groups, containing.id) : [];
   const run = (tool: string, args: Record<string, unknown>, clear: boolean) => {
     const result = applyTool(useKiln.getState().scene, tool, args);
     onNote(result.note);
@@ -1186,9 +1226,14 @@ function MultiInspector({ ids, onNote }: { ids: string[]; onNote: (text: string)
         >
           <Layers /> Group
         </button>
-        {containing && (
-          <button type="button" className="btn" onClick={() => run("kiln_ungroup", { id: containing.id }, false)}>
-            Ungroup {containing.name}
+        {group && (
+          <button type="button" className="btn" onClick={() => run("kiln_ungroup", { id: group.id }, false)}>
+            Ungroup {group.name}
+          </button>
+        )}
+        {!group && containing && containingIds.length > ids.length && (
+          <button type="button" className="btn" onClick={() => useKiln.getState().selectMany(containingIds)}>
+            Select {containing.name} ({containingIds.length})
           </button>
         )}
         <button type="button" className="btn" onClick={() => run("kiln_ground", { ids }, false)}>
@@ -1201,7 +1246,10 @@ function MultiInspector({ ids, onNote }: { ids: string[]; onNote: (text: string)
       {group ? (
         <p className="muted">“{group.name}” is grouped; use the gizmo to move the assembly.</p>
       ) : containing ? (
-        <p className="muted">Selection overlaps “{containing.name}”. Ungroup it to regroup under a new name.</p>
+        <p className="muted">
+          Selection overlaps “{containing.name}” ({ids.length} of {containingIds.length} meshes). Group a subset to
+          make it a child assembly; select the whole group to ungroup it.
+        </p>
       ) : null}
     </div>
   );
@@ -1211,7 +1259,8 @@ function Inspector({ node }: { node: SceneNode }) {
   const scene = useKiln((state) => state.scene);
   const pivotPick = useKiln((state) => state.pivotPick);
   const setPivotPick = useKiln((state) => state.setPivotPick);
-  const group = scene.groups.find((item) => item.nodeIds.includes(node.id));
+  const group = nodeGroup(scene.groups, node.id);
+  const groupIds = group ? groupNodeIds(scene.groups, group.id) : [];
   const base = useRef<ReturnType<typeof useKiln.getState>["scene"] | null>(null);
   const [imageError, setImageError] = useState("");
   const imageRef = useRef<HTMLInputElement>(null);
@@ -1265,8 +1314,8 @@ function Inspector({ node }: { node: SceneNode }) {
         />
       </label>
       {group && (
-        <button type="button" className="btn" onClick={() => useKiln.getState().selectMany(group.nodeIds)}>
-          <Layers /> Select {group.name} ({group.nodeIds.length})
+        <button type="button" className="btn" onClick={() => useKiln.getState().selectMany(groupIds)}>
+          <Layers /> Select {group.name} ({groupIds.length})
         </button>
       )}
       <VecFields label="Position" value={node.position} onChange={(axis, value) => setVec("position", axis, value, true)} />

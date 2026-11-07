@@ -169,8 +169,75 @@ export type SceneLight = {
 export type SceneGroup = {
   id: string;
   name: string;
+  /** Direct member nodes. Descendant groups keep their own members. */
   nodeIds: string[];
+  /** Parent assembly for nested groups. */
+  parentId?: string;
 };
+
+export const MAX_GROUPS = 24;
+export const MAX_GROUP_DEPTH = 8;
+
+/** All node ids in a group subtree, including nested child groups. */
+export function groupNodeIds(groups: readonly SceneGroup[], groupId: string, seen = new Set<string>()): string[] {
+  if (seen.has(groupId)) return [];
+  seen.add(groupId);
+  const group = groups.find((item) => item.id === groupId);
+  if (!group) return [];
+  const ids = new Set(group.nodeIds);
+  for (const child of groups) {
+    if (child.parentId !== groupId) continue;
+    for (const id of groupNodeIds(groups, child.id, seen)) ids.add(id);
+  }
+  return [...ids];
+}
+
+/** Root groups have depth 0. */
+export function groupDepth(groups: readonly SceneGroup[], groupId: string): number {
+  let depth = 0;
+  let current = groups.find((item) => item.id === groupId);
+  const seen = new Set<string>();
+  while (current?.parentId && !seen.has(current.id)) {
+    seen.add(current.id);
+    const parentId = current.parentId;
+    depth += 1;
+    current = groups.find((item) => item.id === parentId);
+  }
+  return depth;
+}
+
+export function nodeGroup(groups: readonly SceneGroup[], nodeId: string): SceneGroup | undefined {
+  return groups.find((item) => item.nodeIds.includes(nodeId));
+}
+
+export function isGroupAncestor(groups: readonly SceneGroup[], ancestorId: string, groupId: string): boolean {
+  let current = groups.find((item) => item.id === groupId);
+  const seen = new Set<string>();
+  while (current?.parentId && !seen.has(current.id)) {
+    if (current.parentId === ancestorId) return true;
+    seen.add(current.id);
+    const parentId = current.parentId;
+    current = groups.find((item) => item.id === parentId);
+  }
+  return false;
+}
+
+/** Deepest group whose subtree contains every selected node. */
+export function deepestGroupForNodes(groups: readonly SceneGroup[], nodeIds: readonly string[]): SceneGroup | undefined {
+  if (!nodeIds.length) return undefined;
+  let best: SceneGroup | undefined;
+  let bestDepth = -1;
+  for (const group of groups) {
+    const members = new Set(groupNodeIds(groups, group.id));
+    if (!nodeIds.every((id) => members.has(id))) continue;
+    const depth = groupDepth(groups, group.id);
+    if (depth > bestDepth) {
+      best = group;
+      bestDepth = depth;
+    }
+  }
+  return best;
+}
 
 export type SceneDoc = {
   version: 1;
@@ -430,31 +497,8 @@ export function sanitizeScene(value: unknown): SceneDoc {
     }
   }
   const live = new Set(nodes.map((node) => node.id));
-  const claimed = new Set<string>();
-  const groupIds = new Set<string>();
-  const groups: SceneGroup[] = [];
-  if (Array.isArray(raw.groups)) {
-    for (const item of raw.groups.slice(0, 24)) {
-      if (!item || typeof item !== "object") continue;
-      const group = item as Partial<SceneGroup>;
-      const id =
-        typeof group.id === "string" && group.id.length > 0 && group.id.length < 40
-          ? group.id
-          : `g${groups.length + 1}`;
-      if (groupIds.has(id)) continue;
-      const nodeIds = (Array.isArray(group.nodeIds) ? group.nodeIds : [])
-        .filter((value): value is string => typeof value === "string" && live.has(value) && !claimed.has(value))
-        .slice(0, NODE_CAP);
-      if (nodeIds.length === 0) continue;
-      for (const nodeId of nodeIds) claimed.add(nodeId);
-      groupIds.add(id);
-      groups.push({
-        id,
-        name: typeof group.name === "string" && group.name.trim() ? group.name.trim().slice(0, 48) : `Group ${groups.length + 1}`,
-        nodeIds,
-      });
-    }
-  }
+  const groups = sanitizeGroups(raw.groups, live);
+
   return {
     version: 1,
     name: typeof raw.name === "string" && raw.name.trim() ? raw.name.trim().slice(0, 48) : "Untitled",
@@ -464,6 +508,71 @@ export function sanitizeScene(value: unknown): SceneDoc {
     lights,
     groups,
   };
+}
+
+function sanitizeGroups(value: unknown, live: Set<string>): SceneGroup[] {
+  if (!Array.isArray(value)) return [];
+  const claimed = new Set<string>();
+  const groupIds = new Set<string>();
+  const groups: SceneGroup[] = [];
+  for (const item of value.slice(0, MAX_GROUPS)) {
+    if (!item || typeof item !== "object") continue;
+    const raw = item as Partial<SceneGroup>;
+    let id =
+      typeof raw.id === "string" && raw.id.length > 0 && raw.id.length < 40
+        ? raw.id
+        : `g${groups.length + 1}`;
+    let suffix = groups.length + 1;
+    while (groupIds.has(id)) id = `g${suffix++}`;
+    const nodeIds = (Array.isArray(raw.nodeIds) ? raw.nodeIds : [])
+      .filter((nodeId): nodeId is string => typeof nodeId === "string" && live.has(nodeId) && !claimed.has(nodeId))
+      .slice(0, NODE_CAP);
+    for (const nodeId of nodeIds) claimed.add(nodeId);
+    groupIds.add(id);
+    groups.push({
+      id,
+      name: typeof raw.name === "string" && raw.name.trim() ? raw.name.trim().slice(0, 48) : `Group ${groups.length + 1}`,
+      nodeIds,
+      ...(typeof raw.parentId === "string" && raw.parentId ? { parentId: raw.parentId } : {}),
+    });
+  }
+  const byId = new Map(groups.map((group) => [group.id, group]));
+  for (const group of groups) {
+    if (!group.parentId) continue;
+    if (group.parentId === group.id || !byId.has(group.parentId)) {
+      delete group.parentId;
+      continue;
+    }
+    let cursor = byId.get(group.parentId);
+    const seen = new Set<string>([group.id]);
+    let depth = 0;
+    while (cursor) {
+      if (seen.has(cursor.id)) {
+        delete group.parentId;
+        break;
+      }
+      seen.add(cursor.id);
+      depth += 1;
+      if (depth > MAX_GROUP_DEPTH) {
+        delete group.parentId;
+        break;
+      }
+      cursor = cursor.parentId ? byId.get(cursor.parentId) : undefined;
+    }
+  }
+  let current = groups;
+  for (;;) {
+    const parents = new Set(current.map((group) => group.parentId).filter((id): id is string => Boolean(id)));
+    const next = current.filter((group) => group.nodeIds.length > 0 || parents.has(group.id));
+    if (next.length === current.length) break;
+    current = next;
+  }
+  const kept = new Set(current.map((group) => group.id));
+  return current.map((group) => {
+    if (!group.parentId || kept.has(group.parentId)) return group;
+    const { parentId: _parentId, ...rest } = group;
+    return rest;
+  });
 }
 
 export function estimateTris(node: SceneNode): number {
@@ -500,13 +609,17 @@ export function describeScene(scene: SceneDoc): string {
   for (const node of scene.nodes) {
     const p = node.position.map((n) => n.toFixed(2)).join(",");
     const shade = node.material.shader === "lit" ? "" : ` shader=${node.material.shader}`;
-    const group = scene.groups.find((item) => item.nodeIds.includes(node.id));
+    const group = nodeGroup(scene.groups, node.id);
     const grouped = group ? ` group=${group.id}:${group.name}` : "";
     const pivot = node.pivot.some((n) => Math.abs(n) > 0.0001) ? ` pivot=${node.pivot.map((n) => n.toFixed(2)).join(",")}` : "";
     lines.push(`- ${node.id} ${node.name} ${node.kind}:${node.shape} pos=${p} ${node.material.color} tex=${node.material.texture}${shade}${grouped}${pivot}`);
   }
   for (const group of scene.groups) {
-    lines.push(`- group ${group.id} "${group.name}" nodes=${group.nodeIds.join(",")}`);
+    const total = groupNodeIds(scene.groups, group.id);
+    const children = scene.groups.filter((item) => item.parentId === group.id).length;
+    lines.push(
+      `- group ${group.id} "${group.name}"${group.parentId ? ` parent=${group.parentId}` : ""} direct=${group.nodeIds.join(",") || "-"} nodes=${total.join(",")}${children ? ` children=${children}` : ""}`,
+    );
   }
   return lines.join("\n");
 }

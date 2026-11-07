@@ -6,7 +6,8 @@ queued items are the remaining planned slices.
 ## Shipped
 
 - [x] Primitive, kit, low-poly, lathe, and extrude libraries
-- [x] Scene tree, groups, pivots, transforms, materials, shaders, lights
+- [x] Scene tree, nested groups, pivots, transforms, materials, shaders, lights
+- [x] Nested groups: child assemblies in the Outliner, subtree transforms/delete/ungroup, prefab parent remapping
 - [x] Local scene autosave, named projects, undo/redo
 - [x] GLB / OBJ / STL export, GLB / OBJ import, selection export
 - [x] Image albedo textures with UV tiling, offset, and rotation
@@ -16,8 +17,6 @@ queued items are the remaining planned slices.
 
 ## Next
 
-- [ ] **Nested groups** — child groups in the Outliner, group transforms, safe
-      selection expansion, and stable group IDs when prefabs are placed.
 - [ ] **Per-part material slots** — multiple materials per imported mesh, slot
       assignment UI, and glTF-compatible export.
 - [ ] **Animation** — keyframes for transforms and material properties,
@@ -40,3 +39,7 @@ queued items are the remaining planned slices.
   reach the browser library.
 - Saved assets keep their material, pivot, transform, model geometry, texture
   data URLs, and any groups fully contained in the selection.
+- Nested groups store direct members in `nodeIds` and a parent in `parentId`.
+  Selecting a group includes its descendants; grouping a subset inside a group
+  creates a child assembly. Prefabs remap both node/group IDs and parent links,
+  and keep parent-only groups.
