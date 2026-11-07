@@ -13,7 +13,7 @@ import { withPivot, worldPivot } from "@/lib/kiln/pivot";
 import { latheProfile } from "@/lib/kiln/profiles";
 import { shaderMeta } from "@/lib/kiln/shaders";
 import { useKiln, type Gizmo } from "@/lib/kiln/store";
-import type { CameraDoc, ImportedModel, MaterialSpec, SceneNode, TextureKind, Vec3 } from "@/lib/kiln/types";
+import type { CameraDoc, ImportedModel, MaterialSpec, ModelMaterialSlot, SceneNode, TextureKind, Vec3 } from "@/lib/kiln/types";
 import { publishFrame } from "./capture";
 import { setExportRoot } from "./export-scene";
 import { createGameMaterial, gameTime, retint } from "./game-shader";
@@ -74,6 +74,71 @@ function useModelRoot(model: ImportedModel | undefined) {
   return { root, failed };
 }
 
+function applyModelMaterialSlots(root: THREE.Group, slots: readonly ModelMaterialSlot[]): () => void {
+  if (!slots.some((slot) => slot.override)) return () => {};
+  const slotIndex = new Map<THREE.Material, number>();
+  const overrides = new Map<number, THREE.Material>();
+  const created: THREE.Material[] = [];
+  const swaps: Array<{ mesh: THREE.Mesh; previous: THREE.Material | THREE.Material[] }> = [];
+
+  const overrideFor = (index: number, original: THREE.Material): THREE.Material => {
+    const spec = slots[index]?.override;
+    if (!spec) return original;
+    const existing = overrides.get(index);
+    if (existing) return existing;
+    let material: THREE.Material;
+    if (spec.shader !== "lit") {
+      const shader = createGameMaterial(spec.shader);
+      retint(shader, spec.shader, spec.color, spec.accent, spec.opacity);
+      material = shader;
+    } else {
+      const map = spec.texture !== "none" ? textureFor(spec.texture, spec.textureScale) : null;
+      material = new THREE.MeshStandardMaterial({
+        color: map ? "#ffffff" : spec.color,
+        map: map ?? undefined,
+        metalness: spec.metalness,
+        roughness: spec.roughness,
+        emissive: spec.emissive,
+        emissiveIntensity: spec.emissiveIntensity,
+        wireframe: spec.wireframe,
+        transparent: spec.opacity < 0.995,
+        opacity: spec.opacity,
+        side: spec.opacity < 0.995 ? THREE.DoubleSide : original.side,
+      });
+    }
+    material.name = slots[index].name;
+    overrides.set(index, material);
+    created.push(material);
+    return material;
+  };
+
+  root.traverse((object) => {
+    const mesh = object as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    const list = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    const next = list.map((material) => {
+      let index = slotIndex.get(material);
+      if (index === undefined) {
+        index = slotIndex.size;
+        slotIndex.set(material, index);
+      }
+      return overrideFor(index, material);
+    });
+    if (next.some((material, index) => material !== list[index])) {
+      swaps.push({ mesh, previous: mesh.material });
+      mesh.material = Array.isArray(mesh.material) ? next : next[0];
+    }
+  });
+
+  return () => {
+    for (const swap of swaps) {
+      const current = Array.isArray(swap.mesh.material) ? swap.mesh.material : [swap.mesh.material];
+      swap.mesh.material = swap.previous;
+      for (const material of current) if (created.includes(material)) material.dispose();
+    }
+  };
+}
+
 function SelectionEdges({ threshold = 20 }: { threshold?: number }) {
   return <Edges color={COPPER} threshold={threshold} userData={{ kilnHelper: true }} />;
 }
@@ -101,6 +166,11 @@ function ModelSelection({ node }: { node: SceneNode }) {
 
 function ModelBody({ node, selected }: { node: SceneNode; selected: boolean }) {
   const { root, failed } = useModelRoot(node.model);
+  const slots = node.model?.materialSlots;
+  useEffect(() => {
+    if (!root) return;
+    return applyModelMaterialSlots(root, slots ?? []);
+  }, [root, slots]);
   const box = localBox(node);
   const size: [number, number, number] = [
     Math.max(0.01, box.max[0] - box.min[0]),

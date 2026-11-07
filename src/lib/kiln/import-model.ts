@@ -1,8 +1,8 @@
-import { Box3, Group, Mesh, Vector3 } from "three";
+import { Box3, Color, Group, Mesh, Vector3 } from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { OBJLoader } from "three/examples/jsm/loaders/OBJLoader.js";
 import { clone as cloneSkeleton } from "three/examples/jsm/utils/SkeletonUtils.js";
-import type { ImportedModel, ModelFormat, Vec3 } from "./types";
+import { MAX_MODEL_SLOTS, type ImportedModel, type ModelFormat, type ModelMaterialSlot, type Vec3 } from "./types";
 
 /** Embedded assets travel with project JSON, so keep the per-file budget modest. */
 export const MAX_MODEL_FILE_BYTES = 8 * 1024 * 1024;
@@ -11,6 +11,7 @@ export type LoadedModel = {
   root: Group;
   size: Vec3;
   triangles: number;
+  materialSlots: ModelMaterialSlot[];
 };
 
 const cache = new Map<string, Promise<LoadedModel>>();
@@ -41,6 +42,31 @@ function countTriangles(object: Group): number {
     total += Math.floor(count / 3);
   });
   return total;
+}
+
+function collectMaterialSlots(root: Group): ModelMaterialSlot[] {
+  const seen = new Set<Mesh["material"]>();
+  const slots: ModelMaterialSlot[] = [];
+  root.traverse((child) => {
+    if (slots.length >= MAX_MODEL_SLOTS) return;
+    const mesh = child as Mesh;
+    if (!mesh.isMesh) return;
+    const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    for (const material of materials) {
+      if (!material || seen.has(material)) continue;
+      seen.add(material);
+      const color = "color" in material && (material as { color?: Color }).color instanceof Color
+        ? `#${(material as { color: Color }).color.getHexString()}`
+        : "#d2c1ab";
+      slots.push({
+        id: `slot-${slots.length}`,
+        name: material.name?.trim().slice(0, 80) || `Material ${slots.length + 1}`,
+        color,
+      });
+      if (slots.length >= MAX_MODEL_SLOTS) break;
+    }
+  });
+  return slots;
 }
 
 async function parse(source: string, format: ModelFormat): Promise<LoadedModel> {
@@ -92,6 +118,7 @@ async function parse(source: string, format: ModelFormat): Promise<LoadedModel> 
     root,
     size: [size.x, size.y, size.z],
     triangles: countTriangles(root),
+    materialSlots: collectMaterialSlots(root),
   };
 }
 
@@ -128,5 +155,6 @@ export async function readModelFile(file: File): Promise<ImportedModel> {
     source,
     size: loaded.size,
     triangles: loaded.triangles,
+    materialSlots: loaded.materialSlots,
   };
 }

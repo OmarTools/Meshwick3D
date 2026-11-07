@@ -274,8 +274,37 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
     case "kiln_set_material": {
       const node = find(scene, args.id);
       if (!node) return { scene, note: "node not found", ok: false };
-      if (node.kind === "model") return { scene, note: "imported model materials are preserved", ok: false };
       const partial = args.material ?? args;
+      if (node.kind === "model") {
+        const slots = node.model?.materialSlots ?? [];
+        if (!slots.length) return { scene, note: "imported model has no material slots", ok: false };
+        const selector = args.slot;
+        const index =
+          typeof selector === "number"
+            ? selector
+            : typeof selector === "string" && /^\d+$/.test(selector)
+              ? Number(selector)
+              : -1;
+        const picked =
+          selector === undefined
+            ? slots
+            : slots.filter(
+                (slot, slotIndex) => slot.id === String(selector) || slot.name === String(selector) || slotIndex === index,
+              );
+        if (!picked.length) return { scene, note: "material slot not found", ok: false };
+        const materialSlots = slots.map((slot) =>
+          picked.includes(slot)
+            ? { ...slot, override: mergeMaterial(slot.override ?? material({ color: slot.color }), partial) }
+            : slot,
+        );
+        return {
+          scene: mapNode(scene, node.id, (current) => ({
+            ...current,
+            model: current.model ? { ...current.model, materialSlots } : current.model,
+          })),
+          note: `material ${node.name}${selector === undefined ? ` (${picked.length} slot${picked.length === 1 ? "" : "s"})` : ` slot ${picked[0].name}`}`,
+        };
+      }
       return {
         scene: mapNode(scene, node.id, (current) => ({ ...current, material: mergeMaterial(current.material, partial) })),
         note: `material ${node.name}`,
@@ -285,7 +314,21 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
       if (typeof args.shader !== "string" || !isShader(args.shader)) return { scene, note: "unknown shader" };
       const patch = { shader: args.shader, ...(args.speed !== undefined ? { shaderSpeed: args.speed } : {}) };
       const node = find(scene, args.id);
-      if (node?.kind === "model") return { scene, note: "imported model materials are preserved", ok: false };
+      if (node?.kind === "model") {
+        const slots = node.model?.materialSlots ?? [];
+        if (!slots.length) return { scene, note: "imported model has no material slots", ok: false };
+        const materialSlots = slots.map((slot) => ({
+          ...slot,
+          override: mergeMaterial(slot.override ?? material({ color: slot.color }), patch),
+        }));
+        return {
+          scene: mapNode(scene, node.id, (current) => ({
+            ...current,
+            model: current.model ? { ...current.model, materialSlots } : current.model,
+          })),
+          note: `shader ${args.shader} on ${slots.length} material slot${slots.length === 1 ? "" : "s"} of ${node.name}`,
+        };
+      }
       if (!node) {
         return {
           scene: {

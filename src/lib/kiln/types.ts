@@ -128,6 +128,18 @@ export type MaterialSpec = {
 
 export type ModelFormat = "glb" | "obj";
 
+export const MAX_MODEL_SLOTS = 24;
+
+/** One imported material. A missing override keeps the original glTF/OBJ material. */
+export type ModelMaterialSlot = {
+  id: string;
+  name: string;
+  /** Original imported color, also used as the starting value for an override. */
+  color: string;
+  /** Optional Kiln material override for this imported material. */
+  override?: MaterialSpec;
+};
+
 export type ImportedModel = {
   name: string;
   format: ModelFormat;
@@ -136,6 +148,8 @@ export type ImportedModel = {
   /** Original local bounds in meters, after the import is normalised to a base-centred origin. */
   size: Vec3;
   triangles: number;
+  /** Original material slots collected in deterministic traversal order. */
+  materialSlots: ModelMaterialSlot[];
 };
 
 export type NodeKind = "primitive" | "kit" | "lathe" | "extrude" | "lowpoly" | "model";
@@ -410,6 +424,28 @@ function sanitizeScale(value: unknown): Vec3 {
 
 const MAX_MODEL_SOURCE = 12_000_000;
 
+function sanitizeModelSlots(value: unknown): ModelMaterialSlot[] {
+  if (!Array.isArray(value)) return [];
+  const slots: ModelMaterialSlot[] = [];
+  const ids = new Set<string>();
+  for (const item of value.slice(0, MAX_MODEL_SLOTS)) {
+    if (!item || typeof item !== "object") continue;
+    const raw = item as Partial<ModelMaterialSlot>;
+    let id =
+      typeof raw.id === "string" && raw.id.trim() ? raw.id.trim().slice(0, 40) : `slot-${slots.length}`;
+    while (ids.has(id)) id = `slot-${slots.length}-${ids.size}`;
+    ids.add(id);
+    const override = raw.override && typeof raw.override === "object" ? material(raw.override) : undefined;
+    slots.push({
+      id,
+      name: typeof raw.name === "string" && raw.name.trim() ? raw.name.trim().slice(0, 80) : `Material ${slots.length + 1}`,
+      color: hex(raw.color, "#d2c1ab"),
+      ...(override ? { override } : {}),
+    });
+  }
+  return slots;
+}
+
 function sanitizeModel(value: unknown): ImportedModel | null {
   if (!value || typeof value !== "object") return null;
   const raw = value as Partial<ImportedModel>;
@@ -425,6 +461,7 @@ function sanitizeModel(value: unknown): ImportedModel | null {
     source: raw.source,
     size,
     triangles,
+    materialSlots: sanitizeModelSlots(raw.materialSlots),
   };
 }
 

@@ -1255,6 +1255,112 @@ function MultiInspector({ ids, onNote }: { ids: string[]; onNote: (text: string)
   );
 }
 
+function ModelMaterialSlots({ node }: { node: SceneNode }) {
+  const slots = node.model?.materialSlots ?? [];
+  const base = useRef<ReturnType<typeof useKiln.getState>["scene"] | null>(null);
+  const patch = (slotId: string, partial: Record<string, unknown>, record = true) => {
+    useKiln.getState().patchNode(
+      node.id,
+      (current) => {
+        if (!current.model) return current;
+        return {
+          ...current,
+          model: {
+            ...current.model,
+            materialSlots: current.model.materialSlots.map((slot) =>
+              slot.id === slotId
+                ? { ...slot, override: mergeMaterial(slot.override ?? material({ color: slot.color }), partial) }
+                : slot,
+            ),
+          },
+        };
+      },
+      record,
+    );
+  };
+  const clear = (slotId: string) => {
+    useKiln.getState().patchNode(
+      node.id,
+      (current) => {
+        if (!current.model) return current;
+        return {
+          ...current,
+          model: {
+            ...current.model,
+            materialSlots: current.model.materialSlots.map((slot) =>
+              slot.id === slotId ? { id: slot.id, name: slot.name, color: slot.color } : slot,
+            ),
+          },
+        };
+      },
+      true,
+    );
+  };
+  const endSlider = () => {
+    const prev = base.current;
+    if (prev && JSON.stringify(prev) !== JSON.stringify(useKiln.getState().scene)) useKiln.getState().pushPast(prev);
+  };
+  if (!slots.length) return <p className="muted">This model has no named material slots.</p>;
+  return (
+    <div className="model-slots">
+      <p className="kicker">Material slots</p>
+      <p className="muted">Override individual imported materials. Untouched slots keep their original material.</p>
+      {slots.map((slot) => {
+        const spec = slot.override;
+        return (
+          <div key={slot.id} className="model-slot">
+            <div className="model-slot-head">
+              <span className="color-dot" style={{ background: spec?.color ?? slot.color }} aria-hidden="true" />
+              <span>{slot.name}</span>
+              <em>{spec ? "override" : "original"}</em>
+            </div>
+            <div className="row-actions">
+              <input
+                className="model-slot-color"
+                type="color"
+                aria-label={`${slot.name} color`}
+                value={spec?.color ?? slot.color}
+                onChange={(event) => patch(slot.id, { color: event.target.value })}
+              />
+              {spec ? (
+                <button type="button" className="text-btn" onClick={() => clear(slot.id)}>
+                  Reset
+                </button>
+              ) : (
+                <button type="button" className="btn" onClick={() => patch(slot.id, { color: slot.color })}>
+                  Override
+                </button>
+              )}
+            </div>
+            {spec && (
+              <>
+                <Slider
+                  label="Metal"
+                  value={spec.metalness}
+                  onStart={() => {
+                    base.current = useKiln.getState().scene;
+                  }}
+                  onChange={(value) => patch(slot.id, { metalness: value }, false)}
+                  onEnd={endSlider}
+                />
+                <Slider
+                  label="Rough"
+                  value={spec.roughness}
+                  onStart={() => {
+                    base.current = useKiln.getState().scene;
+                  }}
+                  onChange={(value) => patch(slot.id, { roughness: value }, false)}
+                  onEnd={endSlider}
+                />
+              </>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 function Inspector({ node }: { node: SceneNode }) {
   const scene = useKiln((state) => state.scene);
   const pivotPick = useKiln((state) => state.pivotPick);
@@ -1348,11 +1454,17 @@ function Inspector({ node }: { node: SceneNode }) {
       </div>
       <p className="muted">Rotation and scale turn around the pivot. Pick pivot snaps it to a clicked point; the mesh stays in place.</p>
       {node.kind === "model" && node.model ? (
-        <div className="model-meta">
-          <p><strong>{node.model.name}</strong> · {node.model.format.toUpperCase()}</p>
-          <p>{node.model.triangles.toLocaleString()} tris · {node.model.size.map((n) => n.toFixed(2)).join(" × ")} m</p>
-          <p className="muted">Original materials are preserved. Animation playback is not enabled yet.</p>
-        </div>
+        <>
+          <div className="model-meta">
+            <p><strong>{node.model.name}</strong> · {node.model.format.toUpperCase()}</p>
+            <p>{node.model.triangles.toLocaleString()} tris · {node.model.size.map((n) => n.toFixed(2)).join(" × ")} m</p>
+            <p className="muted">
+              {node.model.materialSlots.length} material slot{node.model.materialSlots.length === 1 ? "" : "s"}. Animation
+              playback is not enabled yet.
+            </p>
+          </div>
+          <ModelMaterialSlots node={node} />
+        </>
       ) : (
         <>
           <label className="field">

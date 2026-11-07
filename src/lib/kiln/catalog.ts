@@ -136,12 +136,21 @@ export const TOOLS: ToolSpec[] = [
   },
   {
     name: "kiln_set_material",
-    description: "Patch PBR, procedural texture, or shader on a node. Shader ids belong in material.shader. Imported models keep their original materials.",
-    inputSchema: { type: "object", properties: { id: { type: "string" }, material }, required: ["id"] },
+    description:
+      "Patch PBR, procedural texture, or shader on a node. Imported models expose material slots; pass slot id or index to override one, or omit slot to override all. Untouched slots keep their original materials.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "string" },
+        slot: { type: "string", description: "Imported material slot id, name, or zero-based index." },
+        material,
+      },
+      required: ["id"],
+    },
   },
   {
     name: "kiln_set_shader",
-    description: `Apply a game shader: ${SHADER_IDS.join(", ")}. Omit id to paint every mesh. lit restores PBR.`,
+    description: `Apply a game shader: ${SHADER_IDS.join(", ")}. Omit id to paint every mesh. For an imported model, this applies to all of its material slots. lit restores PBR.`,
     inputSchema: {
       type: "object",
       properties: {
@@ -383,6 +392,7 @@ export const SERVER_INSTRUCTIONS = [
   "Y is up. Units are meters. Node position is the base center on the ground (y=0). Keep layouts inside x/z -6..6 and prefer yaw-only rotation.",
   "Prefer kiln_add_lowpoly when the brief asks for lowpoly or faceted models, kiln_add_kit for quick props, and kiln_recipe for a whole layout. Use kiln_repeat for rows, grids, and rings and kiln_ground to settle a blockout on y=0. Groups are nested logical assemblies: kiln_group makes one, optionally under a parent, and a selected subset inside a group becomes a child assembly; kiln_transform_nodes moves, rotates, or scales a whole subtree as a unit, and kiln_ungroup dissolves one group while promoting its children. Mutations update the session; when the URL carries ?session=<id> from the Kiln Wire pane, edits appear in the open studio live. Otherwise pass arguments.scene on every mutating call so it is stateless; structuredContent.scene is the next document.",
   "Textures are procedural ids (wood, planks, stone, brick, metal, rust, cloth, clay, hex, sand, moss, lava, stripes), not image files.",
+  "Imported GLB/OBJ nodes expose materialSlots with id, name, color, and an optional override. Pass slot to kiln_set_material to replace one imported material; untouched slots keep the source material. Slot overrides export as separate glTF materials.",
   `Game shaders (material.shader or kiln_set_shader): ${SHADER_IDS.filter((id) => id !== "lit").join(", ")}. lit is ordinary PBR.`,
   "kiln_budget reports triangles, meter size, and whether a shader will survive glTF. kiln_turntable returns four JPEGs (front, right, back, top) while the Kiln tab is open. Call kiln_screenshot or kiln_turntable on their own, not inside kiln_compose. Failures come back with isError true and a plain reason. Persist work with kiln_save_project and restore it with kiln_load_project; kiln_list_projects shows saved ids.",
   "The user's local prefab library is available through kiln_list_assets, kiln_save_asset, kiln_add_asset, and kiln_delete_asset. Save a selection or the whole scene as a reusable asset, then place copies with kiln_add_asset. Assets live in the open Kiln tab IndexedDB and sync to this session; keep the tab open. kiln://assets returns the current library summaries.",

@@ -14,11 +14,10 @@ queued items are the remaining planned slices.
 - [x] Local prefab asset library (IndexedDB) with save selection/scene, add, delete
 - [x] MCP asset tools: `kiln_list_assets`, `kiln_save_asset`, `kiln_add_asset`, `kiln_delete_asset`
 - [x] Dedicated `/api/assets` session sync so prefabs do not inflate the scene pull
+- [x] Per-part material slots on imported models with per-slot overrides and GLB material export
 
 ## Next
 
-- [ ] **Per-part material slots** — multiple materials per imported mesh, slot
-      assignment UI, and glTF-compatible export.
 - [ ] **Animation** — keyframes for transforms and material properties,
       timeline, playback, and animation export.
 - [ ] **LODs** — named detail levels, automatic distance switching in the
@@ -43,3 +42,6 @@ queued items are the remaining planned slices.
   Selecting a group includes its descendants; grouping a subset inside a group
   creates a child assembly. Prefabs remap both node/group IDs and parent links,
   and keep parent-only groups.
+- Imported models expose one material slot per source material in traversal
+  order. A slot override replaces that material in the viewport and GLB export;
+  untouched slots keep their original source material.

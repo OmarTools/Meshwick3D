@@ -252,6 +252,29 @@
 }
 .model-meta p { margin: 0 0 0.3rem; font-size: 0.75rem; }
 .model-meta p:last-child { margin-bottom: 0; }
+.model-slots { display: flex; flex-direction: column; gap: 0.45rem; }
+.model-slot {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding: 0.45rem;
+  border: 1px solid var(--color-line);
+  border-radius: 0.35rem;
+  background: var(--color-bg);
+}
+.model-slot-head { display: flex; align-items: center; gap: 0.4rem; font-size: 0.75rem; }
+.model-slot-head span:nth-child(2) { overflow-wrap: anywhere; }
+.model-slot-head em {
+  margin-left: auto;
+  color: var(--color-muted);
+  font-style: normal;
+  font-size: 0.62rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.color-dot { width: 0.85rem; height: 0.85rem; border-radius: 999px; border: 1px solid var(--color-line); flex: none; }
+.model-slot-color { width: 3.2rem; min-height: 2.25rem; padding: 0.15rem; }
+.model-slot .row-actions { align-items: center; }
 .image-slot { display: flex; flex-direction: column; gap: 0.45rem; }
 .image-card {
   display: flex;
