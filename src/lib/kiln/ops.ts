@@ -1,3 +1,4 @@
+import { addKeyframe, pruneAnimation } from "./animation";
 import { boundsSize, nodeWorldBox } from "./bounds";
 import { aimCamera } from "./camera";
 import { buildRecipe } from "./recipes";
@@ -11,6 +12,7 @@ import {
   NODE_CAP,
   clamp,
   coerceCall,
+  defaultAnimation,
   defaultParams,
   deepestGroupForNodes,
   describeScene,
@@ -19,6 +21,7 @@ import {
   isGroupAncestor,
   estimateTris,
   isEnvironment,
+  isAnimationProperty,
   isExtrude,
   isKit,
   isLathe,
@@ -28,6 +31,7 @@ import {
   mergeMaterial,
   sanitizeScene,
   vec3,
+  type AnimationValue,
   type MaterialSpec,
   type Primitive,
   type SceneDoc,
@@ -188,7 +192,7 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
       return { scene: loaded, note: `scene loaded: ${loaded.nodes.length} nodes` };
     }
     case "kiln_clear":
-      return { scene: { ...scene, nodes: [], lights: [], groups: [] }, note: "cleared" };
+      return { scene: { ...scene, nodes: [], lights: [], groups: [], animation: defaultAnimation() }, note: "cleared" };
     case "kiln_set_environment": {
       if (typeof args.environment !== "string" || !isEnvironment(args.environment)) {
         return { scene, note: "unknown environment", ok: false };
@@ -247,6 +251,23 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
       if (!mesh) return { scene, note: "unknown lowpoly. Pass a preset, or vertices and triangle faces.", ok: false };
       const node = makeNode("lowpoly", "custom", typeof args.name === "string" ? args.name : "mesh", args, material({ roughness: 0.72 }), {}, slot);
       return addNode(scene, { ...node, mesh });
+    }
+    case "kiln_animate": {
+      const node = find(scene, args.id);
+      if (!node) return { scene, note: "node not found", ok: false };
+      if (!isAnimationProperty(args.property)) return { scene, note: "unknown animation property", ok: false };
+      let animation = scene.animation;
+      if (typeof args.duration === "number") {
+        animation = { ...animation, duration: clamp(args.duration, 0.5, 60, animation.duration) };
+      }
+      const time = typeof args.time === "number" ? args.time : 0;
+      const value = args.value === undefined ? undefined : (args.value as AnimationValue);
+      animation = addKeyframe(animation, node, args.property, time, value);
+      const track = animation.tracks.find((item) => item.nodeId === node.id && item.property === args.property);
+      return {
+        scene: { ...scene, animation },
+        note: `keyed ${node.name} ${args.property} at ${time.toFixed(2)}s (${track?.keys.length ?? 0} keys)`,
+      };
     }
     case "kiln_set_transform": {
       const node = find(scene, args.id);
@@ -374,8 +395,9 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
       const groups = pruneGroups(
         scene.groups.map((item) => ({ ...item, nodeIds: item.nodeIds.filter((nodeId) => !targetIds.has(nodeId)) })),
       );
+      const nodes = scene.nodes.filter((node) => !targetIds.has(node.id));
       return {
-        scene: { ...scene, nodes: scene.nodes.filter((node) => !targetIds.has(node.id)), groups },
+        scene: { ...scene, nodes, groups, animation: pruneAnimation(scene.animation, nodes.map((node) => node.id)) },
         note: `deleted ${targets.length} mesh${targets.length === 1 ? "" : "es"}`,
       };
     }
@@ -565,7 +587,7 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
         id: nid(),
         position: [light.position[0] + origin[0], light.position[1] + origin[1], light.position[2] + origin[2]] as Vec3,
       }));
-      const cleared = args.replace === true ? { ...scene, nodes: [], lights: [], groups: [] } : scene;
+      const cleared = args.replace === true ? { ...scene, nodes: [], lights: [], groups: [], animation: defaultAnimation() } : scene;
       const env = typeof args.environment === "string" && isEnvironment(args.environment) ? args.environment : built.environment;
       return {
         scene: sanitizeScene({
@@ -580,7 +602,7 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
     }
     case "kiln_compose": {
       if (depth > 0) return { scene, note: "nested compose ignored", ok: false };
-      const next = args.replace === true ? { ...scene, nodes: [], lights: [], groups: [] } : scene;
+      const next = args.replace === true ? { ...scene, nodes: [], lights: [], groups: [], animation: defaultAnimation() } : scene;
       const ops = Array.isArray(args.operations) ? args.operations.slice(0, 24) : [];
       const notes: string[] = [];
       const failures: string[] = [];

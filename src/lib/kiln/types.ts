@@ -253,6 +253,23 @@ export function deepestGroupForNodes(groups: readonly SceneGroup[], nodeIds: rea
   return best;
 }
 
+export const ANIMATION_PROPERTIES = ["position", "rotation", "scale", "color", "opacity"] as const;
+export type AnimationProperty = (typeof ANIMATION_PROPERTIES)[number];
+export type AnimationValue = Vec3 | number | string;
+export type AnimationKeyframe = { t: number; value: AnimationValue };
+export type AnimationTrack = { nodeId: string; property: AnimationProperty; keys: AnimationKeyframe[] };
+export type AnimationDoc = { duration: number; tracks: AnimationTrack[] };
+export const MAX_ANIMATION_TRACKS = 64;
+export const MAX_KEYFRAMES = 64;
+
+export function isAnimationProperty(value: unknown): value is AnimationProperty {
+  return typeof value === "string" && (ANIMATION_PROPERTIES as readonly string[]).includes(value);
+}
+
+export function defaultAnimation(): AnimationDoc {
+  return { duration: 4, tracks: [] };
+}
+
 export type SceneDoc = {
   version: 1;
   name: string;
@@ -261,6 +278,7 @@ export type SceneDoc = {
   lights: SceneLight[];
   groups: SceneGroup[];
   camera: CameraDoc;
+  animation: AnimationDoc;
 };
 
 export type ToolCall = {
@@ -271,7 +289,16 @@ export type ToolCall = {
 export const NODE_CAP = 72;
 
 export function defaultScene(): SceneDoc {
-  return { version: 1, name: "Untitled", environment: "studio", nodes: [], lights: [], groups: [], camera: defaultCamera() };
+  return {
+    version: 1,
+    name: "Untitled",
+    environment: "studio",
+    nodes: [],
+    lights: [],
+    groups: [],
+    camera: defaultCamera(),
+    animation: defaultAnimation(),
+  };
 }
 
 export function isPrimitive(v: string): v is Primitive {
@@ -511,6 +538,49 @@ function sanitizeNode(value: unknown): SceneNode | null {
   };
 }
 
+function sanitizeAnimation(value: unknown, live: Set<string>): AnimationDoc {
+  const raw = value && typeof value === "object" ? (value as Partial<AnimationDoc>) : {};
+  const duration = clamp(raw.duration, 0.5, 60, 4);
+  const tracks: AnimationTrack[] = [];
+  const seen = new Set<string>();
+  if (!Array.isArray(raw.tracks)) return { duration, tracks };
+  for (const item of raw.tracks.slice(0, MAX_ANIMATION_TRACKS)) {
+    if (!item || typeof item !== "object") continue;
+    const track = item as Partial<AnimationTrack>;
+    if (typeof track.nodeId !== "string" || !live.has(track.nodeId)) continue;
+    if (!isAnimationProperty(track.property)) continue;
+    const key = `${track.nodeId}:${track.property}`;
+    if (seen.has(key)) continue;
+    const byTime = new Map<number, AnimationValue>();
+    const rawKeys = Array.isArray(track.keys) ? track.keys.slice(0, MAX_KEYFRAMES) : [];
+    for (const entry of rawKeys) {
+      if (!entry || typeof entry !== "object") continue;
+      const frame = entry as Partial<AnimationKeyframe>;
+      const t = clamp(frame.t, 0, duration, 0);
+      let next: AnimationValue;
+      if (track.property === "color") {
+        if (typeof frame.value !== "string") continue;
+        next = hex(frame.value, "#d2c1ab");
+      } else if (track.property === "opacity") {
+        if (typeof frame.value !== "number" || !Number.isFinite(frame.value)) continue;
+        next = clamp(frame.value, 0.15, 1, 1);
+      } else {
+        const vec = vec3(frame.value, -720, 720);
+        if (!vec) continue;
+        next = vec;
+      }
+      byTime.set(t, next);
+    }
+    const keys = [...byTime.entries()]
+      .sort(([a], [b]) => a - b)
+      .map(([t, value]) => ({ t, value }));
+    if (!keys.length) continue;
+    seen.add(key);
+    tracks.push({ nodeId: track.nodeId, property: track.property, keys });
+  }
+  return { duration, tracks };
+}
+
 export function sanitizeScene(value: unknown): SceneDoc {
   const base = defaultScene();
   if (!value || typeof value !== "object") return base;
@@ -544,6 +614,7 @@ export function sanitizeScene(value: unknown): SceneDoc {
     nodes,
     lights,
     groups,
+    animation: sanitizeAnimation(raw.animation, live),
   };
 }
 
@@ -642,6 +713,7 @@ export function describeScene(scene: SceneDoc): string {
   const lines = [
     `Scene "${scene.name}" environment=${scene.environment} nodes=${scene.nodes.length} lights=${scene.lights.length} tris≈${tris}`,
     `camera distance=${cam.distance.toFixed(2)} yaw=${cam.yaw.toFixed(1)} pitch=${cam.pitch.toFixed(1)} target=${cam.target.map((n) => n.toFixed(2)).join(",")}`,
+    `animation duration=${scene.animation.duration.toFixed(2)}s tracks=${scene.animation.tracks.length}`,
   ];
   for (const node of scene.nodes) {
     const p = node.position.map((n) => n.toFixed(2)).join(",");

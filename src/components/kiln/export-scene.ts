@@ -3,6 +3,7 @@ import { OBJExporter } from "three/examples/jsm/exporters/OBJExporter.js";
 import { STLExporter } from "three/examples/jsm/exporters/STLExporter.js";
 import { clone as cloneSkeleton } from "three/examples/jsm/utils/SkeletonUtils.js";
 import * as THREE from "three";
+import type { AnimationDoc, Vec3 } from "@/lib/kiln/types";
 
 let root: THREE.Object3D | null = null;
 
@@ -87,11 +88,38 @@ function restore(swaps: Array<{ mesh: THREE.Mesh; prev: THREE.Material | THREE.M
   }
 }
 
-export function exportGlb(filename: string, onlyIds?: readonly string[] | null) {
+function animationClip(animation: AnimationDoc | null | undefined, onlyIds?: readonly string[] | null): THREE.AnimationClip | null {
+  if (!animation?.tracks.length) return null;
+  const ids = onlyIds?.length ? new Set(onlyIds) : null;
+  const tracks: THREE.KeyframeTrack[] = [];
+  for (const track of animation.tracks) {
+    if (ids && !ids.has(track.nodeId)) continue;
+    if (track.property === "color" || track.property === "opacity") continue;
+    const times = track.keys.map((key) => key.t);
+    if (!times.length) continue;
+    if (track.property === "rotation") {
+      const values: number[] = [];
+      for (const key of track.keys) {
+        const [x, y, z] = key.value as Vec3;
+        const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(x * Math.PI / 180, y * Math.PI / 180, z * Math.PI / 180, "XYZ"));
+        values.push(q.x, q.y, q.z, q.w);
+      }
+      tracks.push(new THREE.QuaternionKeyframeTrack(`${track.nodeId}.quaternion`, times, values));
+      continue;
+    }
+    const values = track.keys.flatMap((key) => key.value as Vec3);
+    tracks.push(new THREE.VectorKeyframeTrack(`${track.nodeId}.${track.property}`, times, values));
+  }
+  if (!tracks.length) return null;
+  return new THREE.AnimationClip("Kiln action", animation.duration, tracks);
+}
+
+export function exportGlb(filename: string, onlyIds?: readonly string[] | null, animation?: AnimationDoc | null) {
   const exportRoot = exportRootFor(onlyIds);
   if (!exportRoot) return;
   const swaps = bakeShaders(exportRoot);
   const exporter = new GLTFExporter();
+  const clip = animationClip(animation, onlyIds);
   exporter.parse(
     exportRoot,
     (result) => {
@@ -99,7 +127,7 @@ export function exportGlb(filename: string, onlyIds?: readonly string[] | null) 
       if (result instanceof ArrayBuffer) download(new Blob([result], { type: "model/gltf-binary" }), filename);
     },
     () => restore(swaps),
-    { binary: true },
+    clip ? { binary: true, animations: [clip] } : { binary: true },
   );
 }
 

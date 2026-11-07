@@ -19,6 +19,8 @@ type KilnState = {
   axes: boolean;
   brush: Partial<MaterialSpec>;
   view: { kind: ViewKind; n: number };
+  playhead: number;
+  playing: boolean;
   commit: (scene: SceneDoc, selectedId?: string | null) => void;
   replaceSilent: (scene: SceneDoc) => void;
   pushPast: (scene: SceneDoc) => void;
@@ -32,6 +34,9 @@ type KilnState = {
   setWire: (wire: boolean) => void;
   setAxes: (axes: boolean) => void;
   setBrush: (brush: Partial<MaterialSpec>) => void;
+  setPlayhead: (time: number) => void;
+  setPlaying: (playing: boolean) => void;
+  advancePlayhead: (delta: number) => void;
   setCamera: (camera: CameraDoc) => void;
   zoomBy: (factor: number) => void;
   frame: (kind: ViewKind) => void;
@@ -52,18 +57,22 @@ export const useKiln = create<KilnState>((set) => ({
   axes: true,
   brush: {},
   view: { kind: "iso", n: 0 },
+  playhead: 0,
+  playing: false,
   commit: (scene, selectedId) =>
     set((state) => {
-      const past = [...state.past, state.scene].slice(-40);
-      if (selectedId === null) return { past, future: [], scene, selectedId: null, selectedIds: [], pivotPick: false };
-      if (selectedId !== undefined) {
-        const live = scene.nodes.some((node) => node.id === selectedId);
-        return { past, future: [], scene, selectedId: live ? selectedId : null, selectedIds: live ? [selectedId] : [] };
-      }
       const live = new Set(scene.nodes.map((node) => node.id));
+      const tracks = scene.animation.tracks.filter((track) => live.has(track.nodeId));
+      const next = tracks.length === scene.animation.tracks.length ? scene : { ...scene, animation: { ...scene.animation, tracks } };
+      const past = [...state.past, state.scene].slice(-40);
+      if (selectedId === null) return { past, future: [], scene: next, selectedId: null, selectedIds: [], pivotPick: false };
+      if (selectedId !== undefined) {
+        const hasSelected = live.has(selectedId);
+        return { past, future: [], scene: next, selectedId: hasSelected ? selectedId : null, selectedIds: hasSelected ? [selectedId] : [] };
+      }
       const selectedIds = state.selectedIds.filter((id) => live.has(id));
       const primary = state.selectedId && live.has(state.selectedId) ? state.selectedId : selectedIds.at(-1) ?? null;
-      return { past, future: [], scene, selectedId: primary, selectedIds };
+      return { past, future: [], scene: next, selectedId: primary, selectedIds };
     }),
   replaceSilent: (scene) => set({ scene }),
   pushPast: (scene) => set((state) => ({ past: [...state.past, scene].slice(-40), future: [] })),
@@ -120,6 +129,16 @@ export const useKiln = create<KilnState>((set) => ({
   setWire: (wire) => set({ wire }),
   setAxes: (axes) => set({ axes }),
   setBrush: (brush) => set({ brush }),
+  setPlayhead: (time) =>
+    set((state) => ({ playhead: Math.max(0, Math.min(state.scene.animation.duration, time)) })),
+  setPlaying: (playing) => set({ playing }),
+  advancePlayhead: (delta) =>
+    set((state) => {
+      if (!state.playing) return state;
+      const duration = Math.max(0.1, state.scene.animation.duration);
+      const next = state.playhead + Math.max(0, delta);
+      return { playhead: next >= duration ? next % duration : next };
+    }),
   setCamera: (camera) =>
     set((state) => {
       const next = sanitizeCamera(camera);

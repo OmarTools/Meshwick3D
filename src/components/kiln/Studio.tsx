@@ -11,6 +11,8 @@ import {
   Layers,
   Moon,
   Move,
+  Pause,
+  Play,
   RefreshCw,
   Save,
   Redo2,
@@ -25,6 +27,7 @@ import {
   ZoomOut,
   Camera,
 } from "lucide-react";
+import { ANIMATION_LABELS, addKeyframe, removeTrack } from "@/lib/kiln/animation";
 import { drawTexture } from "@/lib/kiln/draw-texture";
 import { ASSET_BYTES_LIMIT, ASSET_LIMIT, assetFromScene, assetLibraryBytes, instantiateAsset, type PrefabAsset } from "@/lib/kiln/assets";
 import { useAssetLibrary } from "@/lib/kiln/asset-store";
@@ -35,7 +38,7 @@ import { localPlan, normalizeModelPlan } from "@/lib/kiln/planner";
 import { withPivot } from "@/lib/kiln/pivot";
 import { SHADER_GROUPS, SHADERS, type ShaderId } from "@/lib/kiln/shaders";
 import type { ProjectSummary } from "@/lib/kiln/projects";
-import { describeScene, estimateTris, material, MAX_IMAGE_SOURCE, mergeMaterial, sanitizeScene, NODE_CAP, type CameraDoc, type EnvironmentId, type KitId, type MaterialSpec, type Primitive, type RecipeId, type SceneNode, type TextureKind, type ToolCall, type Vec3 } from "@/lib/kiln/types";
+import { describeScene, estimateTris, material, MAX_IMAGE_SOURCE, mergeMaterial, sanitizeScene, NODE_CAP, type AnimationProperty, type CameraDoc, type EnvironmentId, type KitId, type MaterialSpec, type Primitive, type RecipeId, type SceneNode, type TextureKind, type ToolCall, type Vec3 } from "@/lib/kiln/types";
 import { deepestGroupForNodes, groupNodeIds, nodeGroup, type SceneGroup } from "@/lib/kiln/types";
 import { EXTRUDES, KITS, LATHES, PRIMITIVES, TEXTURES } from "@/lib/kiln/types";
 import { LOWPOLY, type LowpolyId } from "@/lib/kiln/lowpoly";
@@ -760,8 +763,8 @@ export function Studio() {
                 <Upload /> Import Kiln scene
               </button>
               <p className="muted">Models up to 8 MB are embedded in this project. Pivot is in the Inspector.</p>
-              <button type="button" onClick={() => exportGlb(`${slugName(scene.name)}.glb`)}>glTF scene</button>
-              <button type="button" disabled={!selectedIds.length} onClick={() => exportGlb(`${slugName(exportLabel)}.glb`, selectedIds)}>
+              <button type="button" onClick={() => exportGlb(`${slugName(scene.name)}.glb`, null, scene.animation)}>glTF scene</button>
+              <button type="button" disabled={!selectedIds.length} onClick={() => exportGlb(`${slugName(exportLabel)}.glb`, selectedIds, scene.animation)}>
                 glTF selection ({selectedIds.length})
               </button>
               <button type="button" onClick={() => exportObj(`${slugName(scene.name)}.obj`)}>OBJ scene</button>
@@ -931,7 +934,11 @@ export function Studio() {
                 <button
                   type="button"
                   className="text-btn"
-                  onClick={() => useKiln.getState().commit({ ...scene, nodes: [], lights: [], groups: [] }, null)}
+                  onClick={() => {
+                    useKiln.getState().setPlaying(false);
+                    useKiln.getState().setPlayhead(0);
+                    useKiln.getState().commit({ ...scene, nodes: [], lights: [], groups: [] }, null);
+                  }}
                 >
                   Clear
                 </button>
@@ -1014,6 +1021,7 @@ export function Studio() {
                 ) : (
                   <p className="muted">Select a mesh to edit transforms and materials. Shift-click adds to the selection. 1 move, 2 rotate, 3 scale, F frames it.</p>
                 )}
+                <AnimationTimeline node={selected} />
                 <p className="kicker">Environment</p>
                 <div className="env-row">
                   {(["studio", "dusk", "noon", "night"] as EnvironmentId[]).map((id) => (
@@ -1716,6 +1724,135 @@ function Slider({ label, value, onChange, onStart, onEnd }: { label: string; val
         onPointerUp={onEnd}
       />
     </label>
+  );
+}
+
+function AnimationTimeline({ node }: { node: SceneNode | null }) {
+  const scene = useKiln((state) => state.scene);
+  const playhead = useKiln((state) => state.playhead);
+  const playing = useKiln((state) => state.playing);
+  const setPlayhead = useKiln((state) => state.setPlayhead);
+  const setPlaying = useKiln((state) => state.setPlaying);
+  const duration = scene.animation.duration;
+  const tracks = node ? scene.animation.tracks.filter((track) => track.nodeId === node.id) : [];
+  const properties: AnimationProperty[] = node?.kind === "model"
+    ? ["position", "rotation", "scale"]
+    : ["position", "rotation", "scale", "color", "opacity"];
+
+  const addKey = (property: AnimationProperty) => {
+    if (!node) return;
+    const current = useKiln.getState().scene.nodes.find((item) => item.id === node.id);
+    if (!current) return;
+    const animation = addKeyframe(scene.animation, current, property, Math.min(playhead, duration));
+    useKiln.getState().commit({ ...scene, animation });
+  };
+
+  const setDuration = (value: number) => {
+    const next = Math.max(0.5, Math.min(60, Number.isFinite(value) ? value : duration));
+    const animation = {
+      ...scene.animation,
+      duration: next,
+      tracks: scene.animation.tracks.map((track) => ({
+        ...track,
+        keys: track.keys.filter((key) => key.t <= next),
+      })),
+    };
+    useKiln.getState().commit({ ...scene, animation });
+  };
+
+  return (
+    <div className="timeline">
+      <div className="timeline-head">
+        <p className="kicker">Animation</p>
+        <button
+          type="button"
+          className="btn"
+          disabled={!scene.animation.tracks.length}
+          onClick={() => setPlaying(!playing)}
+        >
+          {playing ? <Pause /> : <Play />} {playing ? "Pause" : "Play"}
+        </button>
+        <button
+          type="button"
+          className="text-btn"
+          onClick={() => {
+            setPlaying(false);
+            setPlayhead(0);
+          }}
+        >
+          Reset
+        </button>
+        <label className="timeline-duration">
+          Length
+          <input
+            type="number"
+            min={0.5}
+            max={60}
+            step={0.5}
+            value={duration}
+            onChange={(event) => setDuration(Number(event.target.value))}
+          />
+        </label>
+      </div>
+      <input
+        className="timeline-scrub"
+        aria-label="Animation playhead"
+        type="range"
+        min={0}
+        max={duration}
+        step={0.01}
+        value={Math.min(playhead, duration)}
+        onChange={(event) => setPlayhead(Number(event.target.value))}
+      />
+      <div className="timeline-meta">
+        <span>{playhead.toFixed(2)}s</span>
+        <span>{scene.animation.tracks.length} track{scene.animation.tracks.length === 1 ? "" : "s"}</span>
+      </div>
+      {node ? (
+        <>
+          <div className="row-actions timeline-key-actions">
+            {properties.map((property) => (
+              <button key={property} type="button" className="chip" onClick={() => addKey(property)}>
+                + {ANIMATION_LABELS[property]}
+              </button>
+            ))}
+          </div>
+          {tracks.length === 0 ? (
+            <p className="muted">Set the playhead, then key a property. Add another key at a new time to animate it.</p>
+          ) : (
+            tracks.map((track) => (
+              <div className="timeline-track" key={track.property}>
+                <strong>{ANIMATION_LABELS[track.property]}</strong>
+                <span>{track.keys.map((key) => key.t.toFixed(2)).join(" · ")}s</span>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  aria-label={`Remove ${ANIMATION_LABELS[track.property]} track`}
+                  onClick={() => useKiln.getState().commit({ ...scene, animation: removeTrack(scene.animation, node.id, track.property) })}
+                >
+                  <Trash2 />
+                </button>
+              </div>
+            ))
+          )}
+          <p className="muted">Transform keys export to glTF. Color and opacity preview in Kiln.</p>
+        </>
+      ) : (
+        <p className="muted">Select a mesh to add keyframes.</p>
+      )}
+      <button
+        type="button"
+        className="text-btn"
+        disabled={!scene.animation.tracks.length}
+        onClick={() => {
+          setPlaying(false);
+          setPlayhead(0);
+          useKiln.getState().commit({ ...scene, animation: { ...scene.animation, tracks: [] } });
+        }}
+      >
+        Clear all tracks
+      </button>
+    </div>
   );
 }
 

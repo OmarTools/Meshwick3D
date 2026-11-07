@@ -15,11 +15,11 @@ queued items are the remaining planned slices.
 - [x] MCP asset tools: `kiln_list_assets`, `kiln_save_asset`, `kiln_add_asset`, `kiln_delete_asset`
 - [x] Dedicated `/api/assets` session sync so prefabs do not inflate the scene pull
 - [x] Per-part material slots on imported models with per-slot overrides and GLB material export
+- [x] **Animation** — transform and material keyframes, inspector timeline,
+      viewport playback, `kiln_animate`, and transform animation in GLB export
 
 ## Next
 
-- [ ] **Animation** — keyframes for transforms and material properties,
-      timeline, playback, and animation export.
 - [ ] **LODs** — named detail levels, automatic distance switching in the
       viewport, and GLB export of the LOD set.
 - [ ] **Texture baking** — bake procedural shader/lighting to an image map and
@@ -45,3 +45,7 @@ queued items are the remaining planned slices.
 - Imported models expose one material slot per source material in traversal
   order. A slot override replaces that material in the viewport and GLB export;
   untouched slots keep their original source material.
+- Animation is saved in the scene document as node/property tracks with time and
+  value keys. Transform tracks preview in Kiln and export as a single glTF
+  animation clip; color and opacity tracks preview locally because glTF material
+  animation needs an extension. MCP clients use `kiln_animate`.

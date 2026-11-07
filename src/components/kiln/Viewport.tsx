@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Edges, Grid, OrbitControls, TransformControls } from "@react-three/drei";
 import * as THREE from "three";
+import { sampleNode } from "@/lib/kiln/animation";
 import { localBox, nodeWorldBox } from "@/lib/kiln/bounds";
 import { sameCamera } from "@/lib/kiln/camera";
 import { cloneModel, loadModelSource } from "@/lib/kiln/import-model";
@@ -436,6 +437,7 @@ function Asset({ node, selected, wire }: { node: SceneNode; selected: boolean; w
   const offset: [number, number, number] = [-node.pivot[0], -node.pivot[1], -node.pivot[2]];
   return (
     <group
+      name={node.id}
       userData={{ kilnId: node.id }}
       position={node.position}
       visible={node.visible}
@@ -691,8 +693,22 @@ function LookSync() {
   return null;
 }
 
+function Playback() {
+  useFrame((_, delta) => {
+    const state = useKiln.getState();
+    if (state.playing) state.advancePlayhead(delta);
+  });
+  return null;
+}
+
 function World() {
   const nodes = useKiln((state) => state.scene.nodes);
+  const animation = useKiln((state) => state.scene.animation);
+  const playhead = useKiln((state) => state.playhead);
+  const displayNodes = useMemo(
+    () => nodes.map((node) => sampleNode(node, animation, playhead)),
+    [nodes, animation, playhead],
+  );
   const selectedIds = useKiln((state) => state.selectedIds);
   const tool = useKiln((state) => state.tool);
   const snap = useKiln((state) => state.snap);
@@ -715,8 +731,9 @@ function World() {
       <OrbitControls makeDefault enableDamping dampingFactor={0.12} maxPolarAngle={Math.PI / 2 - 0.02} minPolarAngle={0.08} minDistance={1.2} maxDistance={28} target={[0, 0.6, 0]} />
       <CameraRig />
       <LookSync />
+      <Playback />
       <group ref={group}>
-        {nodes.map((node) => (
+        {displayNodes.map((node) => (
           <Asset key={node.id} node={node} selected={selectedSet.has(node.id)} wire={wire} />
         ))}
       </group>

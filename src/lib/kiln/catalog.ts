@@ -1,4 +1,4 @@
-import { ENVIRONMENTS, EXTRUDES, KITS, LATHES, NODE_CAP, PRIMITIVES, RECIPES, TEXTURES } from "./types";
+import { ANIMATION_PROPERTIES, ENVIRONMENTS, EXTRUDES, KITS, LATHES, NODE_CAP, PRIMITIVES, RECIPES, TEXTURES } from "./types";
 import { LOWPOLY } from "./lowpoly";
 import { SHADERS } from "./shaders";
 
@@ -128,6 +128,22 @@ export const TOOLS: ToolSpec[] = [
     name: "kiln_set_transform",
     description: "Move, rotate (degrees), or scale a node by id.",
     inputSchema: { type: "object", properties: { id: { type: "string" }, position: vec, rotation: vec, scale: vec }, required: ["id"] },
+  },
+  {
+    name: "kiln_animate",
+    description:
+      "Set a keyframe on a node at a time in seconds. Transform properties are position, rotation (degrees), and scale; color and opacity animate the material. The value defaults to the node's current value. Transform tracks export to glTF; color and opacity preview in Kiln. Set duration to change the clip length.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "string" },
+        property: { type: "string", enum: [...ANIMATION_PROPERTIES] },
+        time: { type: "number", description: "Seconds, clamped to the clip duration." },
+        value: { description: "Vector for position/rotation/scale, number for opacity, or #rrggbb for color." },
+        duration: { type: "number", description: "Optional clip length in seconds, 0.5 to 60." },
+      },
+      required: ["id", "property", "time"],
+    },
   },
   {
     name: "kiln_set_pivot",
@@ -393,6 +409,7 @@ export const SERVER_INSTRUCTIONS = [
   "Prefer kiln_add_lowpoly when the brief asks for lowpoly or faceted models, kiln_add_kit for quick props, and kiln_recipe for a whole layout. Use kiln_repeat for rows, grids, and rings and kiln_ground to settle a blockout on y=0. Groups are nested logical assemblies: kiln_group makes one, optionally under a parent, and a selected subset inside a group becomes a child assembly; kiln_transform_nodes moves, rotates, or scales a whole subtree as a unit, and kiln_ungroup dissolves one group while promoting its children. Mutations update the session; when the URL carries ?session=<id> from the Kiln Wire pane, edits appear in the open studio live. Otherwise pass arguments.scene on every mutating call so it is stateless; structuredContent.scene is the next document.",
   "Textures are procedural ids (wood, planks, stone, brick, metal, rust, cloth, clay, hex, sand, moss, lava, stripes), not image files.",
   "Imported GLB/OBJ nodes expose materialSlots with id, name, color, and an optional override. Pass slot to kiln_set_material to replace one imported material; untouched slots keep the source material. Slot overrides export as separate glTF materials.",
+  "kiln_animate keys node transforms and material color or opacity at a time in seconds. Add at least two keys at different times for motion. Transform tracks export in the glTF; material tracks preview in Kiln. The timeline in the Inspector plays and scrubs the clip.",
   `Game shaders (material.shader or kiln_set_shader): ${SHADER_IDS.filter((id) => id !== "lit").join(", ")}. lit is ordinary PBR.`,
   "kiln_budget reports triangles, meter size, and whether a shader will survive glTF. kiln_turntable returns four JPEGs (front, right, back, top) while the Kiln tab is open. Call kiln_screenshot or kiln_turntable on their own, not inside kiln_compose. Failures come back with isError true and a plain reason. Persist work with kiln_save_project and restore it with kiln_load_project; kiln_list_projects shows saved ids.",
   "The user's local prefab library is available through kiln_list_assets, kiln_save_asset, kiln_add_asset, and kiln_delete_asset. Save a selection or the whole scene as a reusable asset, then place copies with kiln_add_asset. Assets live in the open Kiln tab IndexedDB and sync to this session; keep the tab open. kiln://assets returns the current library summaries.",
