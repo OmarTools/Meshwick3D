@@ -1,4 +1,4 @@
-import { ANIMATION_PROPERTIES, ENVIRONMENTS, EXTRUDES, KITS, LATHES, NODE_CAP, PRIMITIVES, RECIPES, TEXTURES } from "./types";
+import { ANIMATION_PROPERTIES, ENVIRONMENTS, EXTRUDES, KITS, LATHES, MAX_LODS, MAX_LOD_LEVELS, NODE_CAP, PRIMITIVES, RECIPES, TEXTURES } from "./types";
 import { LOWPOLY } from "./lowpoly";
 import { SHADERS } from "./shaders";
 
@@ -62,7 +62,7 @@ export function catalogResource() {
     environments: [...ENVIRONMENTS],
     shaders: SHADER_IDS,
     recipes: [...RECIPES],
-    limits: { nodes: NODE_CAP, lights: 8, lowpolyVertices: 180, lowpolyTriangles: 360, composeOperations: 24 },
+    limits: { nodes: NODE_CAP, lights: 8, lods: MAX_LODS, lodLevels: MAX_LOD_LEVELS, lowpolyVertices: 180, lowpolyTriangles: 360, composeOperations: 24 },
   };
 }
 
@@ -252,6 +252,46 @@ export const TOOLS: ToolSpec[] = [
     inputSchema: { type: "object", properties: { id: { type: "string" }, group: { type: "string" } } },
   },
   {
+    name: "kiln_create_lod",
+    description:
+      "Combine two or more existing meshes into a named LOD set. The first node is Highest; later nodes switch in at increasing camera distances. Kiln previews one level at a time and GLB export uses an MSFT_lod chain. Nodes stay editable and keep their own materials.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        ids: { type: "array", items: { type: "string" }, minItems: 2, maxItems: MAX_LOD_LEVELS, description: "Highest to lowest detail." },
+        name: { type: "string" },
+        distances: { type: "array", items: { type: "number" }, description: `Start distances in meters. The first level is always 0. Defaults step by object size.` },
+        levelNames: { type: "array", items: { type: "string" }, description: "Optional labels such as High, Medium, Low." },
+      },
+      required: ["ids"],
+    },
+  },
+  {
+    name: "kiln_update_lod",
+    description: "Rename an LOD set or update the name and start distance of its levels. Pass nodeId for each level in levels.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "string" },
+        name: { type: "string" },
+        levels: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: { nodeId: { type: "string" }, name: { type: "string" }, distance: { type: "number", description: "Meters from camera, 0 to 40." } },
+            required: ["nodeId"],
+          },
+        },
+      },
+      required: ["id"],
+    },
+  },
+  {
+    name: "kiln_delete_lod",
+    description: "Unlink an LOD set without deleting its meshes. Every level becomes an ordinary mesh again.",
+    inputSchema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
+  },
+  {
     name: "kiln_transform_nodes",
     description:
       "Move, rotate around Y, or scale a selection or an entire group subtree as one unit. Deltas apply around the selection pivot, which defaults to the average member position.",
@@ -409,6 +449,7 @@ export const SERVER_INSTRUCTIONS = [
   "Prefer kiln_add_lowpoly when the brief asks for lowpoly or faceted models, kiln_add_kit for quick props, and kiln_recipe for a whole layout. Use kiln_repeat for rows, grids, and rings and kiln_ground to settle a blockout on y=0. Groups are nested logical assemblies: kiln_group makes one, optionally under a parent, and a selected subset inside a group becomes a child assembly; kiln_transform_nodes moves, rotates, or scales a whole subtree as a unit, and kiln_ungroup dissolves one group while promoting its children. Mutations update the session; when the URL carries ?session=<id> from the Kiln Wire pane, edits appear in the open studio live. Otherwise pass arguments.scene on every mutating call so it is stateless; structuredContent.scene is the next document.",
   "Textures are procedural ids (wood, planks, stone, brick, metal, rust, cloth, clay, hex, sand, moss, lava, stripes), not image files.",
   "Imported GLB/OBJ nodes expose materialSlots with id, name, color, and an optional override. Pass slot to kiln_set_material to replace one imported material; untouched slots keep the source material. Slot overrides export as separate glTF materials.",
+  "LOD sets combine existing meshes into distance-switched detail levels: kiln_create_lod takes ids ordered highest to lowest and optional distances in meters. Kiln renders one active level, selecting a level previews it, and GLB export writes an MSFT_lod chain. kiln_update_lod tunes names/distances; kiln_delete_lod unlinks without deleting meshes.",
   "kiln_animate keys node transforms and material color or opacity at a time in seconds. Add at least two keys at different times for motion. Transform tracks export in the glTF; material tracks preview in Kiln. The timeline in the Inspector plays and scrubs the clip.",
   `Game shaders (material.shader or kiln_set_shader): ${SHADER_IDS.filter((id) => id !== "lit").join(", ")}. lit is ordinary PBR.`,
   "kiln_budget reports triangles, meter size, and whether a shader will survive glTF. kiln_turntable returns four JPEGs (front, right, back, top) while the Kiln tab is open. Call kiln_screenshot or kiln_turntable on their own, not inside kiln_compose. Failures come back with isError true and a plain reason. Persist work with kiln_save_project and restore it with kiln_load_project; kiln_list_projects shows saved ids.",

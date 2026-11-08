@@ -14,7 +14,7 @@ import { withPivot, worldPivot } from "@/lib/kiln/pivot";
 import { latheProfile } from "@/lib/kiln/profiles";
 import { shaderMeta } from "@/lib/kiln/shaders";
 import { useKiln, type Gizmo } from "@/lib/kiln/store";
-import type { CameraDoc, ImportedModel, MaterialSpec, ModelMaterialSlot, SceneNode, TextureKind, Vec3 } from "@/lib/kiln/types";
+import { lodLevelForDistance, type CameraDoc, type ImportedModel, type MaterialSpec, type ModelMaterialSlot, type SceneLod, type SceneLodInfo, type SceneNode, type TextureKind, type Vec3 } from "@/lib/kiln/types";
 import { publishFrame } from "./capture";
 import { setExportRoot } from "./export-scene";
 import { createGameMaterial, gameTime, retint } from "./game-shader";
@@ -423,7 +423,7 @@ function KitBody({ node, selected, wire }: { node: SceneNode; selected: boolean;
   );
 }
 
-function Asset({ node, selected, wire }: { node: SceneNode; selected: boolean; wire: boolean }) {
+function Asset({ node, selected, wire, hidden, lod }: { node: SceneNode; selected: boolean; wire: boolean; hidden: boolean; lod?: SceneLodInfo }) {
   const select = useKiln((state) => state.select);
   const pivotPick = useKiln((state) => state.pivotPick);
   const selectedId = useKiln((state) => state.selectedId);
@@ -438,9 +438,12 @@ function Asset({ node, selected, wire }: { node: SceneNode; selected: boolean; w
   return (
     <group
       name={node.id}
-      userData={{ kilnId: node.id }}
+      userData={{
+        kilnId: node.id,
+        ...(lod ? { kilnLod: { id: lod.lod.id, name: lod.lod.name, level: lod.index, levelName: lod.level.name, distance: lod.level.distance } } : {}),
+      }}
       position={node.position}
-      visible={node.visible}
+      visible={node.visible && !hidden}
       onClick={(event) => {
         event.stopPropagation();
         if (useKiln.getState().pivotPick) {
@@ -704,12 +707,64 @@ function Playback() {
 function World() {
   const nodes = useKiln((state) => state.scene.nodes);
   const animation = useKiln((state) => state.scene.animation);
+  const lods = useKiln((state) => state.scene.lods);
   const playhead = useKiln((state) => state.playhead);
   const displayNodes = useMemo(
     () => nodes.map((node) => sampleNode(node, animation, playhead)),
     [nodes, animation, playhead],
   );
+  const [activeLods, setActiveLods] = useState<Record<string, string>>({});
+  const activeLodsRef = useRef<Record<string, string>>({});
+  const lodInfo = useMemo(() => {
+    const map = new Map<string, SceneLodInfo>();
+    for (const lod of lods) {
+      lod.levels.forEach((level, index) => map.set(level.nodeId, { lod, level, index }));
+    }
+    return map;
+  }, [lods]);
+  const lodAnchors = useMemo(() => {
+    return lods.flatMap((lod: SceneLod) => {
+      const first = nodes.find((node) => node.id === lod.levels[0]?.nodeId);
+      if (!first) return [];
+      const box = nodeWorldBox(first);
+      return [{
+        lod,
+        center: new THREE.Vector3(
+          (box.min[0] + box.max[0]) / 2,
+          (box.min[1] + box.max[1]) / 2,
+          (box.min[2] + box.max[2]) / 2,
+        ),
+      }];
+    });
+  }, [lods, nodes]);
+  useFrame(({ camera }) => {
+    const next: Record<string, string> = {};
+    for (const anchor of lodAnchors) {
+      const level = lodLevelForDistance(anchor.lod.levels, camera.position.distanceTo(anchor.center));
+      if (level) next[anchor.lod.id] = level.nodeId;
+    }
+    const prev = activeLodsRef.current;
+    const keys = Object.keys(next);
+    const changed = keys.length !== Object.keys(prev).length || keys.some((key) => prev[key] !== next[key]);
+    if (!changed) return;
+    activeLodsRef.current = next;
+    setActiveLods(next);
+  });
   const selectedIds = useKiln((state) => state.selectedIds);
+  const selectedLod = selectedIds.length === 1 ? lodInfo.get(selectedIds[0])?.lod : undefined;
+  const hiddenIds = useMemo(() => {
+    const kept = new Set<string>();
+    for (const lod of lods) {
+      const forced = selectedLod?.id === lod.id ? selectedIds[0] : undefined;
+      const active = forced ?? activeLods[lod.id] ?? lod.levels[0]?.nodeId;
+      if (active) kept.add(active);
+    }
+    const hidden = new Set<string>();
+    for (const lod of lods) {
+      for (const level of lod.levels) if (!kept.has(level.nodeId)) hidden.add(level.nodeId);
+    }
+    return hidden;
+  }, [lods, activeLods, selectedIds, selectedLod]);
   const tool = useKiln((state) => state.tool);
   const snap = useKiln((state) => state.snap);
   const wire = useKiln((state) => state.wire);
@@ -734,7 +789,14 @@ function World() {
       <Playback />
       <group ref={group}>
         {displayNodes.map((node) => (
-          <Asset key={node.id} node={node} selected={selectedSet.has(node.id)} wire={wire} />
+          <Asset
+            key={node.id}
+            node={node}
+            selected={selectedSet.has(node.id)}
+            wire={wire}
+            hidden={hiddenIds.has(node.id)}
+            lod={lodInfo.get(node.id)}
+          />
         ))}
       </group>
       {!pivotPick && <SelectionPivot nodes={selectedNodes} tool={tool} snap={snap} />}

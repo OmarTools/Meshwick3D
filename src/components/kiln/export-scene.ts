@@ -26,22 +26,45 @@ export function slugName(name: string): string {
 }
 
 /** Clone only the selected node groups and strip editor-only helpers before export. */
-function exportRootFor(onlyIds?: readonly string[] | null): THREE.Object3D | null {
+function exportRootFor(onlyIds?: readonly string[] | null, includeLods = false): THREE.Object3D | null {
   if (!root) return null;
   const ids = onlyIds?.length ? new Set(onlyIds) : null;
+  const lodSets = new Map<string, THREE.Object3D[]>();
+  for (const child of root.children) {
+    const lodId = (child.userData.kilnLod as { id?: unknown } | undefined)?.id;
+    if (typeof lodId !== "string") continue;
+    const set = lodSets.get(lodId) ?? [];
+    set.push(child);
+    lodSets.set(lodId, set);
+  }
+  const selectedLodIds = new Set<string>();
+  if (ids) {
+    for (const child of root.children) {
+      const lodId = (child.userData.kilnLod as { id?: unknown } | undefined)?.id;
+      if (typeof lodId === "string" && ids.has(child.userData.kilnId as string)) selectedLodIds.add(lodId);
+    }
+  }
   // Whole-scene exports mirror what is on screen: hidden nodes stay out. An
-  // explicit selection still exports, even when the node is hidden.
-  const selected = ids
-    ? root.children.filter((child) => ids.has(child.userData.kilnId as string))
-    : root.children.filter((child) => child.visible);
+  // explicit selection still exports, even when the node is hidden. GLB keeps
+  // every level of an included LOD set; other formats only carry the active one.
+  const selected = root.children.filter((child) => {
+    const lodId = (child.userData.kilnLod as { id?: unknown } | undefined)?.id;
+    if (ids) {
+      if (ids.has(child.userData.kilnId as string)) return true;
+      return includeLods && typeof lodId === "string" && selectedLodIds.has(lodId);
+    }
+    if (child.visible) return true;
+    return includeLods && typeof lodId === "string" && (lodSets.get(lodId) ?? []).some((item) => item.visible);
+  });
   if (!selected.length) return null;
   const wrapper = new THREE.Group();
   wrapper.name = "Kiln selection";
   for (const child of selected) {
     const copy = cloneSkeleton(child);
     // Selection is an explicit export request, so hidden nodes still go out;
-    // whole-scene exports only carry what is visible.
-    copy.visible = ids ? true : child.visible;
+    // whole-scene exports only carry what is visible. LOD levels are off-scene
+    // later, so keep their runtime visibility from suppressing the clone.
+    copy.visible = ids || (includeLods && Boolean(child.userData.kilnLod)) ? true : child.visible;
     wrapper.add(copy);
   }
   const helpers: THREE.Object3D[] = [];
@@ -114,17 +137,95 @@ function animationClip(animation: AnimationDoc | null | undefined, onlyIds?: rea
   return new THREE.AnimationClip("Kiln action", animation.duration, tracks);
 }
 
+/**
+ * GLTFExporter has no extension hook, so patch a finished GLB. Every LOD node
+ * carries its set id in extras; the high node receives the MSFT_lod chain and
+ * lower nodes leave the scene roots so clients without the extension load high only.
+ */
+function addLodExtension(buffer: ArrayBuffer): ArrayBuffer {
+  try {
+    const view = new DataView(buffer);
+    if (view.getUint32(0, true) !== 0x46546c67 || view.getUint32(16, true) !== 0x4e4f534a) return buffer;
+    const jsonLength = view.getUint32(12, true);
+    const text = new TextDecoder().decode(new Uint8Array(buffer, 20, jsonLength)).trimEnd();
+    const json = JSON.parse(text) as {
+      scene?: number;
+      scenes?: Array<{ nodes?: number[] }>;
+      nodes?: Array<{ extensions?: Record<string, unknown>; extras?: Record<string, unknown> }>;
+      extensionsUsed?: string[];
+    };
+    const scene = json.scenes?.[typeof json.scene === "number" ? json.scene : 0];
+    const nodes = json.nodes ?? [];
+    if (!scene || !nodes.length) return buffer;
+    const sets = new Map<string, Array<{ index: number; node: (typeof nodes)[number]; level: number; distance: number }>>();
+    nodes.forEach((node, index) => {
+      const lod = node.extras?.kilnLod as { id?: unknown; level?: unknown; distance?: unknown } | undefined;
+      if (!lod || typeof lod.id !== "string") return;
+      const set = sets.get(lod.id) ?? [];
+      set.push({
+        index,
+        node,
+        level: typeof lod.level === "number" ? lod.level : set.length,
+        distance: typeof lod.distance === "number" ? lod.distance : 0,
+      });
+      sets.set(lod.id, set);
+    });
+    const lowerRoots = new Set<number>();
+    let changed = false;
+    for (const levels of sets.values()) {
+      levels.sort((a, b) => a.level - b.level);
+      const high = levels.find((level) => level.level === 0);
+      const lower = levels.filter((level) => level.level > 0);
+      if (!high || !lower.length) continue;
+      high.node.extensions = {
+        ...(high.node.extensions ?? {}),
+        MSFT_lod: { ids: lower.map((level) => level.index) },
+      };
+      high.node.extras = {
+        ...(high.node.extras ?? {}),
+        kilnLodDistances: levels.map((level) => level.distance),
+      };
+      for (const level of lower) lowerRoots.add(level.index);
+      changed = true;
+    }
+    if (!changed) return buffer;
+    scene.nodes = (scene.nodes ?? []).filter((index) => !lowerRoots.has(index));
+    json.extensionsUsed = [...new Set([...(json.extensionsUsed ?? []), "MSFT_lod"])];
+    const encoded = new TextEncoder().encode(JSON.stringify(json));
+    const paddedLength = Math.ceil(encoded.length / 4) * 4;
+    const binStart = 20 + jsonLength;
+    const tailLength = buffer.byteLength - binStart;
+    const total = 20 + paddedLength + tailLength;
+    const out = new Uint8Array(total);
+    const head = new DataView(out.buffer);
+    head.setUint32(0, 0x46546c67, true);
+    head.setUint32(4, 2, true);
+    head.setUint32(8, total, true);
+    head.setUint32(12, paddedLength, true);
+    head.setUint32(16, 0x4e4f534a, true);
+    out.set(encoded, 20);
+    out.fill(0x20, 20 + encoded.length, 20 + paddedLength);
+    out.set(new Uint8Array(buffer, binStart), 20 + paddedLength);
+    return out.buffer;
+  } catch {
+    return buffer;
+  }
+}
+
 export function exportGlb(filename: string, onlyIds?: readonly string[] | null, animation?: AnimationDoc | null) {
-  const exportRoot = exportRootFor(onlyIds);
+  const exportRoot = exportRootFor(onlyIds, true);
   if (!exportRoot) return;
+  const exportedIds = exportRoot.children.map((child) => child.userData.kilnId as string).filter(Boolean);
   const swaps = bakeShaders(exportRoot);
   const exporter = new GLTFExporter();
-  const clip = animationClip(animation, onlyIds);
+  const clip = animationClip(animation, onlyIds ? exportedIds : null);
   exporter.parse(
     exportRoot,
     (result) => {
       restore(swaps);
-      if (result instanceof ArrayBuffer) download(new Blob([result], { type: "model/gltf-binary" }), filename);
+      if (result instanceof ArrayBuffer) {
+        download(new Blob([addLodExtension(result)], { type: "model/gltf-binary" }), filename);
+      }
     },
     () => restore(swaps),
     clip ? { binary: true, animations: [clip] } : { binary: true },

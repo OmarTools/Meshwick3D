@@ -1,6 +1,7 @@
 import { nodeWorldBox } from "./bounds";
 import {
   MAX_GROUPS,
+  MAX_LODS,
   NODE_CAP,
   defaultScene,
   estimateTris,
@@ -10,6 +11,7 @@ import {
   vec3,
   type SceneDoc,
   type SceneGroup,
+  type SceneLod,
   type SceneNode,
   type Vec3,
 } from "./types";
@@ -42,6 +44,7 @@ export type PrefabAsset = {
   /** Mesh and group fragment. IDs are remapped when the asset is placed. */
   nodes: SceneNode[];
   groups: SceneGroup[];
+  lods: SceneLod[];
 };
 
 export type AssetSummary = {
@@ -114,6 +117,15 @@ function newGroupId(used: Set<string>): string {
   return id;
 }
 
+function newLodId(used: Set<string>): string {
+  let id = "";
+  do {
+    id = `lod${Math.random().toString(36).slice(2, 9)}`;
+  } while (used.has(id));
+  used.add(id);
+  return id;
+}
+
 export function assetLibraryBytes(assets: readonly PrefabAsset[]): number {
   return JSON.stringify(assets).length;
 }
@@ -131,6 +143,7 @@ export function sanitizeAsset(value: unknown): PrefabAsset | null {
     lights: [],
     groups: Array.isArray(raw.groups) ? raw.groups : [],
     camera: defaultScene().camera,
+    lods: Array.isArray(raw.lods) ? raw.lods : [],
   });
   if (!validated.nodes.length) return null;
   return {
@@ -144,6 +157,7 @@ export function sanitizeAsset(value: unknown): PrefabAsset | null {
     color: hex(raw.color, colorOf(validated.nodes)),
     nodes: validated.nodes.slice(0, NODE_CAP),
     groups: validated.groups.slice(0, MAX_GROUPS),
+    lods: validated.lods.slice(0, MAX_LODS),
   };
 }
 
@@ -182,6 +196,9 @@ export function assetFromScene(
     if (!group.parentId || keptGroups.has(group.parentId)) return group;
     return { id: group.id, name: group.name, nodeIds: group.nodeIds };
   });
+  const lods = scene.lods
+    .filter((lod) => lod.levels.every((level) => ids.has(level.nodeId)))
+    .map((lod) => structuredClone(lod));
   const asset: PrefabAsset = {
     id: newAssetId(),
     kind: "prefab",
@@ -193,6 +210,7 @@ export function assetFromScene(
     color: colorOf(nodes),
     nodes,
     groups,
+    lods,
   };
   if (JSON.stringify(asset).length > ASSET_BYTES_LIMIT) {
     return { error: `That asset is too large for the local library (limit ${Math.round(ASSET_BYTES_LIMIT / 100_000) / 10} MB).` };
@@ -216,6 +234,14 @@ export function instantiateAsset(
       nodeIds: [],
       note: "group cap reached",
       error: `Not enough room for this asset's groups (group cap ${MAX_GROUPS}).`,
+    };
+  }
+  if (scene.lods.length + asset.lods.length > MAX_LODS) {
+    return {
+      scene,
+      nodeIds: [],
+      note: "LOD cap reached",
+      error: `Not enough room for this asset's LOD sets (cap ${MAX_LODS}).`,
     };
   }
   const target = position ?? [0, 0, 0];
@@ -249,8 +275,17 @@ export function instantiateAsset(
   }));
   const parentIds = new Set(mappedGroups.map((group) => group.parentId).filter((id): id is string => Boolean(id)));
   const groups = mappedGroups.filter((group) => group.nodeIds.length > 0 || parentIds.has(group.id));
+  const usedLods = new Set(scene.lods.map((lod) => lod.id));
+  const lods = asset.lods.flatMap((lod) => {
+    const levels = lod.levels.flatMap((level) => {
+      const nodeId = nodeMap.get(level.nodeId);
+      return nodeId ? [{ ...level, nodeId }] : [];
+    });
+    if (levels.length < 2) return [];
+    return [{ ...structuredClone(lod), id: newLodId(usedLods), levels }];
+  });
   return {
-    scene: { ...scene, nodes: [...scene.nodes, ...nodes], groups: [...scene.groups, ...groups] },
+    scene: { ...scene, nodes: [...scene.nodes, ...nodes], groups: [...scene.groups, ...groups], lods: [...scene.lods, ...lods] },
     nodeIds: nodes.map((node) => node.id),
     note: `Placed “${asset.name}” (${nodes.length} mesh${nodes.length === 1 ? "" : "es"}).`,
   };

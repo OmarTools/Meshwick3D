@@ -7,8 +7,11 @@ import { LOWPOLY_LOOK, isLowpoly, parseCustomMesh } from "./lowpoly";
 import { withPivot } from "./pivot";
 import { isShader } from "./shaders";
 import {
+  LOD_LEVEL_NAMES,
   MAX_GROUP_DEPTH,
   MAX_GROUPS,
+  MAX_LODS,
+  MAX_LOD_LEVELS,
   NODE_CAP,
   clamp,
   coerceCall,
@@ -29,6 +32,7 @@ import {
   isRecipe,
   material,
   mergeMaterial,
+  normalizeLods,
   sanitizeScene,
   vec3,
   type AnimationValue,
@@ -36,6 +40,8 @@ import {
   type Primitive,
   type SceneDoc,
   type SceneGroup,
+  type SceneLod,
+  type SceneLodLevel,
   type SceneNode,
   type ToolCall,
   type Vec3,
@@ -49,6 +55,10 @@ function nid(): string {
 
 function gid(): string {
   return `g${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function lid(): string {
+  return `lod${Math.random().toString(36).slice(2, 8)}`;
 }
 
 /** Empty leaf groups disappear; parent groups survive through their children. */
@@ -192,7 +202,7 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
       return { scene: loaded, note: `scene loaded: ${loaded.nodes.length} nodes` };
     }
     case "kiln_clear":
-      return { scene: { ...scene, nodes: [], lights: [], groups: [], animation: defaultAnimation() }, note: "cleared" };
+      return { scene: { ...scene, nodes: [], lights: [], groups: [], animation: defaultAnimation(), lods: [] }, note: "cleared" };
     case "kiln_set_environment": {
       if (typeof args.environment !== "string" || !isEnvironment(args.environment)) {
         return { scene, note: "unknown environment", ok: false };
@@ -396,8 +406,15 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
         scene.groups.map((item) => ({ ...item, nodeIds: item.nodeIds.filter((nodeId) => !targetIds.has(nodeId)) })),
       );
       const nodes = scene.nodes.filter((node) => !targetIds.has(node.id));
+      const live = new Set(nodes.map((node) => node.id));
       return {
-        scene: { ...scene, nodes, groups, animation: pruneAnimation(scene.animation, nodes.map((node) => node.id)) },
+        scene: {
+          ...scene,
+          nodes,
+          groups,
+          animation: pruneAnimation(scene.animation, [...live]),
+          lods: normalizeLods(scene.lods, live),
+        },
         note: `deleted ${targets.length} mesh${targets.length === 1 ? "" : "es"}`,
       };
     }
@@ -483,6 +500,80 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
       return {
         scene: { ...scene, groups },
         note: `ungrouped ${group.name}${parent ? ` into ${parent.name}` : ""}`,
+      };
+    }
+    case "kiln_create_lod": {
+      const expected = Array.isArray(args.ids) ? args.ids : [];
+      const ids = [...new Set(expected.filter((id): id is string => typeof id === "string"))];
+      if (ids.length < 2) return { scene, note: "LOD needs at least two node ids", ok: false };
+      if (ids.length > MAX_LOD_LEVELS) return { scene, note: `LOD level cap reached (${MAX_LOD_LEVELS})`, ok: false };
+      if (scene.lods.length >= MAX_LODS) return { scene, note: `LOD set cap reached (${MAX_LODS})`, ok: false };
+      const nodes = ids.map((id) => scene.nodes.find((node) => node.id === id));
+      if (nodes.some((node) => !node)) return { scene, note: "node not found", ok: false };
+      if (nodes.some((node) => scene.lods.some((lod) => lod.levels.some((level) => level.nodeId === node!.id)))) {
+        return { scene, note: "a node already belongs to an LOD set", ok: false };
+      }
+      const size = boundsSize(nodes[0]!);
+      const spread = Math.min(8, Math.max(3, Math.max(...size) * 3));
+      const suppliedDistances = Array.isArray(args.distances) ? args.distances : [];
+      const suppliedNames = Array.isArray(args.levelNames) ? args.levelNames : [];
+      let previous = 0;
+      const levels: SceneLodLevel[] = ids.map((id, index) => {
+        const distance = index === 0
+          ? 0
+          : clamp(suppliedDistances[index], previous + 0.1, 40, previous + spread);
+        previous = distance;
+        return {
+          nodeId: id,
+          name: cleanName(suppliedNames[index], LOD_LEVEL_NAMES[index] ?? `LOD ${index}`),
+          distance: Math.round(distance * 10) / 10,
+        };
+      });
+      let id = lid();
+      while (scene.lods.some((lod) => lod.id === id)) id = lid();
+      const lod: SceneLod = {
+        id,
+        name: cleanName(args.name, `${nodes[0]!.name} LOD`),
+        levels,
+      };
+      return {
+        scene: { ...scene, lods: [...scene.lods, lod] },
+        note: `created ${lod.name} (${lod.id}) with ${levels.length} levels`,
+      };
+    }
+    case "kiln_update_lod": {
+      const lod = scene.lods.find((item) => item.id === args.id);
+      if (!lod) return { scene, note: "LOD set not found", ok: false };
+      const rawLevels = Array.isArray(args.levels) ? args.levels : [];
+      const patches = new Map<string, Record<string, unknown>>();
+      for (const item of rawLevels) {
+        if (!item || typeof item !== "object") continue;
+        const raw = item as Record<string, unknown>;
+        if (typeof raw.nodeId === "string") patches.set(raw.nodeId, raw);
+      }
+      const levels = lod.levels.map((level) => {
+        const patch = patches.get(level.nodeId);
+        return {
+          nodeId: level.nodeId,
+          name: cleanName(patch?.name, level.name),
+          distance: typeof patch?.distance === "number" && Number.isFinite(patch.distance)
+            ? Math.min(40, Math.max(0, patch.distance))
+            : level.distance,
+        };
+      });
+      const named = cleanName(args.name, lod.name);
+      const live = new Set(scene.nodes.map((node) => node.id));
+      const lods = normalizeLods(scene.lods.map((item) => (item.id === lod.id ? { ...item, name: named, levels } : item)), live);
+      const updated = lods.find((item) => item.id === lod.id);
+      if (!updated) return { scene, note: "LOD needs at least two live levels", ok: false };
+      return { scene: { ...scene, lods }, note: `updated ${updated.name}` };
+    }
+    case "kiln_delete_lod": {
+      const lod = scene.lods.find((item) => item.id === args.id);
+      if (!lod) return { scene, note: "LOD set not found", ok: false };
+      return {
+        scene: { ...scene, lods: scene.lods.filter((item) => item.id !== lod.id) },
+        note: `unlinked ${lod.name}; its meshes are unchanged`,
       };
     }
     case "kiln_transform_nodes": {
@@ -587,7 +678,9 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
         id: nid(),
         position: [light.position[0] + origin[0], light.position[1] + origin[1], light.position[2] + origin[2]] as Vec3,
       }));
-      const cleared = args.replace === true ? { ...scene, nodes: [], lights: [], groups: [], animation: defaultAnimation() } : scene;
+      const cleared = args.replace === true
+        ? { ...scene, nodes: [], lights: [], groups: [], animation: defaultAnimation(), lods: [] }
+        : scene;
       const env = typeof args.environment === "string" && isEnvironment(args.environment) ? args.environment : built.environment;
       return {
         scene: sanitizeScene({

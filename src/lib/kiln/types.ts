@@ -270,6 +270,74 @@ export function defaultAnimation(): AnimationDoc {
   return { duration: 4, tracks: [] };
 }
 
+export const MAX_LODS = 24;
+export const MAX_LOD_LEVELS = 6;
+export const LOD_LEVEL_NAMES = ["High", "Medium", "Low", "Lowest", "LOD 4", "LOD 5"] as const;
+
+export type SceneLodLevel = {
+  nodeId: string;
+  name: string;
+  /** Camera distance in meters where this level starts being used. The first level is always 0. */
+  distance: number;
+};
+
+export type SceneLod = {
+  id: string;
+  name: string;
+  /** Highest detail first. Every level is an existing scene node. */
+  levels: SceneLodLevel[];
+};
+
+export type SceneLodInfo = { lod: SceneLod; level: SceneLodLevel; index: number };
+
+export function findLodForNode(lods: readonly SceneLod[], nodeId: string): SceneLodInfo | undefined {
+  for (const lod of lods) {
+    const index = lod.levels.findIndex((level) => level.nodeId === nodeId);
+    if (index >= 0) return { lod, level: lod.levels[index], index };
+  }
+  return undefined;
+}
+
+/** Pick the last level whose start distance has been reached. */
+export function lodLevelForDistance(levels: readonly SceneLodLevel[], distance: number): SceneLodLevel | null {
+  if (!levels.length) return null;
+  let active = levels[0];
+  for (const level of levels) {
+    if (distance + 0.0001 >= level.distance) active = level;
+  }
+  return active;
+}
+
+/** Keep only live, uniquely owned nodes and enforce an increasing distance ladder. */
+export function normalizeLods(lods: readonly SceneLod[], live: Set<string>): SceneLod[] {
+  const claimed = new Set<string>();
+  const result: SceneLod[] = [];
+  for (const lod of lods.slice(0, MAX_LODS)) {
+    const levels: SceneLodLevel[] = [];
+    let previous = 0;
+    for (const level of lod.levels.slice(0, MAX_LOD_LEVELS)) {
+      if (!live.has(level.nodeId) || claimed.has(level.nodeId)) continue;
+      const distance = levels.length === 0
+        ? 0
+        : clamp(level.distance, previous + 0.1, 40, previous + 8);
+      levels.push({
+        nodeId: level.nodeId,
+        name: typeof level.name === "string" && level.name.trim() ? level.name.trim().slice(0, 32) : LOD_LEVEL_NAMES[levels.length] ?? `LOD ${levels.length}`,
+        distance: Math.round(distance * 10) / 10,
+      });
+      previous = distance;
+    }
+    if (levels.length < 2) continue;
+    for (const level of levels) claimed.add(level.nodeId);
+    result.push({
+      id: lod.id,
+      name: typeof lod.name === "string" && lod.name.trim() ? lod.name.trim().slice(0, 48) : `LOD ${result.length + 1}`,
+      levels,
+    });
+  }
+  return result;
+}
+
 export type SceneDoc = {
   version: 1;
   name: string;
@@ -279,6 +347,7 @@ export type SceneDoc = {
   groups: SceneGroup[];
   camera: CameraDoc;
   animation: AnimationDoc;
+  lods: SceneLod[];
 };
 
 export type ToolCall = {
@@ -298,6 +367,7 @@ export function defaultScene(): SceneDoc {
     groups: [],
     camera: defaultCamera(),
     animation: defaultAnimation(),
+    lods: [],
   };
 }
 
@@ -538,6 +608,39 @@ function sanitizeNode(value: unknown): SceneNode | null {
   };
 }
 
+function sanitizeLods(value: unknown, live: Set<string>): SceneLod[] {
+  if (!Array.isArray(value)) return [];
+  const ids = new Set<string>();
+  const candidates: SceneLod[] = [];
+  for (const item of value.slice(0, MAX_LODS)) {
+    if (!item || typeof item !== "object") continue;
+    const raw = item as Partial<SceneLod>;
+    let id = typeof raw.id === "string" && raw.id.length > 0 && raw.id.length < 40 ? raw.id : `lod${candidates.length + 1}`;
+    let suffix = candidates.length + 1;
+    while (ids.has(id)) id = `lod${suffix++}`;
+    const levels: SceneLodLevel[] = [];
+    if (Array.isArray(raw.levels)) {
+      for (const entry of raw.levels.slice(0, MAX_LOD_LEVELS)) {
+        if (!entry || typeof entry !== "object") continue;
+        const level = entry as Partial<SceneLodLevel>;
+        if (typeof level.nodeId !== "string") continue;
+        levels.push({
+          nodeId: level.nodeId,
+          name: typeof level.name === "string" && level.name.trim() ? level.name.trim().slice(0, 32) : LOD_LEVEL_NAMES[levels.length] ?? `LOD ${levels.length}`,
+          distance: typeof level.distance === "number" && Number.isFinite(level.distance) ? Math.min(40, Math.max(0, level.distance)) : 0,
+        });
+      }
+    }
+    ids.add(id);
+    candidates.push({
+      id,
+      name: typeof raw.name === "string" && raw.name.trim() ? raw.name.trim().slice(0, 48) : `LOD ${candidates.length + 1}`,
+      levels,
+    });
+  }
+  return normalizeLods(candidates, live);
+}
+
 function sanitizeAnimation(value: unknown, live: Set<string>): AnimationDoc {
   const raw = value && typeof value === "object" ? (value as Partial<AnimationDoc>) : {};
   const duration = clamp(raw.duration, 0.5, 60, 4);
@@ -615,6 +718,7 @@ export function sanitizeScene(value: unknown): SceneDoc {
     lights,
     groups,
     animation: sanitizeAnimation(raw.animation, live),
+    lods: sanitizeLods(raw.lods, live),
   };
 }
 
@@ -711,7 +815,7 @@ export function describeScene(scene: SceneDoc): string {
   const tris = scene.nodes.reduce((sum, node) => sum + estimateTris(node), 0);
   const cam = scene.camera;
   const lines = [
-    `Scene "${scene.name}" environment=${scene.environment} nodes=${scene.nodes.length} lights=${scene.lights.length} tris≈${tris}`,
+    `Scene "${scene.name}" environment=${scene.environment} nodes=${scene.nodes.length} lights=${scene.lights.length} lods=${scene.lods.length} tris≈${tris}`,
     `camera distance=${cam.distance.toFixed(2)} yaw=${cam.yaw.toFixed(1)} pitch=${cam.pitch.toFixed(1)} target=${cam.target.map((n) => n.toFixed(2)).join(",")}`,
     `animation duration=${scene.animation.duration.toFixed(2)}s tracks=${scene.animation.tracks.length}`,
   ];
@@ -720,14 +824,21 @@ export function describeScene(scene: SceneDoc): string {
     const shade = node.material.shader === "lit" ? "" : ` shader=${node.material.shader}`;
     const group = nodeGroup(scene.groups, node.id);
     const grouped = group ? ` group=${group.id}:${group.name}` : "";
+    const lod = findLodForNode(scene.lods, node.id);
+    const lodLabel = lod ? ` lod=${lod.lod.name}:${lod.level.name}@${lod.level.distance}m` : "";
     const pivot = node.pivot.some((n) => Math.abs(n) > 0.0001) ? ` pivot=${node.pivot.map((n) => n.toFixed(2)).join(",")}` : "";
-    lines.push(`- ${node.id} ${node.name} ${node.kind}:${node.shape} pos=${p} ${node.material.color} tex=${node.material.texture}${shade}${grouped}${pivot}`);
+    lines.push(`- ${node.id} ${node.name} ${node.kind}:${node.shape} pos=${p} ${node.material.color} tex=${node.material.texture}${shade}${grouped}${lodLabel}${pivot}`);
   }
   for (const group of scene.groups) {
     const total = groupNodeIds(scene.groups, group.id);
     const children = scene.groups.filter((item) => item.parentId === group.id).length;
     lines.push(
       `- group ${group.id} "${group.name}"${group.parentId ? ` parent=${group.parentId}` : ""} direct=${group.nodeIds.join(",") || "-"} nodes=${total.join(",")}${children ? ` children=${children}` : ""}`,
+    );
+  }
+  for (const lod of scene.lods) {
+    lines.push(
+      `- lod ${lod.id} "${lod.name}" levels=${lod.levels.map((level) => `${level.nodeId}:${level.name}@${level.distance}m`).join(",")}`,
     );
   }
   return lines.join("\n");

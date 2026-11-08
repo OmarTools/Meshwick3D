@@ -313,6 +313,18 @@
 .timeline-track span { color: var(--color-muted); font-size: 0.68rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .timeline-track .icon-btn { margin-left: auto; }
 .timeline > .text-btn { justify-self: start; }
+.lod-panel { display: grid; gap: 0.45rem; padding: 0.55rem; border: 1px solid var(--color-line); border-radius: 0.5rem; background: var(--color-bg); }
+.lod-levels { display: grid; gap: 0.3rem; }
+.lod-level { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0.4rem; padding: 0.35rem; border: 1px solid var(--color-line); border-radius: 0.4rem; background: var(--color-bg); }
+.lod-level.is-on { border-color: var(--color-copper); }
+.lod-level-main { display: flex; align-items: center; gap: 0.45rem; min-width: 0; padding: 0; border: 0; background: transparent; color: inherit; text-align: left; }
+.lod-level-main > span:last-child { display: grid; min-width: 0; }
+.lod-level-main strong { font-size: 0.72rem; font-weight: 600; }
+.lod-level-main em { overflow: hidden; color: var(--color-muted); font-size: 0.68rem; font-style: normal; text-overflow: ellipsis; white-space: nowrap; }
+.lod-index { display: grid; place-items: center; min-width: 1.55rem; height: 1.55rem; border-radius: 0.3rem; background: var(--color-line); color: var(--color-copper); font-family: var(--font-mono); font-size: 0.65rem; }
+.lod-distance { display: flex; align-items: center; gap: 0.2rem; color: var(--color-muted); font-size: 0.68rem; white-space: nowrap; }
+.lod-distance input { width: 3.2rem; }
+.lod-panel .muted { margin: 0; font-size: 0.68rem; }
 .field { display: flex; flex-direction: column; gap: 0.3rem; color: var(--color-muted); font-size: 0.75rem; }
 .field input[type="color"] { padding: 0.3rem; min-height: 2.75rem; }
 .field input[type="range"] { accent-color: var(--color-copper); min-height: 2.75rem; }

@@ -38,8 +38,8 @@ import { localPlan, normalizeModelPlan } from "@/lib/kiln/planner";
 import { withPivot } from "@/lib/kiln/pivot";
 import { SHADER_GROUPS, SHADERS, type ShaderId } from "@/lib/kiln/shaders";
 import type { ProjectSummary } from "@/lib/kiln/projects";
-import { describeScene, estimateTris, material, MAX_IMAGE_SOURCE, mergeMaterial, sanitizeScene, NODE_CAP, type AnimationProperty, type CameraDoc, type EnvironmentId, type KitId, type MaterialSpec, type Primitive, type RecipeId, type SceneNode, type TextureKind, type ToolCall, type Vec3 } from "@/lib/kiln/types";
-import { deepestGroupForNodes, groupNodeIds, nodeGroup, type SceneGroup } from "@/lib/kiln/types";
+import { describeScene, estimateTris, material, MAX_IMAGE_SOURCE, mergeMaterial, sanitizeScene, NODE_CAP, type AnimationProperty, type CameraDoc, type EnvironmentId, type KitId, type MaterialSpec, type Primitive, type RecipeId, type SceneLod, type SceneNode, type TextureKind, type ToolCall, type Vec3 } from "@/lib/kiln/types";
+import { deepestGroupForNodes, findLodForNode, groupNodeIds, nodeGroup, type SceneGroup } from "@/lib/kiln/types";
 import { EXTRUDES, KITS, LATHES, PRIMITIVES, TEXTURES } from "@/lib/kiln/types";
 import { LOWPOLY, type LowpolyId } from "@/lib/kiln/lowpoly";
 import { patchVec, selectedNode, useKiln, type Gizmo } from "@/lib/kiln/store";
@@ -951,29 +951,32 @@ export function Studio() {
                     <GroupRows groups={scene.groups} depth={0} selectedIds={selectedIds} />
                   </>
                 )}
-                {scene.nodes.map((node) => (
-                  <div key={node.id} className={selectedIds.includes(node.id) ? "row is-on" : "row"}>
-                    <button
-                      type="button"
-                      className="row-main"
-                      onClick={(event) =>
-                        useKiln.getState().select(node.id, event.shiftKey || event.metaKey || event.ctrlKey)
-                      }
-                    >
-                      <Box />
-                      <span>{node.name}</span>
-                      <em>{node.shape}</em>
-                    </button>
-                    <button
-                      type="button"
-                      className="icon-btn tiny"
-                      aria-label={node.visible ? "Hide" : "Show"}
-                      onClick={() => useKiln.getState().patchNode(node.id, (item) => ({ ...item, visible: !item.visible }), true)}
-                    >
-                      {node.visible ? <Eye /> : <EyeOff />}
-                    </button>
-                  </div>
-                ))}
+                {scene.nodes.map((node) => {
+                  const lodInfo = findLodForNode(scene.lods, node.id);
+                  return (
+                    <div key={node.id} className={selectedIds.includes(node.id) ? "row is-on" : "row"}>
+                      <button
+                        type="button"
+                        className="row-main"
+                        onClick={(event) =>
+                          useKiln.getState().select(node.id, event.shiftKey || event.metaKey || event.ctrlKey)
+                        }
+                      >
+                        <Box />
+                        <span>{node.name}</span>
+                        <em>{node.shape}{lodInfo ? ` · L${lodInfo.index}` : ""}</em>
+                      </button>
+                      <button
+                        type="button"
+                        className="icon-btn tiny"
+                        aria-label={node.visible ? "Hide" : "Show"}
+                        onClick={() => useKiln.getState().patchNode(node.id, (item) => ({ ...item, visible: !item.visible }), true)}
+                      >
+                        {node.visible ? <Eye /> : <EyeOff />}
+                      </button>
+                    </div>
+                  );
+                })}
               </div>
             </section>
           )}
@@ -1202,12 +1205,14 @@ function Shelf({ title, items, onPick }: { title: string; items: { id: string; l
 
 function MultiInspector({ ids, onNote }: { ids: string[]; onNote: (text: string) => void }) {
   const [name, setName] = useState("Assembly");
+  const [lodName, setLodName] = useState("LOD set");
   const scene = useKiln((state) => state.scene);
   const selected = new Set(ids);
   const group = scene.groups.find((item) => {
     const members = groupNodeIds(scene.groups, item.id);
     return members.length === selected.size && members.every((id) => selected.has(id));
   });
+  const lodMembership = scene.lods.find((lod) => lod.levels.some((level) => selected.has(level.nodeId)));
   const containing = deepestGroupForNodes(scene.groups, ids);
   const containingIds = containing ? groupNodeIds(scene.groups, containing.id) : [];
   const run = (tool: string, args: Record<string, unknown>, clear: boolean) => {
@@ -1225,7 +1230,19 @@ function MultiInspector({ ids, onNote }: { ids: string[]; onNote: (text: string)
         Group name
         <input value={name} onChange={(event) => setName(event.target.value.slice(0, 48))} />
       </label>
+      <label className="field">
+        LOD set name
+        <input value={lodName} onChange={(event) => setLodName(event.target.value.slice(0, 48))} />
+      </label>
       <div className="row-actions">
+        <button
+          type="button"
+          className="btn"
+          disabled={Boolean(lodMembership) || ids.length < 2}
+          onClick={() => run("kiln_create_lod", { ids, name: lodName }, false)}
+        >
+          <Layers /> Create LOD
+        </button>
         <button
           type="button"
           className="btn btn-primary"
@@ -1251,6 +1268,12 @@ function MultiInspector({ ids, onNote }: { ids: string[]; onNote: (text: string)
           <Trash2 /> Delete
         </button>
       </div>
+      {lodMembership ? (
+        <p className="muted">
+          This selection includes “{lodMembership.name}”. Select a single level to preview and edit it, or
+          unlink the set from the Inspector.
+        </p>
+      ) : null}
       {group ? (
         <p className="muted">“{group.name}” is grouped; use the gizmo to move the assembly.</p>
       ) : containing ? (
@@ -1375,6 +1398,7 @@ function Inspector({ node }: { node: SceneNode }) {
   const setPivotPick = useKiln((state) => state.setPivotPick);
   const group = nodeGroup(scene.groups, node.id);
   const groupIds = group ? groupNodeIds(scene.groups, group.id) : [];
+  const lodInfo = findLodForNode(scene.lods, node.id);
   const base = useRef<ReturnType<typeof useKiln.getState>["scene"] | null>(null);
   const [imageError, setImageError] = useState("");
   const imageRef = useRef<HTMLInputElement>(null);
@@ -1432,6 +1456,7 @@ function Inspector({ node }: { node: SceneNode }) {
           <Layers /> Select {group.name} ({groupIds.length})
         </button>
       )}
+      {lodInfo && <LodPanel lod={lodInfo.lod} nodeId={node.id} />}
       <VecFields label="Position" value={node.position} onChange={(axis, value) => setVec("position", axis, value, true)} />
       <VecFields label="Rotation" value={node.rotation} onChange={(axis, value) => setVec("rotation", axis, value, true)} />
       <VecFields label="Scale" value={node.scale} step={0.05} onChange={(axis, value) => setVec("scale", axis, value, true)} />
@@ -1724,6 +1749,74 @@ function Slider({ label, value, onChange, onStart, onEnd }: { label: string; val
         onPointerUp={onEnd}
       />
     </label>
+  );
+}
+
+function LodPanel({ lod, nodeId }: { lod: SceneLod; nodeId: string }) {
+  const scene = useKiln((state) => state.scene);
+  const rename = (name: string) =>
+    useKiln.getState().patchLod(lod.id, (current) => ({ ...current, name: name.slice(0, 48) }), false);
+  const setDistance = (levelId: string, distance: number) => {
+    const levels = lod.levels.map((level) => (level.nodeId === levelId ? { ...level, distance } : level));
+    const result = applyTool(useKiln.getState().scene, "kiln_update_lod", { id: lod.id, levels });
+    if (result.ok === false) return;
+    useKiln.getState().commit(result.scene);
+  };
+  const unlink = () => {
+    const result = applyTool(useKiln.getState().scene, "kiln_delete_lod", { id: lod.id });
+    if (result.ok === false) return;
+    useKiln.getState().commit(result.scene);
+  };
+  return (
+    <div className="lod-panel">
+      <div className="timeline-head">
+        <p className="kicker">Levels of detail</p>
+        <span className="timeline-meta">{lod.levels.length} levels</span>
+      </div>
+      <label className="field">
+        Set name
+        <input value={lod.name} onChange={(event) => rename(event.target.value)} />
+      </label>
+      <div className="lod-levels">
+        {lod.levels.map((level, index) => {
+          const item = scene.nodes.find((node) => node.id === level.nodeId);
+          return (
+            <div key={level.nodeId} className={level.nodeId === nodeId ? "lod-level is-on" : "lod-level"}>
+              <button
+                type="button"
+                className="lod-level-main"
+                onClick={() => useKiln.getState().select(level.nodeId)}
+              >
+                <span className="lod-index">L{index}</span>
+                <span>
+                  <strong>{level.name}</strong>
+                  <em>{item?.name ?? "Missing mesh"}</em>
+                </span>
+              </button>
+              {index === 0 ? (
+                <span className="lod-distance">nearest</span>
+              ) : (
+                <label className="lod-distance">
+                  from
+                  <input
+                    type="number"
+                    min={0.1}
+                    max={40}
+                    step={0.5}
+                    value={level.distance}
+                    aria-label={`${level.name} distance`}
+                    onChange={(event) => setDistance(level.nodeId, Number(event.target.value))}
+                  />
+                  m
+                </label>
+              )}
+            </div>
+          );
+        })}
+      </div>
+      <button type="button" className="text-btn" onClick={unlink}>Unlink LOD set</button>
+      <p className="muted">One level renders at a time as the camera moves. Selecting a level previews it.</p>
+    </div>
   );
 }
 

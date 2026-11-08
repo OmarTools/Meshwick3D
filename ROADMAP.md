@@ -17,11 +17,11 @@ queued items are the remaining planned slices.
 - [x] Per-part material slots on imported models with per-slot overrides and GLB material export
 - [x] **Animation** — transform and material keyframes, inspector timeline,
       viewport playback, `kiln_animate`, and transform animation in GLB export
+- [x] **LODs** — named detail levels, automatic distance switching in the
+      viewport, and MSFT_lod GLB export of the LOD set
 
 ## Next
 
-- [ ] **LODs** — named detail levels, automatic distance switching in the
-      viewport, and GLB export of the LOD set.
 - [ ] **Texture baking** — bake procedural shader/lighting to an image map and
       attach it as an albedo texture.
 - [ ] **Rigging and skinning** — armature creation, bone weights, pose mode, and
@@ -49,3 +49,8 @@ queued items are the remaining planned slices.
   value keys. Transform tracks preview in Kiln and export as a single glTF
   animation clip; color and opacity tracks preview locally because glTF material
   animation needs an extension. MCP clients use `kiln_animate`.
+- LOD sets order existing meshes from highest to lowest detail with a camera
+  distance per lower level. The viewport switches automatically, selecting a
+  level previews it, and GLB export writes an MSFT_lod chain with lower nodes
+  off-scene so clients without the extension load only the highest level.
+  Prefabs keep any LOD sets fully contained in the saved selection.

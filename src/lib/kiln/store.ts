@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { fitCamera, frameNode, frameNodes, sameCamera } from "./camera";
-import { defaultScene, sanitizeCamera, type CameraDoc, type MaterialSpec, type SceneDoc, type SceneNode, type Vec3 } from "./types";
+import { defaultScene, normalizeLods, sanitizeCamera, type CameraDoc, type MaterialSpec, type SceneDoc, type SceneLod, type SceneNode, type Vec3 } from "./types";
 
 export type Gizmo = "translate" | "rotate" | "scale";
 export type ViewKind = "iso" | "front" | "top" | "focus";
@@ -34,6 +34,7 @@ type KilnState = {
   setWire: (wire: boolean) => void;
   setAxes: (axes: boolean) => void;
   setBrush: (brush: Partial<MaterialSpec>) => void;
+  patchLod: (id: string, fn: (lod: SceneLod) => SceneLod, record: boolean) => void;
   setPlayhead: (time: number) => void;
   setPlaying: (playing: boolean) => void;
   advancePlayhead: (delta: number) => void;
@@ -63,7 +64,9 @@ export const useKiln = create<KilnState>((set) => ({
     set((state) => {
       const live = new Set(scene.nodes.map((node) => node.id));
       const tracks = scene.animation.tracks.filter((track) => live.has(track.nodeId));
-      const next = tracks.length === scene.animation.tracks.length ? scene : { ...scene, animation: { ...scene.animation, tracks } };
+      const animation = tracks.length === scene.animation.tracks.length ? scene.animation : { ...scene.animation, tracks };
+      const lods = normalizeLods(scene.lods, live);
+      const next = { ...scene, animation, lods };
       const past = [...state.past, state.scene].slice(-40);
       if (selectedId === null) return { past, future: [], scene: next, selectedId: null, selectedIds: [], pivotPick: false };
       if (selectedId !== undefined) {
@@ -129,6 +132,12 @@ export const useKiln = create<KilnState>((set) => ({
   setWire: (wire) => set({ wire }),
   setAxes: (axes) => set({ axes }),
   setBrush: (brush) => set({ brush }),
+  patchLod: (id, fn, record) =>
+    set((state) => {
+      const scene = { ...state.scene, lods: state.scene.lods.map((lod) => (lod.id === id ? fn(lod) : lod)) };
+      if (!record) return { scene };
+      return { scene, past: [...state.past, state.scene].slice(-40), future: [] };
+    }),
   setPlayhead: (time) =>
     set((state) => ({ playhead: Math.max(0, Math.min(state.scene.animation.duration, time)) })),
   setPlaying: (playing) => set({ playing }),
