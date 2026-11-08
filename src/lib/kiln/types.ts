@@ -270,6 +270,55 @@ export function defaultAnimation(): AnimationDoc {
   return { duration: 4, tracks: [] };
 }
 
+export const MAX_RIGS = 12;
+export const MAX_RIG_BONES = 8;
+export const MAX_RIG_KEYS = 64;
+
+export type RigBone = {
+  id: string;
+  name: string;
+  /** Parent joint. Omit for a root bone. */
+  parentId?: string;
+  /** Joint head relative to the parent head, or the node base for a root. */
+  offset: Vec3;
+  /** Bone length along its local +Y axis, in meters. */
+  length: number;
+  /** Rest rotation in local Euler degrees. */
+  rotation: Vec3;
+};
+
+export type RigPoseKey = {
+  t: number;
+  /** Local Euler rotations in degrees, keyed by bone id. */
+  pose: Record<string, Vec3>;
+};
+
+export type SceneRig = {
+  id: string;
+  name: string;
+  /** The single mesh node driven by this rig. */
+  nodeId: string;
+  bones: RigBone[];
+  keys: RigPoseKey[];
+};
+
+export function findRigForNode(rigs: readonly SceneRig[], nodeId: string): SceneRig | undefined {
+  return rigs.find((rig) => rig.nodeId === nodeId);
+}
+
+/** Drop rigs whose mesh was deleted and keep one rig per node. */
+export function normalizeRigs(rigs: readonly SceneRig[], live: Set<string>): SceneRig[] {
+  const claimed = new Set<string>();
+  const result: SceneRig[] = [];
+  for (const rig of rigs) {
+    if (!live.has(rig.nodeId) || claimed.has(rig.nodeId) || rig.bones.length === 0) continue;
+    claimed.add(rig.nodeId);
+    result.push(rig);
+    if (result.length >= MAX_RIGS) break;
+  }
+  return result;
+}
+
 export const MAX_LODS = 24;
 export const MAX_LOD_LEVELS = 6;
 export const LOD_LEVEL_NAMES = ["High", "Medium", "Low", "Lowest", "LOD 4", "LOD 5"] as const;
@@ -348,6 +397,7 @@ export type SceneDoc = {
   camera: CameraDoc;
   animation: AnimationDoc;
   lods: SceneLod[];
+  rigs: SceneRig[];
 };
 
 export type ToolCall = {
@@ -368,6 +418,7 @@ export function defaultScene(): SceneDoc {
     camera: defaultCamera(),
     animation: defaultAnimation(),
     lods: [],
+    rigs: [],
   };
 }
 
@@ -641,6 +692,75 @@ function sanitizeLods(value: unknown, live: Set<string>): SceneLod[] {
   return normalizeLods(candidates, live);
 }
 
+function docId(value: unknown, prefix: string, used: Set<string>): string {
+  const base = typeof value === "string" && value.trim()
+    ? value.trim().slice(0, 40).replace(/[^a-zA-Z0-9_-]/g, "_")
+    : prefix;
+  let id = base || prefix;
+  let suffix = 2;
+  while (used.has(id)) id = `${base || prefix}_${suffix++}`.slice(0, 40);
+  used.add(id);
+  return id;
+}
+
+function sanitizeRigs(value: unknown, live: Set<string>, duration: number): SceneRig[] {
+  if (!Array.isArray(value)) return [];
+  const rigIds = new Set<string>();
+  const claimedNodes = new Set<string>();
+  const rigs: SceneRig[] = [];
+  for (const item of value.slice(0, MAX_RIGS)) {
+    if (!item || typeof item !== "object") continue;
+    const raw = item as Partial<SceneRig>;
+    if (typeof raw.nodeId !== "string" || !live.has(raw.nodeId) || claimedNodes.has(raw.nodeId)) continue;
+    const boneIds = new Set<string>();
+    const bones: RigBone[] = [];
+    const rawBones = Array.isArray(raw.bones) ? raw.bones.slice(0, MAX_RIG_BONES) : [];
+    for (const [index, entry] of rawBones.entries()) {
+      if (!entry || typeof entry !== "object") continue;
+      const rawBone = entry as Partial<RigBone>;
+      const id = docId(rawBone.id, `b${index}`, boneIds);
+      const parentId = typeof rawBone.parentId === "string" && boneIds.has(rawBone.parentId) ? rawBone.parentId : undefined;
+      const offset = vec3(rawBone.offset, -8, 8) ?? (parentId ? [0, 0.35, 0] : [0, 0, 0]);
+      bones.push({
+        id,
+        name: typeof rawBone.name === "string" && rawBone.name.trim() ? rawBone.name.trim().slice(0, 32) : `Bone ${bones.length + 1}`,
+        ...(parentId ? { parentId } : {}),
+        offset,
+        length: clamp(rawBone.length, 0.02, 8, 0.35),
+        rotation: vec3(rawBone.rotation, -720, 720) ?? [0, 0, 0],
+      });
+    }
+    if (!bones.length) continue;
+    const byTime = new Map<number, RigPoseKey>();
+    if (Array.isArray(raw.keys)) {
+      for (const entry of raw.keys.slice(0, MAX_RIG_KEYS)) {
+        if (!entry || typeof entry !== "object") continue;
+        const key = entry as Partial<RigPoseKey>;
+        const t = Math.round(clamp(key.t, 0, duration, 0) * 1000) / 1000;
+        const source = key.pose && typeof key.pose === "object" ? key.pose as Record<string, unknown> : {};
+        const pose: Record<string, Vec3> = {};
+        for (const bone of bones) {
+          const rotation = vec3(source[bone.id], -720, 720);
+          if (rotation) pose[bone.id] = rotation;
+        }
+        if (!Object.keys(pose).length) continue;
+        byTime.set(t, { t, pose });
+      }
+    }
+    const keys = [...byTime.values()].sort((a, b) => a.t - b.t);
+    const id = docId(raw.id, `rig${rigs.length + 1}`, rigIds);
+    rigs.push({
+      id,
+      name: typeof raw.name === "string" && raw.name.trim() ? raw.name.trim().slice(0, 48) : `Rig ${rigs.length + 1}`,
+      nodeId: raw.nodeId,
+      bones,
+      keys,
+    });
+    claimedNodes.add(raw.nodeId);
+  }
+  return rigs;
+}
+
 function sanitizeAnimation(value: unknown, live: Set<string>): AnimationDoc {
   const raw = value && typeof value === "object" ? (value as Partial<AnimationDoc>) : {};
   const duration = clamp(raw.duration, 0.5, 60, 4);
@@ -708,6 +828,7 @@ export function sanitizeScene(value: unknown): SceneDoc {
   }
   const live = new Set(nodes.map((node) => node.id));
   const groups = sanitizeGroups(raw.groups, live);
+  const animation = sanitizeAnimation(raw.animation, live);
 
   return {
     version: 1,
@@ -717,8 +838,9 @@ export function sanitizeScene(value: unknown): SceneDoc {
     nodes,
     lights,
     groups,
-    animation: sanitizeAnimation(raw.animation, live),
+    animation,
     lods: sanitizeLods(raw.lods, live),
+    rigs: sanitizeRigs(raw.rigs, live, animation.duration),
   };
 }
 
@@ -815,7 +937,7 @@ export function describeScene(scene: SceneDoc): string {
   const tris = scene.nodes.reduce((sum, node) => sum + estimateTris(node), 0);
   const cam = scene.camera;
   const lines = [
-    `Scene "${scene.name}" environment=${scene.environment} nodes=${scene.nodes.length} lights=${scene.lights.length} lods=${scene.lods.length} tris≈${tris}`,
+    `Scene "${scene.name}" environment=${scene.environment} nodes=${scene.nodes.length} lights=${scene.lights.length} lods=${scene.lods.length} rigs=${scene.rigs.length} tris≈${tris}`,
     `camera distance=${cam.distance.toFixed(2)} yaw=${cam.yaw.toFixed(1)} pitch=${cam.pitch.toFixed(1)} target=${cam.target.map((n) => n.toFixed(2)).join(",")}`,
     `animation duration=${scene.animation.duration.toFixed(2)}s tracks=${scene.animation.tracks.length}`,
   ];
@@ -839,6 +961,11 @@ export function describeScene(scene: SceneDoc): string {
   for (const lod of scene.lods) {
     lines.push(
       `- lod ${lod.id} "${lod.name}" levels=${lod.levels.map((level) => `${level.nodeId}:${level.name}@${level.distance}m`).join(",")}`,
+    );
+  }
+  for (const rig of scene.rigs) {
+    lines.push(
+      `- rig ${rig.id} "${rig.name}" node=${rig.nodeId} bones=${rig.bones.map((bone) => bone.name).join(",")} keys=${rig.keys.length}`,
     );
   }
   return lines.join("\n");

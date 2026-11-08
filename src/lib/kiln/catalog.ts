@@ -1,4 +1,4 @@
-import { ANIMATION_PROPERTIES, ENVIRONMENTS, EXTRUDES, KITS, LATHES, MAX_LODS, MAX_LOD_LEVELS, NODE_CAP, PRIMITIVES, RECIPES, TEXTURES } from "./types";
+import { ANIMATION_PROPERTIES, ENVIRONMENTS, EXTRUDES, KITS, LATHES, MAX_LODS, MAX_LOD_LEVELS, MAX_RIG_BONES, MAX_RIGS, NODE_CAP, PRIMITIVES, RECIPES, TEXTURES } from "./types";
 import { LOWPOLY } from "./lowpoly";
 import { SHADERS } from "./shaders";
 
@@ -62,7 +62,7 @@ export function catalogResource() {
     environments: [...ENVIRONMENTS],
     shaders: SHADER_IDS,
     recipes: [...RECIPES],
-    limits: { nodes: NODE_CAP, lights: 8, lods: MAX_LODS, lodLevels: MAX_LOD_LEVELS, lowpolyVertices: 180, lowpolyTriangles: 360, composeOperations: 24 },
+    limits: { nodes: NODE_CAP, lights: 8, lods: MAX_LODS, lodLevels: MAX_LOD_LEVELS, rigs: MAX_RIGS, bonesPerRig: MAX_RIG_BONES, lowpolyVertices: 180, lowpolyTriangles: 360, composeOperations: 24 },
   };
 }
 
@@ -292,6 +292,37 @@ export const TOOLS: ToolSpec[] = [
     inputSchema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
   },
   {
+    name: "kiln_rig",
+    description:
+      "Create or replace an armature on one built-in mesh node, or remove it with remove:true. Kiln builds a vertical chain with automatic nearest-bone weights; 2-8 bones, default 3. Imported models, multi-part kits, and planes cannot be bound. Use kiln_pose to rotate bones and key poses.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "string", description: "Mesh node id." },
+        bones: { type: "integer", minimum: 2, maximum: MAX_RIG_BONES, description: "Chain length, default 3." },
+        name: { type: "string" },
+        remove: { type: "boolean", description: "Remove the rig and leave the mesh unskinned." },
+      },
+      required: ["id"],
+    },
+  },
+  {
+    name: "kiln_pose",
+    description:
+      "Rotate one rig bone in local Euler degrees. Pass time to upsert a pose key at that second and create bone animation in the GLB; omit time to set the rest rotation. Bone accepts its id, name, or zero-based index.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        rig: { type: "string", description: "Rig id. Alternatively pass the rigged node id." },
+        id: { type: "string", description: "Rigged node id when rig is omitted." },
+        bone: { description: "Bone id, name, or zero-based index." },
+        rotation: vec,
+        time: { type: "number", description: "Seconds; clamped to the scene duration. Omit for a rest pose change." },
+      },
+      required: ["bone", "rotation"],
+    },
+  },
+  {
     name: "kiln_transform_nodes",
     description:
       "Move, rotate around Y, or scale a selection or an entire group subtree as one unit. Deltas apply around the selection pivot, which defaults to the average member position.",
@@ -450,6 +481,7 @@ export const SERVER_INSTRUCTIONS = [
   "Textures are procedural ids (wood, planks, stone, brick, metal, rust, cloth, clay, hex, sand, moss, lava, stripes), not image files.",
   "Imported GLB/OBJ nodes expose materialSlots with id, name, color, and an optional override. Pass slot to kiln_set_material to replace one imported material; untouched slots keep the source material. Slot overrides export as separate glTF materials.",
   "LOD sets combine existing meshes into distance-switched detail levels: kiln_create_lod takes ids ordered highest to lowest and optional distances in meters. Kiln renders one active level, selecting a level previews it, and GLB export writes an MSFT_lod chain. kiln_update_lod tunes names/distances; kiln_delete_lod unlinks without deleting meshes.",
+  "Rigging binds one built-in mesh node to an automatic vertical bone chain: kiln_rig chooses 2-8 bones. Imported models, kits, and planes are not riggable. kiln_pose rotates a bone by id/name/index; pass time to create a pose key and bone animation, or omit time for a rest pose. GLB export carries the skinned mesh, skeleton, and quaternion bone tracks.",
   "kiln_animate keys node transforms and material color or opacity at a time in seconds. Add at least two keys at different times for motion. Transform tracks export in the glTF; material tracks preview in Kiln. The timeline in the Inspector plays and scrubs the clip.",
   `Game shaders (material.shader or kiln_set_shader): ${SHADER_IDS.filter((id) => id !== "lit").join(", ")}. lit is ordinary PBR.`,
   "kiln_budget reports triangles, meter size, and whether a shader will survive glTF. kiln_turntable returns four JPEGs (front, right, back, top) while the Kiln tab is open. Call kiln_screenshot or kiln_turntable on their own, not inside kiln_compose. Failures come back with isError true and a plain reason. Persist work with kiln_save_project and restore it with kiln_load_project; kiln_list_projects shows saved ids.",

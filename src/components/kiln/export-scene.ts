@@ -3,7 +3,8 @@ import { OBJExporter } from "three/examples/jsm/exporters/OBJExporter.js";
 import { STLExporter } from "three/examples/jsm/exporters/STLExporter.js";
 import { clone as cloneSkeleton } from "three/examples/jsm/utils/SkeletonUtils.js";
 import * as THREE from "three";
-import type { AnimationDoc, Vec3 } from "@/lib/kiln/types";
+import { rigBoneObjectName } from "@/lib/kiln/rigging";
+import type { AnimationDoc, SceneRig, Vec3 } from "@/lib/kiln/types";
 
 let root: THREE.Object3D | null = null;
 
@@ -27,6 +28,28 @@ function download(blob: Blob, filename: string) {
 export function slugName(name: string): string {
   const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
   return slug || "kiln";
+}
+
+/**
+ * SkeletonHelper cannot be cloned: its Object3D.clone() calls the SkeletonHelper
+ * constructor without the armature root and throws. Detach editor helpers while
+ * cloning, then put the live viewport objects back exactly where they were.
+ */
+function cloneWithoutHelpers(source: THREE.Object3D): THREE.Object3D {
+  const detached: Array<{ child: THREE.Object3D; parent: THREE.Object3D; index: number }> = [];
+  source.traverse((child) => {
+    if (!child.userData.kilnHelper || !child.parent) return;
+    detached.push({ child, parent: child.parent, index: child.parent.children.indexOf(child) });
+  });
+  for (const item of detached) item.parent.remove(item.child);
+  try {
+    return cloneSkeleton(source);
+  } finally {
+    for (const item of detached.sort((a, b) => a.index - b.index)) {
+      item.parent.children.splice(Math.min(item.index, item.parent.children.length), 0, item.child);
+      item.child.parent = item.parent;
+    }
+  }
 }
 
 /** Clone only the selected node groups and strip editor-only helpers before export. */
@@ -64,7 +87,7 @@ function exportRootFor(onlyIds?: readonly string[] | null, includeLods = false):
   const wrapper = new THREE.Group();
   wrapper.name = "Kiln selection";
   for (const child of selected) {
-    const copy = cloneSkeleton(child);
+    const copy = cloneWithoutHelpers(child);
     // Selection is an explicit export request, so hidden nodes still go out;
     // whole-scene exports only carry what is visible. LOD levels are off-scene
     // later, so keep their runtime visibility from suppressing the clone.
@@ -115,8 +138,12 @@ function restore(swaps: Array<{ mesh: THREE.Mesh; prev: THREE.Material | THREE.M
   }
 }
 
-function animationClip(animation: AnimationDoc | null | undefined, onlyIds?: readonly string[] | null): THREE.AnimationClip | null {
-  if (!animation?.tracks.length) return null;
+function animationClip(
+  animation: AnimationDoc | null | undefined,
+  onlyIds?: readonly string[] | null,
+  rigs: readonly SceneRig[] = [],
+): THREE.AnimationClip | null {
+  if (!animation) return null;
   const ids = onlyIds?.length ? new Set(onlyIds) : null;
   const tracks: THREE.KeyframeTrack[] = [];
   for (const track of animation.tracks) {
@@ -136,6 +163,22 @@ function animationClip(animation: AnimationDoc | null | undefined, onlyIds?: rea
     }
     const values = track.keys.flatMap((key) => key.value as Vec3);
     tracks.push(new THREE.VectorKeyframeTrack(`${track.nodeId}.${track.property}`, times, values));
+  }
+  for (const rig of rigs) {
+    if (ids && !ids.has(rig.nodeId)) continue;
+    if (!rig.keys.length) continue;
+    for (const bone of rig.bones) {
+      const times = rig.keys.map((key) => key.t);
+      const values: number[] = [];
+      for (const key of rig.keys) {
+        const [x, y, z] = key.pose[bone.id] ?? bone.rotation;
+        const q = new THREE.Quaternion().setFromEuler(
+          new THREE.Euler(x * Math.PI / 180, y * Math.PI / 180, z * Math.PI / 180, "XYZ"),
+        );
+        values.push(q.x, q.y, q.z, q.w);
+      }
+      tracks.push(new THREE.QuaternionKeyframeTrack(`${rigBoneObjectName(rig, bone)}.quaternion`, times, values));
+    }
   }
   if (!tracks.length) return null;
   return new THREE.AnimationClip("Kiln action", animation.duration, tracks);
@@ -216,13 +259,18 @@ function addLodExtension(buffer: ArrayBuffer): ArrayBuffer {
   }
 }
 
-export function exportGlb(filename: string, onlyIds?: readonly string[] | null, animation?: AnimationDoc | null) {
+export function exportGlb(
+  filename: string,
+  onlyIds?: readonly string[] | null,
+  animation?: AnimationDoc | null,
+  rigs: readonly SceneRig[] = [],
+) {
   const exportRoot = exportRootFor(onlyIds, true);
   if (!exportRoot) return;
   const exportedIds = exportRoot.children.map((child) => child.userData.kilnId as string).filter(Boolean);
   const swaps = bakeShaders(exportRoot);
   const exporter = new GLTFExporter();
-  const clip = animationClip(animation, onlyIds ? exportedIds : null);
+  const clip = animationClip(animation, exportedIds, rigs);
   exporter.parse(
     exportRoot,
     (result) => {

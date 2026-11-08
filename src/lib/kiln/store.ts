@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { fitCamera, frameNode, frameNodes, sameCamera } from "./camera";
-import { defaultScene, normalizeLods, sanitizeCamera, type CameraDoc, type MaterialSpec, type SceneDoc, type SceneLod, type SceneNode, type Vec3 } from "./types";
+import { defaultScene, normalizeLods, normalizeRigs, sanitizeCamera, type CameraDoc, type MaterialSpec, type SceneDoc, type SceneLod, type SceneNode, type Vec3 } from "./types";
 
 export type Gizmo = "translate" | "rotate" | "scale";
 export type ViewKind = "iso" | "front" | "top" | "focus";
@@ -66,7 +66,8 @@ export const useKiln = create<KilnState>((set) => ({
       const tracks = scene.animation.tracks.filter((track) => live.has(track.nodeId));
       const animation = tracks.length === scene.animation.tracks.length ? scene.animation : { ...scene.animation, tracks };
       const lods = normalizeLods(scene.lods, live);
-      const next = { ...scene, animation, lods };
+      const rigs = normalizeRigs(scene.rigs, live);
+      const next = { ...scene, animation, lods, rigs };
       const past = [...state.past, state.scene].slice(-40);
       if (selectedId === null) return { past, future: [], scene: next, selectedId: null, selectedIds: [], pivotPick: false };
       if (selectedId !== undefined) {

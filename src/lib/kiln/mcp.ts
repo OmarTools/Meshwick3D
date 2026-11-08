@@ -151,6 +151,8 @@ const MUTATORS = new Set([
   "kiln_compose",
   "kiln_repeat",
   "kiln_ground",
+  "kiln_rig",
+  "kiln_pose",
   "kiln_add_asset",
 ]);
 

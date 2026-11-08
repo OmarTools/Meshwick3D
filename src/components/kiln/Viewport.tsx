@@ -12,13 +12,15 @@ import { COPPER, ENV_LOOK } from "@/lib/kiln/look";
 import { roleStyle, type Role } from "@/lib/kiln/materials";
 import { withPivot, worldPivot } from "@/lib/kiln/pivot";
 import { latheProfile } from "@/lib/kiln/profiles";
+import { canRigNode } from "@/lib/kiln/rigging";
 import { shaderMeta } from "@/lib/kiln/shaders";
 import { useKiln, type Gizmo } from "@/lib/kiln/store";
-import { lodLevelForDistance, type CameraDoc, type ImportedModel, type MaterialSpec, type ModelMaterialSlot, type SceneLod, type SceneLodInfo, type SceneNode, type TextureKind, type Vec3 } from "@/lib/kiln/types";
+import { findRigForNode, lodLevelForDistance, type CameraDoc, type ImportedModel, type MaterialSpec, type ModelMaterialSlot, type SceneLod, type SceneLodInfo, type SceneNode, type SceneRig, type TextureKind, type Vec3 } from "@/lib/kiln/types";
 import { publishFrame } from "./capture";
 import { setExportRoot } from "./export-scene";
 import { createGameMaterial, gameTime, retint } from "./game-shader";
 import { buildExtrude } from "./geometries";
+import { RiggedBody } from "./rigged-body";
 import { textureFor } from "./textures";
 
 const DEG = Math.PI / 180;
@@ -423,7 +425,7 @@ function KitBody({ node, selected, wire }: { node: SceneNode; selected: boolean;
   );
 }
 
-function Asset({ node, selected, wire, hidden, lod }: { node: SceneNode; selected: boolean; wire: boolean; hidden: boolean; lod?: SceneLodInfo }) {
+function Asset({ node, selected, wire, hidden, lod, rig }: { node: SceneNode; selected: boolean; wire: boolean; hidden: boolean; lod?: SceneLodInfo; rig?: SceneRig }) {
   const select = useKiln((state) => state.select);
   const pivotPick = useKiln((state) => state.pivotPick);
   const selectedId = useKiln((state) => state.selectedId);
@@ -472,12 +474,23 @@ function Asset({ node, selected, wire, hidden, lod }: { node: SceneNode; selecte
     >
       <group position={node.pivot} rotation={rotation} scale={node.scale}>
         <group position={offset}>
-          {node.kind === "primitive" && <PrimitiveBody node={node} selected={selected} wire={wire} />}
-          {node.kind === "kit" && <KitBody node={node} selected={selected} wire={wire} />}
-          {node.kind === "lathe" && <LatheBody node={node} selected={selected} wire={wire} />}
-          {node.kind === "extrude" && <ExtrudeBody node={node} selected={selected} wire={wire} />}
-          {node.kind === "lowpoly" && <LowpolyBody node={node} selected={selected} wire={wire} />}
-          {node.kind === "model" && <ModelBody node={node} selected={selected} />}
+          {rig && canRigNode(node) ? (
+            <RiggedBody
+              node={node}
+              rig={rig}
+              selected={selected}
+              material={<Surface spec={node.material} role="body" wire={wire} />}
+            />
+          ) : (
+            <>
+              {node.kind === "primitive" && <PrimitiveBody node={node} selected={selected} wire={wire} />}
+              {node.kind === "kit" && <KitBody node={node} selected={selected} wire={wire} />}
+              {node.kind === "lathe" && <LatheBody node={node} selected={selected} wire={wire} />}
+              {node.kind === "extrude" && <ExtrudeBody node={node} selected={selected} wire={wire} />}
+              {node.kind === "lowpoly" && <LowpolyBody node={node} selected={selected} wire={wire} />}
+              {node.kind === "model" && <ModelBody node={node} selected={selected} />}
+            </>
+          )}
         </group>
       </group>
     </group>
@@ -708,6 +721,7 @@ function World() {
   const nodes = useKiln((state) => state.scene.nodes);
   const animation = useKiln((state) => state.scene.animation);
   const lods = useKiln((state) => state.scene.lods);
+  const rigs = useKiln((state) => state.scene.rigs);
   const playhead = useKiln((state) => state.playhead);
   const displayNodes = useMemo(
     () => nodes.map((node) => sampleNode(node, animation, playhead)),
@@ -796,6 +810,7 @@ function World() {
             wire={wire}
             hidden={hiddenIds.has(node.id)}
             lod={lodInfo.get(node.id)}
+            rig={findRigForNode(rigs, node.id)}
           />
         ))}
       </group>

@@ -5,6 +5,7 @@ import { buildRecipe } from "./recipes";
 import { KIT_MATERIAL } from "./kits";
 import { LOWPOLY_LOOK, isLowpoly, parseCustomMesh } from "./lowpoly";
 import { withPivot } from "./pivot";
+import { canRigNode, createDefaultRig, updateRigPose } from "./rigging";
 import { isShader } from "./shaders";
 import {
   LOD_LEVEL_NAMES,
@@ -12,6 +13,8 @@ import {
   MAX_GROUPS,
   MAX_LODS,
   MAX_LOD_LEVELS,
+  MAX_RIGS,
+  MAX_RIG_BONES,
   NODE_CAP,
   clamp,
   coerceCall,
@@ -36,6 +39,7 @@ import {
   sanitizeScene,
   vec3,
   type AnimationValue,
+  type RigBone,
   type MaterialSpec,
   type Primitive,
   type SceneDoc,
@@ -202,7 +206,7 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
       return { scene: loaded, note: `scene loaded: ${loaded.nodes.length} nodes` };
     }
     case "kiln_clear":
-      return { scene: { ...scene, nodes: [], lights: [], groups: [], animation: defaultAnimation(), lods: [] }, note: "cleared" };
+      return { scene: { ...scene, nodes: [], lights: [], groups: [], animation: defaultAnimation(), lods: [], rigs: [] }, note: "cleared" };
     case "kiln_set_environment": {
       if (typeof args.environment !== "string" || !isEnvironment(args.environment)) {
         return { scene, note: "unknown environment", ok: false };
@@ -414,6 +418,7 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
           groups,
           animation: pruneAnimation(scene.animation, [...live]),
           lods: normalizeLods(scene.lods, live),
+          rigs: scene.rigs.filter((rig) => !targetIds.has(rig.nodeId)),
         },
         note: `deleted ${targets.length} mesh${targets.length === 1 ? "" : "es"}`,
       };
@@ -500,6 +505,59 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
       return {
         scene: { ...scene, groups },
         note: `ungrouped ${group.name}${parent ? ` into ${parent.name}` : ""}`,
+      };
+    }
+    case "kiln_rig": {
+      const node = find(scene, args.id ?? args.node);
+      if (!node) return { scene, note: "node not found", ok: false };
+      const existing = scene.rigs.find((rig) => rig.nodeId === node.id);
+      if (args.remove === true) {
+        if (!existing) return { scene, note: "rig not found", ok: false };
+        return {
+          scene: { ...scene, rigs: scene.rigs.filter((rig) => rig.id !== existing.id) },
+          note: `removed ${existing.name}; mesh unchanged`,
+        };
+      }
+      if (!canRigNode(node)) {
+        return { scene, note: "rigging is available for single built-in mesh nodes only", ok: false };
+      }
+      if (!existing && scene.rigs.length >= MAX_RIGS) {
+        return { scene, note: `rig cap reached (${MAX_RIGS})`, ok: false };
+      }
+      const count = Math.round(clamp(args.bones, 2, MAX_RIG_BONES, 3));
+      const next = createDefaultRig(node, count, typeof args.name === "string" ? args.name : existing?.name);
+      const rigs = [...scene.rigs.filter((rig) => rig.nodeId !== node.id), next];
+      return {
+        scene: { ...scene, rigs },
+        note: `rigged ${node.name} with ${next.bones.length} bones (${next.id})`,
+      };
+    }
+    case "kiln_pose": {
+      const rig = scene.rigs.find(
+        (item) => item.id === args.rig || (typeof args.id === "string" && item.nodeId === args.id),
+      );
+      if (!rig) return { scene, note: "rig not found; pass rig or node id", ok: false };
+      const boneQuery = args.bone;
+      const bone = typeof boneQuery === "number"
+        ? rig.bones[Math.round(boneQuery)]
+        : rig.bones.find(
+            (item) => item.id === boneQuery || item.name.toLowerCase() === String(boneQuery ?? "").toLowerCase(),
+          );
+      if (!bone) return { scene, note: "bone not found; pass id, name, or zero-based index", ok: false };
+      const rotation = vec3(args.rotation, -720, 720);
+      if (!rotation) return { scene, note: "pass a rotation vector [x,y,z] in degrees", ok: false };
+      if (typeof args.time === "number" && Number.isFinite(args.time)) {
+        const time = clamp(args.time, 0, scene.animation.duration, 0);
+        const next = updateRigPose(rig, time, bone.id, rotation);
+        return {
+          scene: { ...scene, rigs: scene.rigs.map((item) => (item.id === rig.id ? next : item)) },
+          note: `posed ${bone.name} at ${time.toFixed(2)}s (${next.keys.length} keys)`,
+        };
+      }
+      const bones = rig.bones.map((item) => (item.id === bone.id ? { ...item, rotation } : item)) as RigBone[];
+      return {
+        scene: { ...scene, rigs: scene.rigs.map((item) => (item.id === rig.id ? { ...item, bones } : item)) },
+        note: `set ${bone.name} rest rotation`,
       };
     }
     case "kiln_create_lod": {
@@ -679,7 +737,7 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
         position: [light.position[0] + origin[0], light.position[1] + origin[1], light.position[2] + origin[2]] as Vec3,
       }));
       const cleared = args.replace === true
-        ? { ...scene, nodes: [], lights: [], groups: [], animation: defaultAnimation(), lods: [] }
+        ? { ...scene, nodes: [], lights: [], groups: [], animation: defaultAnimation(), lods: [], rigs: [] }
         : scene;
       const env = typeof args.environment === "string" && isEnvironment(args.environment) ? args.environment : built.environment;
       return {
@@ -695,7 +753,7 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
     }
     case "kiln_compose": {
       if (depth > 0) return { scene, note: "nested compose ignored", ok: false };
-      const next = args.replace === true ? { ...scene, nodes: [], lights: [], groups: [], animation: defaultAnimation() } : scene;
+      const next = args.replace === true ? { ...scene, nodes: [], lights: [], groups: [], animation: defaultAnimation(), lods: [], rigs: [] } : scene;
       const ops = Array.isArray(args.operations) ? args.operations.slice(0, 24) : [];
       const notes: string[] = [];
       const failures: string[] = [];

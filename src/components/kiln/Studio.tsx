@@ -36,9 +36,10 @@ import { applyTool } from "@/lib/kiln/ops";
 import { planAsset } from "@/lib/kiln/plan-asset";
 import { localPlan, normalizeModelPlan } from "@/lib/kiln/planner";
 import { withPivot } from "@/lib/kiln/pivot";
+import { canRigNode, createDefaultRig, resetRigPose, sampleRigPose, updateRigPose } from "@/lib/kiln/rigging";
 import { SHADER_GROUPS, SHADERS, type ShaderId } from "@/lib/kiln/shaders";
 import type { ProjectSummary } from "@/lib/kiln/projects";
-import { describeScene, estimateTris, material, MAX_IMAGE_SOURCE, mergeMaterial, sanitizeScene, NODE_CAP, type AnimationProperty, type CameraDoc, type EnvironmentId, type KitId, type MaterialSpec, type Primitive, type RecipeId, type SceneLod, type SceneNode, type TextureKind, type ToolCall, type Vec3 } from "@/lib/kiln/types";
+import { describeScene, estimateTris, material, MAX_IMAGE_SOURCE, MAX_RIG_BONES, MAX_RIGS, mergeMaterial, sanitizeScene, NODE_CAP, type AnimationProperty, type CameraDoc, type EnvironmentId, type KitId, type MaterialSpec, type Primitive, type RecipeId, type SceneLod, type SceneNode, type SceneRig, type TextureKind, type ToolCall, type Vec3 } from "@/lib/kiln/types";
 import { deepestGroupForNodes, findLodForNode, groupNodeIds, nodeGroup, type SceneGroup } from "@/lib/kiln/types";
 import { EXTRUDES, KITS, LATHES, PRIMITIVES, TEXTURES } from "@/lib/kiln/types";
 import { LOWPOLY, type LowpolyId } from "@/lib/kiln/lowpoly";
@@ -764,8 +765,8 @@ export function Studio() {
                 <Upload /> Import Kiln scene
               </button>
               <p className="muted">Models up to 8 MB are embedded in this project. Pivot is in the Inspector.</p>
-              <button type="button" onClick={() => exportGlb(`${slugName(scene.name)}.glb`, null, scene.animation)}>glTF scene</button>
-              <button type="button" disabled={!selectedIds.length} onClick={() => exportGlb(`${slugName(exportLabel)}.glb`, selectedIds, scene.animation)}>
+              <button type="button" onClick={() => exportGlb(`${slugName(scene.name)}.glb`, null, scene.animation, scene.rigs)}>glTF scene</button>
+              <button type="button" disabled={!selectedIds.length} onClick={() => exportGlb(`${slugName(exportLabel)}.glb`, selectedIds, scene.animation, scene.rigs)}>
                 glTF selection ({selectedIds.length})
               </button>
               <button type="button" onClick={() => exportObj(`${slugName(scene.name)}.obj`)}>OBJ scene</button>
@@ -776,7 +777,7 @@ export function Studio() {
               <button type="button" disabled={!selectedIds.length} onClick={() => exportStl(`${slugName(exportLabel)}.stl`, selectedIds)}>
                 STL selection ({selectedIds.length})
               </button>
-              <p className="muted">Game shaders export as their base color unless baked to an image. PBR textures stay in the file. Selections and groups export as one mesh file.</p>
+              <p className="muted">Game shaders export as their base color unless baked to an image. PBR textures stay in the file. Rigged meshes export their skeleton and pose animation in GLB. Selections and groups export as one mesh file.</p>
               <button type="button" onClick={() => exportJson(`${slugName(scene.name)}.kiln.json`, scene)}>Scene JSON</button>
             </div>
           </details>
@@ -954,6 +955,7 @@ export function Studio() {
                 )}
                 {scene.nodes.map((node) => {
                   const lodInfo = findLodForNode(scene.lods, node.id);
+                  const rigInfo = scene.rigs.find((rig) => rig.nodeId === node.id);
                   return (
                     <div key={node.id} className={selectedIds.includes(node.id) ? "row is-on" : "row"}>
                       <button
@@ -965,7 +967,7 @@ export function Studio() {
                       >
                         <Box />
                         <span>{node.name}</span>
-                        <em>{node.shape}{lodInfo ? ` · L${lodInfo.index}` : ""}</em>
+                        <em>{node.shape}{lodInfo ? ` · L${lodInfo.index}` : ""}{rigInfo ? " · rig" : ""}</em>
                       </button>
                       <button
                         type="button"
@@ -1400,6 +1402,7 @@ function Inspector({ node }: { node: SceneNode }) {
   const group = nodeGroup(scene.groups, node.id);
   const groupIds = group ? groupNodeIds(scene.groups, group.id) : [];
   const lodInfo = findLodForNode(scene.lods, node.id);
+  const rig = scene.rigs.find((item) => item.nodeId === node.id);
   const base = useRef<ReturnType<typeof useKiln.getState>["scene"] | null>(null);
   const [imageError, setImageError] = useState("");
   const [bakeBusy, setBakeBusy] = useState(false);
@@ -1490,6 +1493,7 @@ function Inspector({ node }: { node: SceneNode }) {
         </button>
       )}
       {lodInfo && <LodPanel lod={lodInfo.lod} nodeId={node.id} />}
+      <RigPanel node={node} rig={rig} />
       <VecFields label="Position" value={node.position} onChange={(axis, value) => setVec("position", axis, value, true)} />
       <VecFields label="Rotation" value={node.rotation} onChange={(axis, value) => setVec("rotation", axis, value, true)} />
       <VecFields label="Scale" value={node.scale} step={0.05} onChange={(axis, value) => setVec("scale", axis, value, true)} />
@@ -1864,6 +1868,140 @@ function LodPanel({ lod, nodeId }: { lod: SceneLod; nodeId: string }) {
   );
 }
 
+function RigPanel({ node, rig }: { node: SceneNode; rig?: SceneRig }) {
+  const playhead = useKiln((state) => state.playhead);
+  const [posing, setPosing] = useState(false);
+  const [boneCount, setBoneCount] = useState(3);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    setPosing(false);
+    setError("");
+  }, [node.id]);
+
+  if (!rig) {
+    if (!canRigNode(node)) return null;
+    const create = () => {
+      const current = useKiln.getState().scene;
+      if (current.rigs.length >= MAX_RIGS) {
+        setError(`Rig cap reached (${MAX_RIGS}). Delete a rig before adding another.`);
+        return;
+      }
+      const next = createDefaultRig(node, boneCount, `${node.name} rig`);
+      useKiln.getState().commit({ ...current, rigs: [...current.rigs, next] }, node.id);
+      setError("");
+      setPosing(true);
+    };
+    return (
+      <div className="rig-panel">
+        <div className="timeline-head">
+          <p className="kicker">Rigging</p>
+          <span className="timeline-meta">Auto weights</span>
+        </div>
+        <p className="muted">Build a vertical bone chain through this mesh, then pose it and key the bones into the GLB animation.</p>
+        <div className="rig-create">
+          <label className="field">
+            Bones
+            <input
+              type="number"
+              min={2}
+              max={MAX_RIG_BONES}
+              step={1}
+              value={boneCount}
+              onChange={(event) => setBoneCount(Math.max(2, Math.min(MAX_RIG_BONES, Number(event.target.value) || 3)))}
+            />
+          </label>
+          <button type="button" className="btn" onClick={create}>
+            <Crosshair /> Create rig
+          </button>
+        </div>
+        {error && <p className="muted warn">{error}</p>}
+      </div>
+    );
+  }
+
+  const pose = sampleRigPose(rig, playhead);
+  const replaceRig = (next: SceneRig) => {
+    const current = useKiln.getState().scene;
+    useKiln.getState().commit(
+      { ...current, rigs: current.rigs.map((item) => (item.id === next.id ? next : item)) },
+      node.id,
+    );
+  };
+  const setBoneRotation = (boneId: string, axis: 0 | 1 | 2, value: number) => {
+    if (!Number.isFinite(value)) return;
+    const current = useKiln.getState().scene;
+    const currentRig = current.rigs.find((item) => item.id === rig.id);
+    if (!currentRig) return;
+    const rotation = [...(sampleRigPose(currentRig, playhead)[boneId] ?? [0, 0, 0])] as Vec3;
+    rotation[axis] = value;
+    replaceRig(updateRigPose(currentRig, playhead, boneId, rotation));
+  };
+  const remove = () => {
+    const current = useKiln.getState().scene;
+    useKiln.getState().commit(
+      { ...current, rigs: current.rigs.filter((item) => item.id !== rig.id) },
+      node.id,
+    );
+  };
+
+  return (
+    <div className="rig-panel">
+      <div className="timeline-head">
+        <p className="kicker">Rig</p>
+        <span className="timeline-meta">{rig.bones.length} bones · {rig.keys.length} pose keys</span>
+      </div>
+      <p className="muted">Automatic weights across the chain. Pose edits are keyed at the playhead.</p>
+      <div className="row-actions">
+        <button type="button" className={posing ? "btn btn-primary" : "btn"} onClick={() => setPosing(!posing)}>
+          <Focus /> {posing ? "Done posing" : "Pose mode"}
+        </button>
+        <button
+          type="button"
+          className="btn"
+          disabled={!rig.keys.length && rig.bones.every((bone) => bone.rotation.every((value) => value === 0))}
+          onClick={() => replaceRig(resetRigPose(rig))}
+        >
+          Reset pose
+        </button>
+        <button type="button" className="btn danger" onClick={remove}>
+          <Trash2 /> Remove rig
+        </button>
+      </div>
+      {posing && (
+        <div className="rig-bones">
+          <div className="rig-bone-head">
+            <span>Bone</span>
+            <span>X</span>
+            <span>Y</span>
+            <span>Z</span>
+          </div>
+          {rig.bones.map((bone) => (
+            <div className="rig-bone" key={bone.id}>
+              <strong>{bone.name}</strong>
+              {([0, 1, 2] as const).map((axis) => (
+                <input
+                  key={axis}
+                  type="number"
+                  step={5}
+                  min={-720}
+                  max={720}
+                  aria-label={`${bone.name} ${["X", "Y", "Z"][axis]} rotation`}
+                  value={Number((pose[bone.id]?.[axis] ?? 0).toFixed(1))}
+                  onChange={(event) => {
+                    if (event.target.value === "") return;
+                    setBoneRotation(bone.id, axis, Number(event.target.value));
+                  }}
+                />
+              ))}
+            </div>
+          ))}
+          <p className="muted">Bone rotation in degrees at {playhead.toFixed(2)}s.</p>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function AnimationTimeline({ node }: { node: SceneNode | null }) {
   const scene = useKiln((state) => state.scene);
   const playhead = useKiln((state) => state.playhead);
@@ -1872,6 +2010,9 @@ function AnimationTimeline({ node }: { node: SceneNode | null }) {
   const setPlaying = useKiln((state) => state.setPlaying);
   const duration = scene.animation.duration;
   const tracks = node ? scene.animation.tracks.filter((track) => track.nodeId === node.id) : [];
+  const selectedRig = node ? scene.rigs.find((rig) => rig.nodeId === node.id) : undefined;
+  const rigKeyCount = scene.rigs.reduce((sum, rig) => sum + rig.keys.length, 0);
+  const hasMotion = scene.animation.tracks.length > 0 || rigKeyCount > 0;
   const properties: AnimationProperty[] = node?.kind === "model"
     ? ["position", "rotation", "scale"]
     : ["position", "rotation", "scale", "color", "opacity"];
@@ -1894,7 +2035,8 @@ function AnimationTimeline({ node }: { node: SceneNode | null }) {
         keys: track.keys.filter((key) => key.t <= next),
       })),
     };
-    useKiln.getState().commit({ ...scene, animation });
+    const rigs = scene.rigs.map((rig) => ({ ...rig, keys: rig.keys.filter((key) => key.t <= next) }));
+    useKiln.getState().commit({ ...scene, animation, rigs });
   };
 
   return (
@@ -1904,7 +2046,7 @@ function AnimationTimeline({ node }: { node: SceneNode | null }) {
         <button
           type="button"
           className="btn"
-          disabled={!scene.animation.tracks.length}
+          disabled={!hasMotion}
           onClick={() => setPlaying(!playing)}
         >
           {playing ? <Pause /> : <Play />} {playing ? "Pause" : "Play"}
@@ -1943,7 +2085,7 @@ function AnimationTimeline({ node }: { node: SceneNode | null }) {
       />
       <div className="timeline-meta">
         <span>{playhead.toFixed(2)}s</span>
-        <span>{scene.animation.tracks.length} track{scene.animation.tracks.length === 1 ? "" : "s"}</span>
+        <span>{scene.animation.tracks.length} track{scene.animation.tracks.length === 1 ? "" : "s"}{rigKeyCount ? ` · ${rigKeyCount} pose` : ""}</span>
       </div>
       {node ? (
         <>
@@ -1955,7 +2097,11 @@ function AnimationTimeline({ node }: { node: SceneNode | null }) {
             ))}
           </div>
           {tracks.length === 0 ? (
-            <p className="muted">Set the playhead, then key a property. Add another key at a new time to animate it.</p>
+            <p className="muted">
+              {selectedRig?.keys.length
+                ? "Pose changes are keyed in the Rig panel at the playhead."
+                : "Set the playhead, then key a property. Add another key at a new time to animate it."}
+            </p>
           ) : (
             tracks.map((track) => (
               <div className="timeline-track" key={track.property}>
@@ -1980,11 +2126,15 @@ function AnimationTimeline({ node }: { node: SceneNode | null }) {
       <button
         type="button"
         className="text-btn"
-        disabled={!scene.animation.tracks.length}
+        disabled={!hasMotion}
         onClick={() => {
           setPlaying(false);
           setPlayhead(0);
-          useKiln.getState().commit({ ...scene, animation: { ...scene.animation, tracks: [] } });
+          useKiln.getState().commit({
+            ...scene,
+            animation: { ...scene.animation, tracks: [] },
+            rigs: scene.rigs.map((rig) => ({ ...rig, keys: [] })),
+          });
         }}
       >
         Clear all tracks
