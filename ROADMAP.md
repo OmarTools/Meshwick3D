@@ -19,11 +19,11 @@ queued items are the remaining planned slices.
       viewport playback, `kiln_animate`, and transform animation in GLB export
 - [x] **LODs** — named detail levels, automatic distance switching in the
       viewport, and MSFT_lod GLB export of the LOD set
+- [x] **Texture baking** — bake the current procedural material and studio
+      lighting into an image albedo with one Inspector action
 
 ## Next
 
-- [ ] **Texture baking** — bake procedural shader/lighting to an image map and
-      attach it as an albedo texture.
 - [ ] **Rigging and skinning** — armature creation, bone weights, pose mode, and
       animated GLB export.
 
@@ -54,3 +54,9 @@ queued items are the remaining planned slices.
   level previews it, and GLB export writes an MSFT_lod chain with lower nodes
   off-scene so clients without the extension load only the highest level.
   Prefabs keep any LOD sets fully contained in the saved selection.
+- Texture baking renders the selected Kiln mesh in UV space with its current
+  procedural material, active environment lights, and point lights, then attaches
+  the 512px PNG as the material's image albedo. The baked result is ordinary
+  scene data, so it saves, becomes a prefab, and embeds in GLB exports. Baking is
+  available for built-in mesh nodes; imported models keep their source materials
+  and per-slot overrides.

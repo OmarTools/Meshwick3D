@@ -43,6 +43,7 @@ import { deepestGroupForNodes, findLodForNode, groupNodeIds, nodeGroup, type Sce
 import { EXTRUDES, KITS, LATHES, PRIMITIVES, TEXTURES } from "@/lib/kiln/types";
 import { LOWPOLY, type LowpolyId } from "@/lib/kiln/lowpoly";
 import { patchVec, selectedNode, useKiln, type Gizmo } from "@/lib/kiln/store";
+import { bakeNodeTexture } from "./bake-texture";
 import { grabJpeg, setCaptureSession, watchShots } from "./capture";
 import { exportGlb, exportJson, exportObj, exportStl, slugName } from "./export-scene";
 import { useAssetLibrarySync } from "./use-asset-sync";
@@ -775,7 +776,7 @@ export function Studio() {
               <button type="button" disabled={!selectedIds.length} onClick={() => exportStl(`${slugName(exportLabel)}.stl`, selectedIds)}>
                 STL selection ({selectedIds.length})
               </button>
-              <p className="muted">Game shaders export as their base color. PBR textures stay in the file. Selections and groups export as one mesh file.</p>
+              <p className="muted">Game shaders export as their base color unless baked to an image. PBR textures stay in the file. Selections and groups export as one mesh file.</p>
               <button type="button" onClick={() => exportJson(`${slugName(scene.name)}.kiln.json`, scene)}>Scene JSON</button>
             </div>
           </details>
@@ -1401,6 +1402,8 @@ function Inspector({ node }: { node: SceneNode }) {
   const lodInfo = findLodForNode(scene.lods, node.id);
   const base = useRef<ReturnType<typeof useKiln.getState>["scene"] | null>(null);
   const [imageError, setImageError] = useState("");
+  const [bakeBusy, setBakeBusy] = useState(false);
+  const [bakeNote, setBakeNote] = useState<{ text: string; error: boolean } | null>(null);
   const imageRef = useRef<HTMLInputElement>(null);
   const patchMaterial = (patch: Partial<MaterialSpec>) =>
     useKiln.getState().patchNode(node.id, (current) => ({ ...current, material: mergeMaterial(current.material, patch) }), true);
@@ -1431,6 +1434,36 @@ function Inspector({ node }: { node: SceneNode }) {
       patchMaterial({ image: url, imageName: file.name });
     } catch (error) {
       setImageError(error instanceof Error ? error.message : "Could not read that image.");
+    }
+  }
+  async function bakeTexture() {
+    setBakeBusy(true);
+    setBakeNote(null);
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    try {
+      const result = bakeNodeTexture(useKiln.getState().scene, node.id);
+      patchMaterial({
+        image: result.image,
+        imageName: result.imageName,
+        color: "#ffffff",
+        texture: "none",
+        shader: "lit",
+        metalness: 0.04,
+        roughness: 0.82,
+        emissive: "#000000",
+        emissiveIntensity: 0,
+        uvScale: [1, 1],
+        uvOffset: [0, 0],
+        uvRotation: 0,
+      });
+      setBakeNote({
+        text: `Baked ${result.width}px albedo from ${result.meshes} mesh${result.meshes === 1 ? "" : "es"} · ${result.triangles.toLocaleString()} tris.`,
+        error: false,
+      });
+    } catch (error) {
+      setBakeNote({ text: error instanceof Error ? error.message : "Could not bake this material.", error: true });
+    } finally {
+      setBakeBusy(false);
     }
   }
   const setVec = (key: "position" | "rotation" | "scale", axis: 0 | 1 | 2, value: number, record: boolean) => {
@@ -1668,6 +1701,17 @@ function Inspector({ node }: { node: SceneNode }) {
                 </label>
               </>
             )}
+          </div>
+          <div className="bake-panel">
+            <div className="timeline-head">
+              <p className="kicker">Bake texture</p>
+              <span className="timeline-meta">512 px</span>
+            </div>
+            <p className="muted">Freeze the current procedural material and studio lighting into an albedo image.</p>
+            <button type="button" className="btn" disabled={bakeBusy} onClick={() => void bakeTexture()}>
+              <Sparkles /> {bakeBusy ? "Baking…" : node.material.image ? "Re-bake texture" : "Bake texture"}
+            </button>
+            {bakeNote && <p className={bakeNote.error ? "muted warn" : "muted"}>{bakeNote.text}</p>}
           </div>
           <Slider
             label="Metal"

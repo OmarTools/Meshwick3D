@@ -11,6 +11,10 @@ export function setExportRoot(object: THREE.Object3D | null) {
   root = object;
 }
 
+export function getViewportRoot(): THREE.Object3D | null {
+  return root;
+}
+
 function download(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
