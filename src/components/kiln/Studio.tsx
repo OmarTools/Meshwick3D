@@ -11,6 +11,7 @@ import {
   Layers,
   Moon,
   Move,
+  Palette,
   Pause,
   Play,
   RefreshCw,
@@ -1870,6 +1871,8 @@ function LodPanel({ lod, nodeId }: { lod: SceneLod; nodeId: string }) {
 
 function RigPanel({ node, rig }: { node: SceneNode; rig?: SceneRig }) {
   const playhead = useKiln((state) => state.playhead);
+  const weightPreview = useKiln((state) => state.weightPreview);
+  const setWeightPreview = useKiln((state) => state.setWeightPreview);
   const [posing, setPosing] = useState(false);
   const [boneCount, setBoneCount] = useState(3);
   const [error, setError] = useState("");
@@ -1937,12 +1940,26 @@ function RigPanel({ node, rig }: { node: SceneNode; rig?: SceneRig }) {
     replaceRig(updateRigPose(currentRig, playhead, boneId, rotation));
   };
   const remove = () => {
+    if (weightPreview?.rigId === rig.id) setWeightPreview(null);
     const current = useKiln.getState().scene;
     useKiln.getState().commit(
       { ...current, rigs: current.rigs.filter((item) => item.id !== rig.id) },
       node.id,
     );
   };
+  const weightBoneId =
+    weightPreview?.rigId === rig.id && rig.bones.some((bone) => bone.id === weightPreview.boneId)
+      ? weightPreview.boneId
+      : null;
+  const toggleWeights = () => {
+    if (weightBoneId) {
+      setWeightPreview(null);
+      return;
+    }
+    const first = rig.bones[0];
+    if (first) setWeightPreview({ rigId: rig.id, boneId: first.id });
+  };
+  const chooseWeightBone = (boneId: string) => setWeightPreview({ rigId: rig.id, boneId });
 
   return (
     <div className="rig-panel">
@@ -1963,10 +1980,38 @@ function RigPanel({ node, rig }: { node: SceneNode; rig?: SceneRig }) {
         >
           Reset pose
         </button>
+        <button
+          type="button"
+          className={weightBoneId ? "btn btn-primary" : "btn"}
+          aria-pressed={Boolean(weightBoneId)}
+          onClick={toggleWeights}
+        >
+          <Palette /> Weights
+        </button>
         <button type="button" className="btn danger" onClick={remove}>
           <Trash2 /> Remove rig
         </button>
       </div>
+      {weightBoneId && (
+        <div className="rig-weight-view">
+          <label className="field">
+            Weight bone
+            <select value={weightBoneId} onChange={(event) => chooseWeightBone(event.target.value)}>
+              {rig.bones.map((bone) => (
+                <option key={bone.id} value={bone.id}>
+                  {bone.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <div className="weight-legend" aria-hidden="true">
+            <span>0</span>
+            <i />
+            <span>1</span>
+          </div>
+          <p className="muted">Selected-bone influence. Blue is none; red is full.</p>
+        </div>
+      )}
       {posing && (
         <div className="rig-bones">
           <div className="rig-bone-head">

@@ -139,3 +139,42 @@ export function rigBindHeads(rig: Pick<SceneRig, "bones">): Map<string, Vec3> {
   }
   return heads;
 }
+
+/** Sum the selected bone's influence for one skinned vertex. */
+export function boneWeightAt(
+  skinIndex: ArrayLike<number>,
+  skinWeight: ArrayLike<number>,
+  vertex: number,
+  boneIndex: number,
+): number {
+  const offset = vertex * 4;
+  let weight = 0;
+  for (let slot = 0; slot < 4; slot += 1) {
+    if (skinIndex[offset + slot] === boneIndex) weight += skinWeight[offset + slot] ?? 0;
+  }
+  return Math.max(0, Math.min(1, weight));
+}
+
+const WEIGHT_STOPS: Array<[number, [number, number, number]]> = [
+  [0, [0.12, 0.36, 0.95]],
+  [0.35, [0.08, 0.8, 0.84]],
+  [0.65, [0.96, 0.82, 0.18]],
+  [1, [0.95, 0.25, 0.12]],
+];
+
+/** Blue-to-red debug color for one bone's influence. */
+export function weightHeatColor(weight: number): [number, number, number] {
+  const t = Math.max(0, Math.min(1, Number.isFinite(weight) ? weight : 0));
+  for (let index = 1; index < WEIGHT_STOPS.length; index += 1) {
+    const [to, toColor] = WEIGHT_STOPS[index];
+    const [from, fromColor] = WEIGHT_STOPS[index - 1];
+    if (t > to) continue;
+    const mix = to === from ? 0 : (t - from) / (to - from);
+    return [
+      fromColor[0] + (toColor[0] - fromColor[0]) * mix,
+      fromColor[1] + (toColor[1] - fromColor[1]) * mix,
+      fromColor[2] + (toColor[2] - fromColor[2]) * mix,
+    ];
+  }
+  return [0.95, 0.25, 0.12];
+}

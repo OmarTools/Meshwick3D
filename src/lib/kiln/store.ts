@@ -5,6 +5,7 @@ import { defaultScene, normalizeLods, normalizeRigs, sanitizeCamera, type Camera
 export type Gizmo = "translate" | "rotate" | "scale";
 export type ViewKind = "iso" | "front" | "top" | "focus";
 export type NodeTransform = { id: string; position: Vec3; rotation: Vec3; scale: Vec3 };
+export type WeightPreview = { rigId: string; boneId: string };
 
 type KilnState = {
   scene: SceneDoc;
@@ -21,6 +22,7 @@ type KilnState = {
   view: { kind: ViewKind; n: number };
   playhead: number;
   playing: boolean;
+  weightPreview: WeightPreview | null;
   commit: (scene: SceneDoc, selectedId?: string | null) => void;
   replaceSilent: (scene: SceneDoc) => void;
   pushPast: (scene: SceneDoc) => void;
@@ -33,6 +35,7 @@ type KilnState = {
   setPivotPick: (pivotPick: boolean) => void;
   setWire: (wire: boolean) => void;
   setAxes: (axes: boolean) => void;
+  setWeightPreview: (preview: WeightPreview | null) => void;
   setBrush: (brush: Partial<MaterialSpec>) => void;
   patchLod: (id: string, fn: (lod: SceneLod) => SceneLod, record: boolean) => void;
   setPlayhead: (time: number) => void;
@@ -60,6 +63,7 @@ export const useKiln = create<KilnState>((set) => ({
   view: { kind: "iso", n: 0 },
   playhead: 0,
   playing: false,
+  weightPreview: null,
   commit: (scene, selectedId) =>
     set((state) => {
       const live = new Set(scene.nodes.map((node) => node.id));
@@ -78,7 +82,7 @@ export const useKiln = create<KilnState>((set) => ({
       const primary = state.selectedId && live.has(state.selectedId) ? state.selectedId : selectedIds.at(-1) ?? null;
       return { past, future: [], scene: next, selectedId: primary, selectedIds };
     }),
-  replaceSilent: (scene) => set({ scene }),
+  replaceSilent: (scene) => set({ scene, weightPreview: null }),
   pushPast: (scene) => set((state) => ({ past: [...state.past, scene].slice(-40), future: [] })),
   undo: () =>
     set((state) => {
@@ -132,6 +136,7 @@ export const useKiln = create<KilnState>((set) => ({
   setPivotPick: (pivotPick) => set({ pivotPick }),
   setWire: (wire) => set({ wire }),
   setAxes: (axes) => set({ axes }),
+  setWeightPreview: (weightPreview) => set({ weightPreview }),
   setBrush: (brush) => set({ brush }),
   patchLod: (id, fn, record) =>
     set((state) => {

@@ -179,6 +179,23 @@ describe("Kiln rigging regression", () => {
     assert.equal(rigging.resetRigPose(atTwo).keys.length, 0);
   });
 
+  it("reads selected-bone influence and maps it to heat colors", () => {
+    const skinIndex = new Uint16Array([0, 1, 0, 0, 1, 0, 0, 0]);
+    const skinWeight = new Float32Array([0.75, 0.25, 0, 0, 0.5, 0.5, 0, 0]);
+    assert.equal(rigging.boneWeightAt(skinIndex, skinWeight, 0, 0), 0.75);
+    assert.equal(rigging.boneWeightAt(skinIndex, skinWeight, 0, 1), 0.25);
+    assert.equal(rigging.boneWeightAt(skinIndex, skinWeight, 1, 1), 0.5);
+    assert.equal(rigging.boneWeightAt(skinIndex, skinWeight, 1, 2), 0);
+
+    const none = rigging.weightHeatColor(0);
+    const full = rigging.weightHeatColor(1);
+    assert.ok(none[2] > none[0]);
+    assert.ok(full[0] > full[2]);
+    assert.deepEqual(rigging.weightHeatColor(-1), none);
+    assert.deepEqual(rigging.weightHeatColor(2), full);
+    assert.deepEqual(rigging.weightHeatColor(Number.NaN), none);
+  });
+
   it("creates, caps, sanitizes, and deletes rigs through scene operations", () => {
     const { node, scene } = makeRiggedScene();
     assert.equal(scene.rigs.length, 1);

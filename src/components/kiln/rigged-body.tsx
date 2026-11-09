@@ -2,7 +2,13 @@ import { useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from "rea
 import * as THREE from "three";
 import { facetMesh, lowpolyMesh } from "@/lib/kiln/lowpoly";
 import { latheProfile } from "@/lib/kiln/profiles";
-import { rigBindHeads, rigBoneObjectName, sampleRigPose } from "@/lib/kiln/rigging";
+import {
+  boneWeightAt,
+  rigBindHeads,
+  rigBoneObjectName,
+  sampleRigPose,
+  weightHeatColor,
+} from "@/lib/kiln/rigging";
 import { useKiln } from "@/lib/kiln/store";
 import type { RigBone, SceneNode, SceneRig } from "@/lib/kiln/types";
 import { buildExtrude } from "./geometries";
@@ -154,14 +160,17 @@ export function RiggedBody({
   rig,
   selected,
   material,
+  weightBoneId,
 }: {
   node: SceneNode;
   rig: SceneRig;
   selected: boolean;
   material: ReactNode;
+  weightBoneId?: string | null;
 }) {
   const playhead = useKiln((state) => state.playhead);
   const meshRef = useRef<THREE.SkinnedMesh>(null);
+  const heatmapRef = useRef<THREE.SkinnedMesh>(null);
   const armatureRef = useRef<THREE.Group>(null);
   const geometry = useMemo(() => {
     const next = vertexGeometry(node.kind, node.shape, node.params, node.mesh);
@@ -169,8 +178,32 @@ export function RiggedBody({
   }, [node.kind, node.shape, node.params, node.mesh, rig.bones]);
   const rigObjects = useMemo(() => buildBones(rig.id, rig.bones), [rig.id, rig.bones]);
   const pose = useMemo(() => sampleRigPose(rig, playhead), [rig, playhead]);
+  const weightBoneIndex = weightBoneId
+    ? rig.bones.findIndex((bone) => bone.id === weightBoneId)
+    : -1;
+  const heatmapGeometry = useMemo(() => {
+    if (!geometry || weightBoneIndex < 0) return null;
+    const skinIndex = geometry.getAttribute("skinIndex");
+    const skinWeight = geometry.getAttribute("skinWeight");
+    if (!skinIndex || !skinWeight) return null;
+    const indexArray = (skinIndex as THREE.BufferAttribute).array as ArrayLike<number>;
+    const weightArray = (skinWeight as THREE.BufferAttribute).array as ArrayLike<number>;
+    const colors = new Float32Array(skinIndex.count * 3);
+    for (let vertex = 0; vertex < skinIndex.count; vertex += 1) {
+      const [red, green, blue] = weightHeatColor(
+        boneWeightAt(indexArray, weightArray, vertex, weightBoneIndex),
+      );
+      colors[vertex * 3] = red;
+      colors[vertex * 3 + 1] = green;
+      colors[vertex * 3 + 2] = blue;
+    }
+    const next = geometry.clone();
+    next.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
+    return next;
+  }, [geometry, weightBoneIndex]);
 
   useEffect(() => () => geometry?.dispose(), [geometry]);
+  useEffect(() => () => heatmapGeometry?.dispose(), [heatmapGeometry]);
 
   useLayoutEffect(() => {
     const mesh = meshRef.current;
@@ -190,6 +223,12 @@ export function RiggedBody({
     armatureRef.current?.updateMatrixWorld(true);
     rigObjects.skeleton.update();
   }, [pose, rig.bones, rigObjects]);
+
+  useLayoutEffect(() => {
+    const mesh = heatmapRef.current;
+    if (!mesh) return;
+    mesh.bind(rigObjects.skeleton);
+  }, [heatmapGeometry, rigObjects]);
 
   useLayoutEffect(() => {
     const armature = armatureRef.current;
@@ -228,6 +267,26 @@ export function RiggedBody({
       >
         {material}
       </skinnedMesh>
+      {heatmapGeometry && (
+        <skinnedMesh
+          ref={heatmapRef}
+          geometry={heatmapGeometry}
+          skeleton={rigObjects.skeleton}
+          userData={{ kilnHelper: true }}
+          renderOrder={2}
+          frustumCulled={false}
+        >
+          <meshBasicMaterial
+            vertexColors
+            toneMapped={false}
+            side={THREE.DoubleSide}
+            depthWrite={false}
+            polygonOffset
+            polygonOffsetFactor={-2}
+            polygonOffsetUnits={-2}
+          />
+        </skinnedMesh>
+      )}
       <group ref={armatureRef} name={`${rig.id} armature`}>
         {rigObjects.roots.map((bone) => (
           <primitive key={bone.uuid} object={bone} />

@@ -425,7 +425,23 @@ function KitBody({ node, selected, wire }: { node: SceneNode; selected: boolean;
   );
 }
 
-function Asset({ node, selected, wire, hidden, lod, rig }: { node: SceneNode; selected: boolean; wire: boolean; hidden: boolean; lod?: SceneLodInfo; rig?: SceneRig }) {
+function Asset({
+  node,
+  selected,
+  wire,
+  hidden,
+  lod,
+  rig,
+  weightBoneId,
+}: {
+  node: SceneNode;
+  selected: boolean;
+  wire: boolean;
+  hidden: boolean;
+  lod?: SceneLodInfo;
+  rig?: SceneRig;
+  weightBoneId?: string | null;
+}) {
   const select = useKiln((state) => state.select);
   const pivotPick = useKiln((state) => state.pivotPick);
   const selectedId = useKiln((state) => state.selectedId);
@@ -480,6 +496,7 @@ function Asset({ node, selected, wire, hidden, lod, rig }: { node: SceneNode; se
               rig={rig}
               selected={selected}
               material={<Surface spec={node.material} role="body" wire={wire} />}
+              weightBoneId={weightBoneId}
             />
           ) : (
             <>
@@ -722,6 +739,7 @@ function World() {
   const animation = useKiln((state) => state.scene.animation);
   const lods = useKiln((state) => state.scene.lods);
   const rigs = useKiln((state) => state.scene.rigs);
+  const weightPreview = useKiln((state) => state.weightPreview);
   const playhead = useKiln((state) => state.playhead);
   const displayNodes = useMemo(
     () => nodes.map((node) => sampleNode(node, animation, playhead)),
@@ -802,17 +820,25 @@ function World() {
       <LookSync />
       <Playback />
       <group ref={group}>
-        {displayNodes.map((node) => (
-          <Asset
-            key={node.id}
-            node={node}
-            selected={selectedSet.has(node.id)}
-            wire={wire}
-            hidden={hiddenIds.has(node.id)}
-            lod={lodInfo.get(node.id)}
-            rig={findRigForNode(rigs, node.id)}
-          />
-        ))}
+        {displayNodes.map((node) => {
+          const rig = findRigForNode(rigs, node.id);
+          const weightBoneId =
+            selectedSet.has(node.id) && rig && weightPreview?.rigId === rig.id
+              ? weightPreview.boneId
+              : null;
+          return (
+            <Asset
+              key={node.id}
+              node={node}
+              selected={selectedSet.has(node.id)}
+              wire={wire}
+              hidden={hiddenIds.has(node.id)}
+              lod={lodInfo.get(node.id)}
+              rig={rig}
+              weightBoneId={weightBoneId}
+            />
+          );
+        })}
       </group>
       {!pivotPick && <SelectionPivot nodes={selectedNodes} tool={tool} snap={snap} />}
       {axes && <axesHelper args={[1.15]} />}
