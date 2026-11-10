@@ -1,16 +1,21 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
+import { useThree, type ThreeEvent } from "@react-three/fiber";
 import * as THREE from "three";
 import { facetMesh, lowpolyMesh } from "@/lib/kiln/lowpoly";
 import { latheProfile } from "@/lib/kiln/profiles";
 import {
+  applyRigWeightOverrides,
+  baseRigPose,
   boneWeightAt,
+  paintRigVertexWeight,
+  readRigVertexWeight,
   rigBindHeads,
   rigBoneObjectName,
   sampleRigPose,
   weightHeatColor,
 } from "@/lib/kiln/rigging";
-import { useKiln } from "@/lib/kiln/store";
-import type { RigBone, SceneNode, SceneRig } from "@/lib/kiln/types";
+import { useKiln, type WeightPreview } from "@/lib/kiln/store";
+import type { RigBone, RigWeightOverride, SceneNode, SceneRig } from "@/lib/kiln/types";
 import { buildExtrude } from "./geometries";
 
 const DEG = Math.PI / 180;
@@ -101,8 +106,12 @@ function distanceToBone(x: number, y: number, z: number, head: readonly number[]
   return Math.sqrt(dx * dx + dy * dy + dz * dz);
 }
 
-/** Bind every vertex to its two closest bones with inverse-distance weights. */
-function attachSkin(geometry: THREE.BufferGeometry, bones: RigBone[]): THREE.BufferGeometry {
+/** Bind every vertex to its two closest bones, then apply painted overrides. */
+function attachSkin(
+  geometry: THREE.BufferGeometry,
+  bones: RigBone[],
+  weightOverrides?: readonly RigWeightOverride[],
+): THREE.BufferGeometry {
   const positions = geometry.getAttribute("position");
   if (!positions) return geometry;
   const heads = rigBindHeads({ bones });
@@ -130,6 +139,7 @@ function attachSkin(geometry: THREE.BufferGeometry, bones: RigBone[]): THREE.Buf
       skinWeight[vertex * 4 + slot] = scores[slot] / total;
     });
   }
+  applyRigWeightOverrides(skinIndex, skinWeight, weightOverrides, bones);
   geometry.setAttribute("skinIndex", new THREE.Uint16BufferAttribute(skinIndex, 4));
   geometry.setAttribute("skinWeight", new THREE.Float32BufferAttribute(skinWeight, 4));
   return geometry;
@@ -160,24 +170,34 @@ export function RiggedBody({
   rig,
   selected,
   material,
-  weightBoneId,
+  weightPreview,
 }: {
   node: SceneNode;
   rig: SceneRig;
   selected: boolean;
   material: ReactNode;
-  weightBoneId?: string | null;
+  weightPreview?: WeightPreview | null;
 }) {
   const playhead = useKiln((state) => state.playhead);
+  const gl = useThree((state) => state.gl);
+  const camera = useThree((state) => state.camera);
+  const controls = useThree((state) => state.controls) as { enabled: boolean } | null;
   const meshRef = useRef<THREE.SkinnedMesh>(null);
   const heatmapRef = useRef<THREE.SkinnedMesh>(null);
   const armatureRef = useRef<THREE.Group>(null);
+  const strokeRef = useRef<Set<number> | null>(null);
+  const endStrokeRef = useRef<(() => void) | null>(null);
+  const weightBoneId = weightPreview?.boneId ?? null;
+  const painting = Boolean(weightPreview?.paint);
   const geometry = useMemo(() => {
     const next = vertexGeometry(node.kind, node.shape, node.params, node.mesh);
-    return next ? attachSkin(next, rig.bones) : null;
-  }, [node.kind, node.shape, node.params, node.mesh, rig.bones]);
+    return next ? attachSkin(next, rig.bones, rig.weightOverrides) : null;
+  }, [node.kind, node.shape, node.params, node.mesh, rig.bones, rig.weightOverrides]);
   const rigObjects = useMemo(() => buildBones(rig.id, rig.bones), [rig.id, rig.bones]);
-  const pose = useMemo(() => sampleRigPose(rig, playhead), [rig, playhead]);
+  const pose = useMemo(
+    () => (painting ? baseRigPose(rig) : sampleRigPose(rig, playhead)),
+    [rig, playhead, painting],
+  );
   const weightBoneIndex = weightBoneId
     ? rig.bones.findIndex((bone) => bone.id === weightBoneId)
     : -1;
@@ -199,6 +219,9 @@ export function RiggedBody({
     }
     const next = geometry.clone();
     next.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
+    // Share the deformed skin attributes so the overlay tracks the painted mesh.
+    next.setAttribute("skinIndex", skinIndex as THREE.BufferAttribute);
+    next.setAttribute("skinWeight", skinWeight as THREE.BufferAttribute);
     return next;
   }, [geometry, weightBoneIndex]);
 
@@ -254,6 +277,128 @@ export function RiggedBody({
     };
   }, [selected, rigObjects]);
 
+  useEffect(() => () => {
+    const end = endStrokeRef.current;
+    if (end) window.removeEventListener("pointerup", end);
+    endStrokeRef.current = null;
+    strokeRef.current = null;
+    if (controls) controls.enabled = true;
+    gl.domElement.style.cursor = "grab";
+  }, [controls, gl]);
+
+  useEffect(() => {
+    gl.domElement.style.cursor = painting ? "crosshair" : "grab";
+    return () => {
+      if (painting) gl.domElement.style.cursor = "grab";
+    };
+  }, [painting, gl]);
+
+  const paintAt = (event: ThreeEvent<PointerEvent>) => {
+    const touched = strokeRef.current;
+    const mesh = heatmapRef.current;
+    if (!touched || !mesh || !geometry || !weightPreview || weightBoneIndex < 0) return;
+    const positions = geometry.getAttribute("position");
+    const normals = geometry.getAttribute("normal");
+    const skinIndexAttribute = geometry.getAttribute("skinIndex") as THREE.BufferAttribute | undefined;
+    const skinWeightAttribute = geometry.getAttribute("skinWeight") as THREE.BufferAttribute | undefined;
+    if (!positions || !skinIndexAttribute || !skinWeightAttribute) return;
+    const skinIndex = skinIndexAttribute.array as Uint16Array;
+    const skinWeight = skinWeightAttribute.array as Float32Array;
+    const local = mesh.worldToLocal(event.point.clone());
+    const cameraLocal = mesh.worldToLocal(camera.position.clone());
+    const radius = Math.max(0.05, weightPreview.radius);
+    const strength = Math.max(0, Math.min(1, weightPreview.strength));
+    const sign = weightPreview.mode === "subtract" ? -1 : 1;
+    const changed: number[] = [];
+    for (let vertex = 0; vertex < positions.count; vertex += 1) {
+      const x = positions.getX(vertex);
+      const y = positions.getY(vertex);
+      const z = positions.getZ(vertex);
+      const dx = x - local.x;
+      const dy = y - local.y;
+      const dz = z - local.z;
+      const distance = Math.sqrt(dx * dx + dy * dy + dz * dz);
+      if (distance > radius) continue;
+      if (normals) {
+        const toCameraX = cameraLocal.x - x;
+        const toCameraY = cameraLocal.y - y;
+        const toCameraZ = cameraLocal.z - z;
+        const length = Math.sqrt(toCameraX * toCameraX + toCameraY * toCameraY + toCameraZ * toCameraZ) || 1;
+        const facing = normals.getX(vertex) * toCameraX + normals.getY(vertex) * toCameraY + normals.getZ(vertex) * toCameraZ;
+        if (facing / length <= 0) continue;
+      }
+      const falloff = Math.pow(1 - distance / radius, 2);
+      if (paintRigVertexWeight(skinIndex, skinWeight, vertex, weightBoneIndex, sign * strength * falloff * 0.35)) {
+        touched.add(vertex);
+        changed.push(vertex);
+      }
+    }
+    if (!changed.length) return;
+    skinIndexAttribute.needsUpdate = true;
+    skinWeightAttribute.needsUpdate = true;
+    const color = mesh.geometry.getAttribute("color") as THREE.BufferAttribute | undefined;
+    if (!color) return;
+    for (const vertex of changed) {
+      const [red, green, blue] = weightHeatColor(boneWeightAt(skinIndex, skinWeight, vertex, weightBoneIndex));
+      color.setXYZ(vertex, red, green, blue);
+    }
+    color.needsUpdate = true;
+  };
+
+  const beginPaint = (event: ThreeEvent<PointerEvent>) => {
+    if (!painting || !weightPreview) return;
+    event.stopPropagation();
+    if (strokeRef.current) endStrokeRef.current?.();
+    const touched = new Set<number>();
+    strokeRef.current = touched;
+    if (controls) controls.enabled = false;
+    gl.domElement.style.cursor = "crosshair";
+    const end = () => {
+      window.removeEventListener("pointerup", end);
+      endStrokeRef.current = null;
+      if (controls) controls.enabled = true;
+      gl.domElement.style.cursor = painting ? "crosshair" : "grab";
+      if (strokeRef.current !== touched) return;
+      strokeRef.current = null;
+      if (!touched.size || !geometry) return;
+      const skinIndexAttribute = geometry.getAttribute("skinIndex") as THREE.BufferAttribute | undefined;
+      const skinWeightAttribute = geometry.getAttribute("skinWeight") as THREE.BufferAttribute | undefined;
+      if (!skinIndexAttribute || !skinWeightAttribute) return;
+      const current = useKiln.getState().scene;
+      const currentRig = current.rigs.find((item) => item.id === rig.id);
+      if (!currentRig) return;
+      const byVertex = new Map<number, RigWeightOverride>();
+      for (const override of currentRig.weightOverrides ?? []) byVertex.set(override.vertex, override);
+      for (const vertex of touched) {
+        const override = readRigVertexWeight(
+          skinIndexAttribute.array as ArrayLike<number>,
+          skinWeightAttribute.array as ArrayLike<number>,
+          vertex,
+          currentRig.bones,
+        );
+        if (override) byVertex.set(vertex, override);
+        else byVertex.delete(vertex);
+      }
+      const weightOverrides = [...byVertex.values()].sort((a, b) => a.vertex - b.vertex);
+      useKiln.getState().commit(
+        {
+          ...current,
+          rigs: current.rigs.map((item) => (item.id === currentRig.id ? { ...currentRig, weightOverrides } : item)),
+        },
+        node.id,
+      );
+    };
+    endStrokeRef.current = end;
+    window.addEventListener("pointerup", end, { once: true });
+    paintAt(event);
+  };
+
+  const movePaint = (event: ThreeEvent<PointerEvent>) => {
+    if (!strokeRef.current) return;
+    event.stopPropagation();
+    paintAt(event);
+  };
+
   if (!geometry) return null;
   return (
     <>
@@ -261,6 +406,7 @@ export function RiggedBody({
         ref={meshRef}
         geometry={geometry}
         skeleton={rigObjects.skeleton}
+        raycast={painting ? () => {} : undefined}
         castShadow
         receiveShadow
         frustumCulled={false}
@@ -275,6 +421,16 @@ export function RiggedBody({
           userData={{ kilnHelper: true }}
           renderOrder={2}
           frustumCulled={false}
+          onPointerDown={beginPaint}
+          onPointerMove={movePaint}
+          onPointerOver={(event) => {
+            if (!painting) return;
+            event.stopPropagation();
+            gl.domElement.style.cursor = "crosshair";
+          }}
+          onClick={(event) => {
+            if (painting) event.stopPropagation();
+          }}
         >
           <meshBasicMaterial
             vertexColors

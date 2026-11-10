@@ -14,7 +14,7 @@ import { withPivot, worldPivot } from "@/lib/kiln/pivot";
 import { latheProfile } from "@/lib/kiln/profiles";
 import { canRigNode } from "@/lib/kiln/rigging";
 import { shaderMeta } from "@/lib/kiln/shaders";
-import { useKiln, type Gizmo } from "@/lib/kiln/store";
+import { useKiln, type Gizmo, type WeightPreview } from "@/lib/kiln/store";
 import { findRigForNode, lodLevelForDistance, type CameraDoc, type ImportedModel, type MaterialSpec, type ModelMaterialSlot, type SceneLod, type SceneLodInfo, type SceneNode, type SceneRig, type TextureKind, type Vec3 } from "@/lib/kiln/types";
 import { publishFrame } from "./capture";
 import { setExportRoot } from "./export-scene";
@@ -432,7 +432,7 @@ function Asset({
   hidden,
   lod,
   rig,
-  weightBoneId,
+  weightPreview,
 }: {
   node: SceneNode;
   selected: boolean;
@@ -440,12 +440,13 @@ function Asset({
   hidden: boolean;
   lod?: SceneLodInfo;
   rig?: SceneRig;
-  weightBoneId?: string | null;
+  weightPreview?: WeightPreview | null;
 }) {
   const select = useKiln((state) => state.select);
   const pivotPick = useKiln((state) => state.pivotPick);
   const selectedId = useKiln((state) => state.selectedId);
   const picking = pivotPick && selectedId === node.id;
+  const painting = Boolean(weightPreview?.paint);
   const gl = useThree((state) => state.gl);
   const rotation: [number, number, number] = [
     node.rotation[0] * DEG,
@@ -482,10 +483,10 @@ function Asset({
       }}
       onPointerOver={(event) => {
         event.stopPropagation();
-        gl.domElement.style.cursor = picking ? "crosshair" : "pointer";
+        gl.domElement.style.cursor = painting ? "crosshair" : picking ? "crosshair" : "pointer";
       }}
       onPointerOut={() => {
-        gl.domElement.style.cursor = "grab";
+        gl.domElement.style.cursor = painting ? "crosshair" : "grab";
       }}
     >
       <group position={node.pivot} rotation={rotation} scale={node.scale}>
@@ -496,7 +497,7 @@ function Asset({
               rig={rig}
               selected={selected}
               material={<Surface spec={node.material} role="body" wire={wire} />}
-              weightBoneId={weightBoneId}
+              weightPreview={weightPreview}
             />
           ) : (
             <>
@@ -822,9 +823,9 @@ function World() {
       <group ref={group}>
         {displayNodes.map((node) => {
           const rig = findRigForNode(rigs, node.id);
-          const weightBoneId =
+          const nodeWeightPreview =
             selectedSet.has(node.id) && rig && weightPreview?.rigId === rig.id
-              ? weightPreview.boneId
+              ? weightPreview
               : null;
           return (
             <Asset
@@ -835,7 +836,7 @@ function World() {
               hidden={hiddenIds.has(node.id)}
               lod={lodInfo.get(node.id)}
               rig={rig}
-              weightBoneId={weightBoneId}
+              weightPreview={nodeWeightPreview}
             />
           );
         })}

@@ -2,8 +2,10 @@ import { localBox } from "./bounds";
 import {
   MAX_RIG_BONES,
   MAX_RIG_KEYS,
+  MAX_RIG_WEIGHT_INFLUENCES,
   clamp,
   type RigBone,
+  type RigWeightOverride,
   type SceneNode,
   type SceneRig,
   type Vec3,
@@ -177,4 +179,148 @@ export function weightHeatColor(weight: number): [number, number, number] {
     ];
   }
   return [0.95, 0.25, 0.12];
+}
+
+/** Apply sparse painted weights over the automatic skin attributes in place. */
+export function applyRigWeightOverrides(
+  skinIndex: Uint16Array,
+  skinWeight: Float32Array,
+  overrides: readonly RigWeightOverride[] | undefined,
+  bones: readonly RigBone[],
+): void {
+  if (!overrides?.length) return;
+  const boneIndexById = new Map(bones.map((bone, index) => [bone.id, index]));
+  for (const override of overrides) {
+    const offset = Math.round(override.vertex) * 4;
+    if (!Number.isInteger(override.vertex) || override.vertex < 0 || offset + 3 >= skinIndex.length || offset + 3 >= skinWeight.length) continue;
+    const entries: Array<[number, number]> = [];
+    const seen = new Set<number>();
+    for (let slot = 0; slot < MAX_RIG_WEIGHT_INFLUENCES; slot += 1) {
+      const index = boneIndexById.get(override.boneIds[slot] ?? "");
+      const weight = Number(override.weights[slot]);
+      if (index === undefined || seen.has(index) || !Number.isFinite(weight) || weight <= 0.0001) continue;
+      seen.add(index);
+      entries.push([index, weight]);
+    }
+    entries.sort((a, b) => b[1] - a[1]);
+    const kept = entries.slice(0, MAX_RIG_WEIGHT_INFLUENCES);
+    const total = kept.reduce((sum, [, weight]) => sum + weight, 0);
+    if (total <= 0) continue;
+    for (let slot = 0; slot < MAX_RIG_WEIGHT_INFLUENCES; slot += 1) {
+      skinIndex[offset + slot] = 0;
+      skinWeight[offset + slot] = 0;
+    }
+    for (const [slot, [index, weight]] of kept.entries()) {
+      skinIndex[offset + slot] = index;
+      skinWeight[offset + slot] = weight / total;
+    }
+  }
+}
+
+/** Read one vertex back into the persistent bone-id form used by scene data. */
+export function readRigVertexWeight(
+  skinIndex: ArrayLike<number>,
+  skinWeight: ArrayLike<number>,
+  vertex: number,
+  bones: readonly RigBone[],
+): RigWeightOverride | null {
+  const offset = Math.round(vertex) * 4;
+  if (!Number.isInteger(vertex) || vertex < 0 || offset + 3 >= skinIndex.length || offset + 3 >= skinWeight.length) return null;
+  const entries: Array<[string, number]> = [];
+  const seen = new Set<string>();
+  for (let slot = 0; slot < MAX_RIG_WEIGHT_INFLUENCES; slot += 1) {
+    const bone = bones[skinIndex[offset + slot]];
+    const weight = Number(skinWeight[offset + slot]);
+    if (!bone || seen.has(bone.id) || !Number.isFinite(weight) || weight <= 0.0001) continue;
+    seen.add(bone.id);
+    entries.push([bone.id, weight]);
+  }
+  entries.sort((a, b) => b[1] - a[1]);
+  const kept = entries.slice(0, MAX_RIG_WEIGHT_INFLUENCES);
+  const total = kept.reduce((sum, [, weight]) => sum + weight, 0);
+  if (total <= 0) return null;
+  return {
+    vertex,
+    boneIds: kept.map(([boneId]) => boneId),
+    weights: kept.map(([, weight]) => Math.round((weight / total) * 10000) / 10000),
+  };
+}
+
+/** Add or remove one bone's influence for a vertex, keeping four influences normalized. */
+export function paintRigVertexWeight(
+  skinIndex: Uint16Array,
+  skinWeight: Float32Array,
+  vertex: number,
+  boneIndex: number,
+  delta: number,
+): boolean {
+  const offset = Math.round(vertex) * 4;
+  if (
+    !Number.isInteger(vertex) ||
+    vertex < 0 ||
+    !Number.isInteger(boneIndex) ||
+    boneIndex < 0 ||
+    offset + 3 >= skinIndex.length ||
+    offset + 3 >= skinWeight.length ||
+    !Number.isFinite(delta) ||
+    delta === 0
+  ) return false;
+
+  const entries = new Map<number, number>();
+  for (let slot = 0; slot < MAX_RIG_WEIGHT_INFLUENCES; slot += 1) {
+    const index = skinIndex[offset + slot];
+    const weight = skinWeight[offset + slot];
+    if (weight > 0.0001) entries.set(index, (entries.get(index) ?? 0) + weight);
+  }
+  const selected = entries.get(boneIndex) ?? 0;
+  const next = new Map(entries);
+  const target = clamp(selected + delta, 0, 1, selected);
+  next.delete(boneIndex);
+
+  // Adding a new bone needs a free influence slot; replace the weakest one.
+  if (target > 0 && !entries.has(boneIndex) && next.size >= MAX_RIG_WEIGHT_INFLUENCES) {
+    const weakest = [...next.entries()].sort((a, b) => a[1] - b[1])[0];
+    if (weakest) next.delete(weakest[0]);
+  }
+
+  const others = [...next.entries()];
+  const otherTotal = others.reduce((sum, [, weight]) => sum + weight, 0);
+  if (target <= 0) {
+    if (otherTotal <= 0) {
+      next.clear();
+      next.set(boneIndex, 1);
+    } else {
+      for (const [index, weight] of others) next.set(index, weight / otherTotal);
+    }
+  } else if (otherTotal <= 0) {
+    next.clear();
+    next.set(boneIndex, 1);
+  } else {
+    const scale = (1 - target) / otherTotal;
+    for (const [index, weight] of others) next.set(index, weight * scale);
+    next.set(boneIndex, target);
+  }
+
+  const sorted = [...next.entries()]
+    .filter(([, weight]) => weight > 0.0001)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, MAX_RIG_WEIGHT_INFLUENCES);
+  const total = sorted.reduce((sum, [, weight]) => sum + weight, 0);
+  if (total <= 0) return false;
+  const nextIndex = [0, 0, 0, 0];
+  const nextWeight = [0, 0, 0, 0];
+  sorted.forEach(([index, weight], slot) => {
+    nextIndex[slot] = index;
+    nextWeight[slot] = weight / total;
+  });
+
+  let changed = false;
+  for (let slot = 0; slot < MAX_RIG_WEIGHT_INFLUENCES; slot += 1) {
+    if (skinIndex[offset + slot] !== nextIndex[slot] || Math.abs(skinWeight[offset + slot] - nextWeight[slot]) > 0.000001) {
+      changed = true;
+      skinIndex[offset + slot] = nextIndex[slot];
+      skinWeight[offset + slot] = nextWeight[slot];
+    }
+  }
+  return changed;
 }

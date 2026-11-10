@@ -196,6 +196,67 @@ describe("Kiln rigging regression", () => {
     assert.deepEqual(rigging.weightHeatColor(Number.NaN), none);
   });
 
+  it("applies, paints, and reads normalized vertex weight overrides", () => {
+    const bones = [
+      { id: "b0", name: "Root", offset: [0, 0, 0], length: 1, rotation: [0, 0, 0] },
+      { id: "b1", name: "Tip", parentId: "b0", offset: [0, 1, 0], length: 1, rotation: [0, 0, 0] },
+      { id: "b2", name: "Extra", parentId: "b1", offset: [0, 1, 0], length: 1, rotation: [0, 0, 0] },
+    ];
+    const skinIndex = new Uint16Array(8);
+    const skinWeight = new Float32Array(8);
+    skinIndex[0] = 0;
+    skinWeight[0] = 1;
+    skinIndex[4] = 0;
+    skinWeight[4] = 1;
+    assert.equal(rigging.paintRigVertexWeight(skinIndex, skinWeight, 0, 1, 0.5), true);
+    assert.equal(rigging.boneWeightAt(skinIndex, skinWeight, 0, 0), 0.5);
+    assert.equal(rigging.boneWeightAt(skinIndex, skinWeight, 0, 1), 0.5);
+
+    const painted = rigging.readRigVertexWeight(skinIndex, skinWeight, 0, bones);
+    assert.equal(painted.vertex, 0);
+    assert.deepEqual(new Set(painted.boneIds), new Set(["b0", "b1"]));
+    assert.equal(painted.weights.reduce((sum, weight) => sum + weight, 0), 1);
+
+    rigging.applyRigWeightOverrides(
+      skinIndex,
+      skinWeight,
+      [{ vertex: 1, boneIds: ["b2", "b0"], weights: [3, 1] }],
+      bones,
+    );
+    assert.equal(rigging.boneWeightAt(skinIndex, skinWeight, 1, 2), 0.75);
+    assert.equal(rigging.boneWeightAt(skinIndex, skinWeight, 1, 0), 0.25);
+
+    const sole = new Uint16Array(4);
+    const soleWeight = new Float32Array(4);
+    sole[0] = 0;
+    soleWeight[0] = 1;
+    assert.equal(rigging.paintRigVertexWeight(sole, soleWeight, 0, 0, -0.8), false);
+    assert.equal(rigging.boneWeightAt(sole, soleWeight, 0, 0), 1);
+  });
+
+  it("sanitizes painted weight overrides", () => {
+    const { scene, rig } = makeRiggedScene();
+    const clean = sanitizeScene({
+      ...scene,
+      rigs: [
+        {
+          ...rig,
+          weightOverrides: [
+            { vertex: 4, boneIds: [rig.bones[0].id, "missing"], weights: [3, 1] },
+            { vertex: 4, boneIds: [rig.bones[1].id, rig.bones[0].id], weights: [2, 2] },
+            { vertex: 2, boneIds: [rig.bones[2].id], weights: [0.25] },
+            { vertex: -1, boneIds: [rig.bones[0].id], weights: [1] },
+            { vertex: 5, boneIds: ["missing"], weights: [1] },
+          ],
+        },
+      ],
+    });
+    assert.deepEqual(clean.rigs[0].weightOverrides, [
+      { vertex: 2, boneIds: [rig.bones[2].id], weights: [1] },
+      { vertex: 4, boneIds: [rig.bones[1].id, rig.bones[0].id], weights: [0.5, 0.5] },
+    ]);
+  });
+
   it("creates, caps, sanitizes, and deletes rigs through scene operations", () => {
     const { node, scene } = makeRiggedScene();
     assert.equal(scene.rigs.length, 1);
@@ -225,10 +286,14 @@ describe("Kiln rigging regression", () => {
 
   it("keeps rig data through prefab validation and instantiation", () => {
     const { node, scene, rig } = makeRiggedScene();
+    scene.rigs[0].weightOverrides = [
+      { vertex: 1, boneIds: [rig.bones[0].id, rig.bones[1].id], weights: [0.75, 0.25] },
+    ];
     const saved = assets.assetFromScene(scene, [node.id], "Rigged prefab");
     assert.ok(saved.asset);
     assert.equal(saved.asset.rigs.length, 1);
     assert.equal(saved.asset.rigs[0].keys.length, 2);
+    assert.equal(saved.asset.rigs[0].weightOverrides.length, 1);
 
     const validated = assets.sanitizeAssets(JSON.parse(JSON.stringify([saved.asset])));
     assert.equal(validated.length, 1);
@@ -245,6 +310,7 @@ describe("Kiln rigging regression", () => {
     assert.ok(placedNode);
     assert.notEqual(placedRig.nodeId, node.id);
     assert.equal(placedRig.keys.length, 2);
+    assert.equal(placedRig.weightOverrides.length, 1);
     assert.deepEqual(
       placedRig.keys.map((key) => key.t),
       [0, 2],

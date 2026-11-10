@@ -21,8 +21,9 @@ queued items are the remaining planned slices.
       viewport, and MSFT_lod GLB export of the LOD set
 - [x] **Texture baking** — bake the current procedural material and studio
       lighting into an image albedo with one Inspector action
-- [x] **Rigging and skinning** — automatic bone chains, weights, a per-bone
-      weight heatmap, pose mode, keyed bone animation, and skinned GLB export
+- [x] **Rigging and skinning** — automatic bone chains, paintable per-vertex
+      weights with a per-bone heatmap, pose mode, keyed bone animation, and
+      skinned GLB export
 
 ## Next
 
@@ -66,7 +67,10 @@ queued items are the remaining planned slices.
   Euler rotations, and each edit writes a pose key at the playhead. Pose keys
   sample during playback and export as quaternion bone tracks beside the existing
   glTF animation. Rigs are scene data with undo, project/prefab support, and MCP
-  tools (`kiln_rig`, `kiln_pose`). Imported models, multi-part kits, and planes
-  are not riggable; OBJ/STL export writes the undeformed bind mesh. The
-  selected bone's influence can be shown as a heatmap that never changes the
-  exported mesh or material.
+  tools (`kiln_rig`, `kiln_pose`). The selected bone's influence can be shown as
+  a heatmap and painted directly with an add/subtract brush. Painted vertices
+  store up to four bone influences, replace automatic weights only where
+  painted, and export as the normal GLB skin attributes; one stroke is one undo
+  step and resetting removes all painted overrides. Imported models, multi-part
+  kits, and planes are not riggable; OBJ/STL export writes the undeformed bind
+  mesh.

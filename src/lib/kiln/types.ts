@@ -293,6 +293,16 @@ export type RigPoseKey = {
   pose: Record<string, Vec3>;
 };
 
+export const MAX_RIG_WEIGHT_OVERRIDES = 4096;
+export const MAX_RIG_WEIGHT_INFLUENCES = 4;
+
+/** Painted skin weights for one vertex. Unpainted vertices keep automatic weights. */
+export type RigWeightOverride = {
+  vertex: number;
+  boneIds: string[];
+  weights: number[];
+};
+
 export type SceneRig = {
   id: string;
   name: string;
@@ -300,6 +310,8 @@ export type SceneRig = {
   nodeId: string;
   bones: RigBone[];
   keys: RigPoseKey[];
+  /** Sparse per-vertex overrides authored by the weight brush. */
+  weightOverrides?: RigWeightOverride[];
 };
 
 export function findRigForNode(rigs: readonly SceneRig[], nodeId: string): SceneRig | undefined {
@@ -703,6 +715,39 @@ function docId(value: unknown, prefix: string, used: Set<string>): string {
   return id;
 }
 
+function sanitizeWeightOverrides(value: unknown, boneIds: Set<string>): RigWeightOverride[] {
+  if (!Array.isArray(value)) return [];
+  const byVertex = new Map<number, RigWeightOverride>();
+  for (const item of value.slice(0, MAX_RIG_WEIGHT_OVERRIDES)) {
+    if (!item || typeof item !== "object") continue;
+    const raw = item as Partial<RigWeightOverride>;
+    const vertex = Number(raw.vertex);
+    if (!Number.isInteger(vertex) || vertex < 0) continue;
+    const rawBoneIds = Array.isArray(raw.boneIds) ? raw.boneIds : [];
+    const rawWeights = Array.isArray(raw.weights) ? raw.weights : [];
+    const entries: Array<[string, number]> = [];
+    const seen = new Set<string>();
+    for (let index = 0; index < Math.min(rawBoneIds.length, rawWeights.length, MAX_RIG_WEIGHT_INFLUENCES); index += 1) {
+      const boneId = rawBoneIds[index];
+      const weight = Number(rawWeights[index]);
+      if (typeof boneId !== "string" || !boneIds.has(boneId) || seen.has(boneId)) continue;
+      if (!Number.isFinite(weight) || weight <= 0.0001) continue;
+      seen.add(boneId);
+      entries.push([boneId, weight]);
+    }
+    const total = entries.reduce((sum, [, weight]) => sum + weight, 0);
+    if (total <= 0) continue;
+    byVertex.set(vertex, {
+      vertex,
+      boneIds: entries.map(([boneId]) => boneId),
+      weights: entries.map(([, weight]) => Math.round((weight / total) * 10000) / 10000),
+    });
+  }
+  return [...byVertex.values()]
+    .sort((a, b) => a.vertex - b.vertex)
+    .slice(0, MAX_RIG_WEIGHT_OVERRIDES);
+}
+
 function sanitizeRigs(value: unknown, live: Set<string>, duration: number): SceneRig[] {
   if (!Array.isArray(value)) return [];
   const rigIds = new Set<string>();
@@ -731,6 +776,7 @@ function sanitizeRigs(value: unknown, live: Set<string>, duration: number): Scen
       });
     }
     if (!bones.length) continue;
+    const weightOverrides = sanitizeWeightOverrides(raw.weightOverrides, boneIds);
     const byTime = new Map<number, RigPoseKey>();
     if (Array.isArray(raw.keys)) {
       for (const entry of raw.keys.slice(0, MAX_RIG_KEYS)) {
@@ -755,6 +801,7 @@ function sanitizeRigs(value: unknown, live: Set<string>, duration: number): Scen
       nodeId: raw.nodeId,
       bones,
       keys,
+      ...(weightOverrides.length ? { weightOverrides } : {}),
     });
     claimedNodes.add(raw.nodeId);
   }

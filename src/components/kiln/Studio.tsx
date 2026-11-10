@@ -44,7 +44,7 @@ import { describeScene, estimateTris, material, MAX_IMAGE_SOURCE, MAX_RIG_BONES,
 import { deepestGroupForNodes, findLodForNode, groupNodeIds, nodeGroup, type SceneGroup } from "@/lib/kiln/types";
 import { EXTRUDES, KITS, LATHES, PRIMITIVES, TEXTURES } from "@/lib/kiln/types";
 import { LOWPOLY, type LowpolyId } from "@/lib/kiln/lowpoly";
-import { patchVec, selectedNode, useKiln, type Gizmo } from "@/lib/kiln/store";
+import { patchVec, selectedNode, useKiln, type Gizmo, type WeightPreview } from "@/lib/kiln/store";
 import { bakeNodeTexture } from "./bake-texture";
 import { grabJpeg, setCaptureSession, watchShots } from "./capture";
 import { exportGlb, exportJson, exportObj, exportStl, slugName } from "./export-scene";
@@ -1869,6 +1869,8 @@ function LodPanel({ lod, nodeId }: { lod: SceneLod; nodeId: string }) {
   );
 }
 
+const DEFAULT_WEIGHT_PREVIEW = { paint: false, radius: 0.35, strength: 0.5, mode: "add" as const };
+
 function RigPanel({ node, rig }: { node: SceneNode; rig?: SceneRig }) {
   const playhead = useKiln((state) => state.playhead);
   const weightPreview = useKiln((state) => state.weightPreview);
@@ -1951,25 +1953,50 @@ function RigPanel({ node, rig }: { node: SceneNode; rig?: SceneRig }) {
     weightPreview?.rigId === rig.id && rig.bones.some((bone) => bone.id === weightPreview.boneId)
       ? weightPreview.boneId
       : null;
+  const painting = Boolean(weightBoneId && weightPreview?.paint);
+  const painted = rig.weightOverrides?.length ?? 0;
+  const setBrush = (patch: Partial<Pick<WeightPreview, "paint" | "radius" | "strength" | "mode">>) => {
+    if (weightPreview?.rigId !== rig.id) return;
+    setWeightPreview({ ...weightPreview, ...patch });
+  };
   const toggleWeights = () => {
     if (weightBoneId) {
       setWeightPreview(null);
       return;
     }
     const first = rig.bones[0];
-    if (first) setWeightPreview({ rigId: rig.id, boneId: first.id });
+    if (first) setWeightPreview({ rigId: rig.id, boneId: first.id, ...DEFAULT_WEIGHT_PREVIEW });
   };
-  const chooseWeightBone = (boneId: string) => setWeightPreview({ rigId: rig.id, boneId });
+  const chooseWeightBone = (boneId: string) => {
+    if (weightPreview?.rigId === rig.id) setWeightPreview({ ...weightPreview, boneId });
+    else setWeightPreview({ rigId: rig.id, boneId, ...DEFAULT_WEIGHT_PREVIEW });
+  };
+  const togglePaint = () => {
+    if (!weightBoneId) return;
+    setPosing(false);
+    setBrush({ paint: !painting });
+  };
+  const resetWeights = () => replaceRig({ ...rig, weightOverrides: undefined });
 
   return (
     <div className="rig-panel">
       <div className="timeline-head">
         <p className="kicker">Rig</p>
-        <span className="timeline-meta">{rig.bones.length} bones · {rig.keys.length} pose keys</span>
+        <span className="timeline-meta">
+          {rig.bones.length} bones · {rig.keys.length} pose keys{painted ? ` · ${painted} painted` : ""}
+        </span>
       </div>
-      <p className="muted">Automatic weights across the chain. Pose edits are keyed at the playhead.</p>
+      <p className="muted">Automatic weights across the chain. Paint to override them, or pose and key the bones.</p>
       <div className="row-actions">
-        <button type="button" className={posing ? "btn btn-primary" : "btn"} onClick={() => setPosing(!posing)}>
+        <button
+          type="button"
+          className={posing ? "btn btn-primary" : "btn"}
+          onClick={() => {
+            const next = !posing;
+            setPosing(next);
+            if (next && painting) setBrush({ paint: false });
+          }}
+        >
           <Focus /> {posing ? "Done posing" : "Pose mode"}
         </button>
         <button
@@ -1987,6 +2014,15 @@ function RigPanel({ node, rig }: { node: SceneNode; rig?: SceneRig }) {
           onClick={toggleWeights}
         >
           <Palette /> Weights
+        </button>
+        <button
+          type="button"
+          className={painting ? "btn btn-primary" : "btn"}
+          aria-pressed={painting}
+          disabled={!weightBoneId}
+          onClick={togglePaint}
+        >
+          <Palette /> {painting ? "Done painting" : "Paint weights"}
         </button>
         <button type="button" className="btn danger" onClick={remove}>
           <Trash2 /> Remove rig
@@ -2009,7 +2045,50 @@ function RigPanel({ node, rig }: { node: SceneNode; rig?: SceneRig }) {
             <i />
             <span>1</span>
           </div>
-          <p className="muted">Selected-bone influence. Blue is none; red is full.</p>
+          {painting && (
+            <div className="weight-brush">
+              <label className="field">
+                Radius
+                <input
+                  type="range"
+                  min={0.1}
+                  max={2}
+                  step={0.05}
+                  value={weightPreview?.radius ?? 0.35}
+                  onChange={(event) => setBrush({ radius: Number(event.target.value) })}
+                />
+              </label>
+              <label className="field">
+                Strength
+                <input
+                  type="range"
+                  min={0.05}
+                  max={1}
+                  step={0.05}
+                  value={weightPreview?.strength ?? 0.5}
+                  onChange={(event) => setBrush({ strength: Number(event.target.value) })}
+                />
+              </label>
+              <label className="field">
+                Mode
+                <select
+                  value={weightPreview?.mode ?? "add"}
+                  onChange={(event) => setBrush({ mode: event.target.value === "subtract" ? "subtract" : "add" })}
+                >
+                  <option value="add">Add influence</option>
+                  <option value="subtract">Subtract influence</option>
+                </select>
+              </label>
+            </div>
+          )}
+          <p className="muted">
+            {painting
+              ? "Drag on the mesh to paint the selected bone. The rig is shown in its rest pose while painting."
+              : "Selected-bone influence. Blue is none; red is full."}
+          </p>
+          <button type="button" className="text-btn" disabled={!painted} onClick={resetWeights}>
+            Reset painted weights{painted ? ` (${painted})` : ""}
+          </button>
         </div>
       )}
       {posing && (

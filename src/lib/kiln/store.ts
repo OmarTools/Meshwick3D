@@ -5,7 +5,16 @@ import { defaultScene, normalizeLods, normalizeRigs, sanitizeCamera, type Camera
 export type Gizmo = "translate" | "rotate" | "scale";
 export type ViewKind = "iso" | "front" | "top" | "focus";
 export type NodeTransform = { id: string; position: Vec3; rotation: Vec3; scale: Vec3 };
-export type WeightPreview = { rigId: string; boneId: string };
+export type WeightPaintMode = "add" | "subtract";
+export type WeightPreview = {
+  rigId: string;
+  boneId: string;
+  /** Whether the viewport brush is active for this rig. */
+  paint: boolean;
+  radius: number;
+  strength: number;
+  mode: WeightPaintMode;
+};
 
 type KilnState = {
   scene: SceneDoc;
