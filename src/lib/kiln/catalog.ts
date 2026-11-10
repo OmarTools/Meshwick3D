@@ -191,7 +191,7 @@ export const TOOLS: ToolSpec[] = [
   {
     name: "kiln_sculpt",
     description:
-      "Reshape an existing lowpoly or character mesh in place. ops: subdivide (4x triangles, optional smoothing), smooth (volume-preserving Taubin relaxation), inflate (offset along normals; a negative amount deflates), bend, taper, twist, spherify, crumple (seeded dents), melt (sag proportional to height plus uneven drips at the base), hammer (a localised dent at at/radius with a raised rim), decimate (quadric edge collapse to ratio or target triangles, which keeps the silhouette and drops painted weights). amount is metres for inflate, crumple, melt, and hammer, degrees for bend and twist, -1..1 for taper, 0..1 for spherify. A rig survives every op; subdivide and decimate change the faceted vertex order, so painted weights reset to automatic.",
+      "Reshape an existing lowpoly or character mesh in place. ops: subdivide (4x triangles, optional smoothing), smooth (volume-preserving Taubin relaxation), inflate (offset along normals; a negative amount deflates), bend, taper, twist, spherify, crumple (seeded dents), melt (sag proportional to height plus uneven drips at the base), hammer (a localised dent at at/radius with a raised rim), decimate (quadric edge collapse to ratio or target triangles, which keeps the silhouette and drops painted weights), solidify (a closed shell of the given thickness, with rims on open edges), flatten (squash toward a plane along the axis by amount 0..1, positioned with offset). amount is metres for inflate, crumple, melt, hammer, and solidify, degrees for bend and twist, -1..1 for taper, 0..1 for spherify and flatten. A rig survives every op; subdivide, decimate, and solidify change the vertex order, so painted weights reset to automatic.",
     inputSchema: {
       type: "object",
       properties: {
@@ -202,6 +202,7 @@ export const TOOLS: ToolSpec[] = [
         radius: { type: "number", description: "Hammer strike radius in metres. Defaults to a third of the footprint." },
         ratio: { type: "number", description: "Decimate: fraction of triangles to keep, 0.02 to 0.98. Default 0.5." },
         target: { type: "number", description: "Decimate: absolute triangle count; overrides ratio." },
+        offset: { type: "number", description: "Flatten: plane position within the axis bounds, 0 (low) to 1 (high). Default 0." },
         levels: { type: "number", description: "Subdivide passes, 1 to 2. Default 1." },
         iterations: { type: "number", description: "Smooth passes, 1 to 20. Default 2." },
         axis: { type: "string", enum: ["x", "y", "z"], description: "Bend direction; x or z. Default z." },

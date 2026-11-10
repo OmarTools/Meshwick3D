@@ -1,7 +1,7 @@
 import { decimateMesh } from "./decimate";
 import { MAX_POLY_TRIANGLES, MAX_POLY_VERTICES, type PolyMesh } from "./lowpoly";
 
-export const SCULPT_OPS = ["subdivide", "smooth", "inflate", "bend", "taper", "twist", "spherify", "crumple", "melt", "hammer", "decimate"] as const;
+export const SCULPT_OPS = ["subdivide", "smooth", "inflate", "bend", "taper", "twist", "spherify", "crumple", "melt", "hammer", "decimate", "solidify", "flatten"] as const;
 
 export type SculptOp = (typeof SCULPT_OPS)[number];
 
@@ -28,6 +28,8 @@ export type SculptOptions = {
   ratio?: number;
   /** Decimate only: absolute triangle target, which overrides ratio. */
   target?: number;
+  /** Flatten only: where the plane sits in the axis bounds, 0 (bottom) to 1 (top). Default 0. */
+  offset?: number;
 };
 
 export type SculptResult = { mesh: PolyMesh } | { error: string };
@@ -44,6 +46,8 @@ const DEFAULT_AMOUNT: Record<SculptOp, number> = {
   melt: 0.18,
   hammer: 0.12,
   decimate: 0.5,
+  solidify: 0.04,
+  flatten: 0.6,
 };
 
 type Box = { min: [number, number, number]; max: [number, number, number] };
@@ -224,6 +228,68 @@ export function sculptMesh(mesh: PolyMesh, options: SculptOptions): SculptResult
       current = { ...current, positions: taubin(current.positions, neighbours, 1, 0.35, -0.37) };
     }
     return finish(current);
+  }
+
+  if (options.op === "solidify") {
+    const thickness = clamp(amount, 0.001, 1);
+    const verts = positions.length / 3;
+    if (verts * 2 > MAX_POLY_VERTICES || (indices.length / 3) * 2 > MAX_POLY_TRIANGLES) {
+      return { error: `a shell of that mesh would need ${verts * 2} vertices; the cap is ${MAX_POLY_VERTICES}` };
+    }
+    const normals = vertexNormals(positions, indices);
+    const outer = [...positions];
+    const inner = [...positions];
+    for (let i = 0; i < positions.length; i += 3) {
+      outer[i] = positions[i] + normals[i] * thickness * 0.5;
+      outer[i + 1] = positions[i + 1] + normals[i + 1] * thickness * 0.5;
+      outer[i + 2] = positions[i + 2] + normals[i + 2] * thickness * 0.5;
+      inner[i] = positions[i] - normals[i] * thickness * 0.5;
+      inner[i + 1] = positions[i + 1] - normals[i + 1] * thickness * 0.5;
+      inner[i + 2] = positions[i + 2] - normals[i + 2] * thickness * 0.5;
+    }
+    const shellPositions = [...outer, ...inner];
+    const shellColors = colors ? [...colors, ...colors] : undefined;
+    const shellIndices: number[] = [];
+    const edgeUse = new Map<number, number>();
+    const edgeKey = (a: number, b: number) => (a < b ? a * verts + b : b * verts + a);
+    for (let t = 0; t + 2 < indices.length; t += 3) {
+      const a = indices[t];
+      const b = indices[t + 1];
+      const c = indices[t + 2];
+      shellIndices.push(a, b, c, a + verts, c + verts, b + verts);
+      for (let e = 0; e < 3; e += 1) {
+        const from = indices[t + e];
+        const to = indices[t + ((e + 1) % 3)];
+        const k = edgeKey(from, to);
+        edgeUse.set(k, (edgeUse.get(k) ?? 0) + 1);
+      }
+    }
+    // Open edges get a rim, so a shelled plane or sheet is watertight.
+    for (let t = 0; t + 2 < indices.length; t += 3) {
+      for (let e = 0; e < 3; e += 1) {
+        const a = indices[t + e];
+        const b = indices[t + ((e + 1) % 3)];
+        if ((edgeUse.get(edgeKey(a, b)) ?? 0) !== 1) continue;
+        shellIndices.push(a, a + verts, b + verts, a, b + verts, b);
+      }
+    }
+    return finish({ positions: shellPositions, indices: shellIndices, ...(shellColors ? { colors: shellColors } : {}) });
+  }
+
+  if (options.op === "flatten") {
+    const axis = options.axis === "x" ? 0 : options.axis === "z" ? 2 : 1;
+    const factor = 1 - clamp(amount, 0, 1);
+    let low = Infinity;
+    let high = -Infinity;
+    for (let i = 0; i < positions.length; i += 3) {
+      low = Math.min(low, positions[i + axis]);
+      high = Math.max(high, positions[i + axis]);
+    }
+    const plane = low + (high - low) * clamp(numberOr(options.offset, 0), 0, 1);
+    for (let i = 0; i < positions.length; i += 3) {
+      positions[i + axis] = plane + (positions[i + axis] - plane) * factor;
+    }
+    return finish({ positions, indices, ...(colors ? { colors } : {}) });
   }
 
   if (options.op === "decimate") {

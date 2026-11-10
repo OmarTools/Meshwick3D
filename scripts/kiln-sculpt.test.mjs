@@ -240,6 +240,38 @@ describe("Kiln sculpt deformers", () => {
     assert.ok(Math.abs(extent(reduced.mesh.positions, 1) - extent(dense.mesh.positions, 1)) < 0.25, "height survives");
   });
 
+  it("solidifies into a closed shell with rims on open edges", () => {
+    const quad = {
+      positions: [-0.5, 0, -0.5, 0.5, 0, -0.5, 0.5, 0, 0.5, -0.5, 0, 0.5],
+      indices: [0, 2, 1, 0, 3, 2],
+      colors: [1, 0, 0, 1, 0, 0, 0, 1, 0, 0, 1, 0],
+    };
+    const shell = sculpt.sculptMesh(quad, { op: "solidify", amount: 0.04 });
+    assert.ok(shell.mesh, shell.error);
+    assert.equal(shell.mesh.positions.length / 3, 8, "outer and inner copies");
+    assert.equal(shell.mesh.indices.length / 3, 12, "2 front + 2 back + four rim quads");
+    assert.equal(shell.mesh.colors.length, shell.mesh.positions.length);
+    const height = extent(shell.mesh.positions, 1);
+    assert.ok(Math.abs(height - 0.04) < 1e-6, `shell thickness ${height}`);
+
+    const closed = sculpt.sculptMesh(boxMesh(), { op: "solidify", amount: 0.04 });
+    assert.ok(closed.mesh, closed.error);
+    assert.equal(closed.mesh.indices.length / 3, 24, "a closed box needs no rim");
+    assert.ok(extent(closed.mesh.positions, 0) > extent(boxMesh().positions, 0));
+  });
+
+  it("flattens towards a plane along the chosen axis", () => {
+    const source = boxMesh();
+    const before = extent(source.positions, 1);
+    const squashed = sculpt.sculptMesh(source, { op: "flatten", amount: 1, axis: "y" });
+    assert.ok(squashed.mesh, squashed.error);
+    assert.ok(extent(squashed.mesh.positions, 1) < 1e-6, "fully flat");
+    assert.ok(Math.abs(extent(squashed.mesh.positions, 0) - extent(source.positions, 0)) < 1e-6, "width untouched");
+    const half = sculpt.sculptMesh(source, { op: "flatten", amount: 0.5, axis: "y" });
+    assert.ok(half.mesh, half.error);
+    assert.ok(Math.abs(extent(half.mesh.positions, 1) - before * 0.5) < 1e-6, "half height");
+  });
+
   it("refuses to decimate a mesh already at the target", () => {
     const result = sculpt.sculptMesh(boxMesh(), { op: "decimate", target: 12 });
     assert.equal(result.mesh, undefined);
