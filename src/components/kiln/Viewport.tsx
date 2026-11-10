@@ -7,7 +7,7 @@ import { localBox, nodeWorldBox } from "@/lib/kiln/bounds";
 import { sameCamera } from "@/lib/kiln/camera";
 import { cloneModel, loadModelSource } from "@/lib/kiln/import-model";
 import { kitParts } from "@/lib/kiln/kits";
-import { facetMesh, lowpolyMesh } from "@/lib/kiln/lowpoly";
+import { facetMesh, linearizeColors, lowpolyMesh } from "@/lib/kiln/lowpoly";
 import { COPPER, ENV_LOOK } from "@/lib/kiln/look";
 import { roleStyle, type Role } from "@/lib/kiln/materials";
 import { withPivot, worldPivot } from "@/lib/kiln/pivot";
@@ -261,11 +261,13 @@ function Pbr({
   role,
   wire,
   doubleSide,
+  vertexColors,
 }: {
   spec: MaterialSpec;
   role: Role;
   wire: boolean;
   doubleSide?: boolean;
+  vertexColors?: boolean;
 }) {
   const style = roleStyle(role, spec);
   const procMap = useProcMap(style.texture, spec.textureScale);
@@ -279,6 +281,7 @@ function Pbr({
       roughness={style.roughness}
       emissive={style.emissive}
       emissiveIntensity={style.emissiveIntensity}
+      vertexColors={Boolean(vertexColors)}
       wireframe={wire || spec.wireframe}
       transparent={spec.opacity < 0.995}
       opacity={spec.opacity}
@@ -303,14 +306,16 @@ function Surface({
   role,
   wire,
   doubleSide,
+  vertexColors,
 }: {
   spec: MaterialSpec;
   role: Role;
   wire: boolean;
   doubleSide?: boolean;
+  vertexColors?: boolean;
 }) {
   if (wire || spec.wireframe || spec.image || shaderMeta(spec.shader).mode === 0) {
-    return <Pbr spec={spec} role={role} wire={wire} doubleSide={doubleSide} />;
+    return <Pbr spec={spec} role={role} wire={wire} doubleSide={doubleSide} vertexColors={vertexColors} />;
   }
   return <GameShade spec={spec} role={role} />;
 }
@@ -373,12 +378,13 @@ function LowpolyBody({ node, selected, wire }: { node: SceneNode; selected: bool
     buffer.setAttribute("position", new THREE.BufferAttribute(flat.positions, 3));
     buffer.setAttribute("normal", new THREE.BufferAttribute(flat.normals, 3));
     buffer.setAttribute("uv", new THREE.BufferAttribute(flat.uvs, 2));
+    if (flat.colors) buffer.setAttribute("color", new THREE.BufferAttribute(linearizeColors(flat.colors), 3));
     return buffer;
   }, [node.shape, node.mesh]);
   useEffect(() => () => geo.dispose(), [geo]);
   return (
     <mesh geometry={geo} castShadow receiveShadow>
-      <Surface spec={node.material} role="body" wire={wire} />
+      <Surface spec={node.material} role="body" wire={wire} vertexColors={Boolean(geo.getAttribute("color"))} />
       {selected && <SelectionEdges threshold={12} />}
     </mesh>
   );
@@ -496,7 +502,14 @@ function Asset({
               node={node}
               rig={rig}
               selected={selected}
-              material={<Surface spec={node.material} role="body" wire={wire} />}
+              material={
+                <Surface
+                  spec={node.material}
+                  role="body"
+                  wire={wire}
+                  vertexColors={node.kind === "lowpoly" && Boolean(node.mesh?.colors?.length)}
+                />
+              }
               weightPreview={weightPreview}
             />
           ) : (

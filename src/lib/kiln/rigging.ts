@@ -13,7 +13,20 @@ import {
 
 const DEGREE_LIMIT = 720;
 
-const BONE_NAMES = ["Root", "Hips", "Spine", "Chest", "Neck", "Head", "Upper", "Tip"];
+const BONE_NAMES = [
+  "Root",
+  "Hips",
+  "Spine",
+  "Chest",
+  "Neck",
+  "Head",
+  "Upper Arm",
+  "Forearm",
+  "Hand",
+  "Thigh",
+  "Shin",
+  "Tip",
+];
 
 /** Imported hierarchies, multi-part kits, and flat planes do not have a single stable skin. */
 export function canRigNode(node: SceneNode): boolean {

@@ -885,6 +885,11 @@ export function Studio() {
                   onPick={(id) => addCall({ tool: "kiln_add_lowpoly", arguments: { preset: id as LowpolyId } })}
                 />
                 <Shelf
+                  title="Characters"
+                  items={[{ id: "soldier", label: "soldier" }]}
+                  onPick={() => addCall({ tool: "kiln_add_character", arguments: { preset: "soldier" } })}
+                />
+                <Shelf
                   title="Turned"
                   items={LATHES.map((id) => ({ id, label: id }))}
                   onPick={(id) => addCall({ tool: "kiln_add_lathe", arguments: { preset: id } })}

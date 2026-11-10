@@ -62,7 +62,7 @@ export function catalogResource() {
     environments: [...ENVIRONMENTS],
     shaders: SHADER_IDS,
     recipes: [...RECIPES],
-    limits: { nodes: NODE_CAP, lights: 8, lods: MAX_LODS, lodLevels: MAX_LOD_LEVELS, rigs: MAX_RIGS, bonesPerRig: MAX_RIG_BONES, lowpolyVertices: 180, lowpolyTriangles: 360, composeOperations: 24 },
+    limits: { nodes: NODE_CAP, lights: 8, lods: MAX_LODS, lodLevels: MAX_LOD_LEVELS, rigs: MAX_RIGS, bonesPerRig: MAX_RIG_BONES, lowpolyVertices: 2000, lowpolyTriangles: 2000, composeOperations: 24 },
   };
 }
 
@@ -113,13 +113,27 @@ export const TOOLS: ToolSpec[] = [
   },
   {
     name: "kiln_add_lowpoly",
-    description: `Add a flat-shaded lowpoly model. Presets: ${LOWPOLY.join(", ")}. Or author one with vertices ([[x,y,z], ...], max 180) and faces (triangles, max 360). The mesh is dropped so its lowest point sits on y=0.`,
+    description: `Add a flat-shaded lowpoly model. Presets: ${LOWPOLY.join(", ")}. Or author one with vertices ([[x,y,z], ...], max 2000) and faces (triangles, max 2000). The mesh is dropped so its lowest point sits on y=0.`,
     inputSchema: {
       type: "object",
       properties: {
         preset: { enum: [...LOWPOLY] },
         vertices: { type: "array", description: "[[x,y,z], ...] or a flat xyz list." },
         faces: { type: "array", description: "[[i,j,k], ...] or a flat index list." },
+        ...place,
+      },
+    },
+  },
+  {
+    name: "kiln_add_character",
+    description:
+      "Add a rigged lowpoly humanoid as one skinned, vertex-coloured mesh with an 11-bone armature (Hips, Spine, Head, two arms, two forearms, two thighs, two shins). Presets: soldier. height is metres from sole to helmet crown (1.2-2.4, default 1.8); build scales the body sideways (0.7-1.4, default 1). Gear is pre-weighted, so kiln_pose bends the head, arms and legs cleanly and the weight brush can repaint any vertex.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        preset: { type: "string", enum: ["soldier"], description: "Defaults to soldier." },
+        height: { type: "number", description: "Overall height in metres, 1.2 to 2.4. Default 1.8." },
+        build: { type: "number", description: "Sideways thickness, 0.7 to 1.4. Default 1." },
         ...place,
       },
     },
@@ -294,7 +308,7 @@ export const TOOLS: ToolSpec[] = [
   {
     name: "kiln_rig",
     description:
-      "Create or replace an armature on one built-in mesh node, or remove it with remove:true. Kiln builds a vertical chain with automatic nearest-bone weights; 2-8 bones, default 3. Imported models, multi-part kits, and planes cannot be bound. Use kiln_pose to rotate bones and key poses.",
+      "Create or replace an armature on one built-in mesh node, or remove it with remove:true. Kiln builds a vertical chain with automatic nearest-bone weights; 2-12 bones, default 3. Imported models, multi-part kits, and planes cannot be bound. Use kiln_pose to rotate bones and key poses.",
     inputSchema: {
       type: "object",
       properties: {
@@ -481,7 +495,8 @@ export const SERVER_INSTRUCTIONS = [
   "Textures are procedural ids (wood, planks, stone, brick, metal, rust, cloth, clay, hex, sand, moss, lava, stripes), not image files.",
   "Imported GLB/OBJ nodes expose materialSlots with id, name, color, and an optional override. Pass slot to kiln_set_material to replace one imported material; untouched slots keep the source material. Slot overrides export as separate glTF materials.",
   "LOD sets combine existing meshes into distance-switched detail levels: kiln_create_lod takes ids ordered highest to lowest and optional distances in meters. Kiln renders one active level, selecting a level previews it, and GLB export writes an MSFT_lod chain. kiln_update_lod tunes names/distances; kiln_delete_lod unlinks without deleting meshes.",
-  "Rigging binds one built-in mesh node to an automatic vertical bone chain: kiln_rig chooses 2-8 bones. Imported models, kits, and planes are not riggable. kiln_pose rotates a bone by id/name/index; pass time to create a pose key and bone animation, or omit time for a rest pose. GLB export carries the skinned mesh, skeleton, and quaternion bone tracks.",
+  "kiln_add_character builds a finished procedural humanoid - helmet, goggles, chest rig, pouches, pack, boots, slung rifle - as one vertex-coloured skinned mesh with an 11-bone armature, ready to pose and animate. Use it instead of stacking boxes when the brief asks for a person, soldier, guard, or other humanoid.",
+  "Rigging binds one built-in mesh node to an automatic vertical bone chain: kiln_rig chooses 2-12 bones. Imported models, kits, and planes are not riggable. kiln_pose rotates a bone by id/name/index; pass time to create a pose key and bone animation, or omit time for a rest pose. GLB export carries the skinned mesh, skeleton, vertex colours, and quaternion bone tracks.",
   "kiln_animate keys node transforms and material color or opacity at a time in seconds. Add at least two keys at different times for motion. Transform tracks export in the glTF; material tracks preview in Kiln. The timeline in the Inspector plays and scrubs the clip.",
   `Game shaders (material.shader or kiln_set_shader): ${SHADER_IDS.filter((id) => id !== "lit").join(", ")}. lit is ordinary PBR.`,
   "kiln_budget reports triangles, meter size, and whether a shader will survive glTF. kiln_turntable returns four JPEGs (front, right, back, top) while the Kiln tab is open. Call kiln_screenshot or kiln_turntable on their own, not inside kiln_compose. Failures come back with isError true and a plain reason. Persist work with kiln_save_project and restore it with kiln_load_project; kiln_list_projects shows saved ids.",

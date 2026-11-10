@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
 import { useThree, type ThreeEvent } from "@react-three/fiber";
 import * as THREE from "three";
-import { facetMesh, lowpolyMesh } from "@/lib/kiln/lowpoly";
+import { facetMesh, linearizeColors, lowpolyMesh } from "@/lib/kiln/lowpoly";
 import { latheProfile } from "@/lib/kiln/profiles";
 import {
   applyRigWeightOverrides,
@@ -93,6 +93,7 @@ function vertexGeometry(
     geometry.setAttribute("position", new THREE.BufferAttribute(flat.positions, 3));
     geometry.setAttribute("normal", new THREE.BufferAttribute(flat.normals, 3));
     geometry.setAttribute("uv", new THREE.BufferAttribute(flat.uvs, 2));
+    if (flat.colors) geometry.setAttribute("color", new THREE.BufferAttribute(linearizeColors(flat.colors), 3));
     return geometry;
   }
   return null;

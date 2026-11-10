@@ -18,7 +18,7 @@ Rules:
 - Textures: ${TEXTURES.join(", ")}. Colors are #rrggbb.
 - Game shaders via kiln_set_shader: ${SHADERS.map((shader) => shader.id).filter((id) => id !== "lit").join(", ")}. Use lit only to restore PBR. Omit id to paint every mesh.
 - Each operation is { "tool": "kiln_add_kit", "arguments": { ... } }.
-- Tools: kiln_add_kit, kiln_add_lowpoly, kiln_add_primitive, kiln_add_lathe, kiln_add_extrude, kiln_recipe, kiln_set_environment, kiln_set_shader, kiln_camera, kiln_budget, kiln_add_light.
+- Tools: kiln_add_kit, kiln_add_lowpoly, kiln_add_character, kiln_add_primitive, kiln_add_lathe, kiln_add_extrude, kiln_recipe, kiln_set_environment, kiln_set_shader, kiln_camera, kiln_budget, kiln_add_light.
 - 4 to 14 operations. Space objects so they do not occupy the same xz. Stack only when asked (crate on crate: upper y = 0.66).
 - If the brief names a look (hologram, toon, lava, frost), add kiln_set_shader after the meshes. Do not call kiln_screenshot or kiln_turntable inside the plan.
 - Give the scene a short title and an environment: studio, dusk, noon, or night.

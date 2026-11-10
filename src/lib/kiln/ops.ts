@@ -1,6 +1,7 @@
 import { addKeyframe, pruneAnimation } from "./animation";
 import { boundsSize, nodeWorldBox } from "./bounds";
 import { aimCamera } from "./camera";
+import { buildCharacter, isCharacter } from "./character";
 import { buildRecipe } from "./recipes";
 import { KIT_MATERIAL } from "./kits";
 import { LOWPOLY_LOOK, isLowpoly, parseCustomMesh } from "./lowpoly";
@@ -47,6 +48,7 @@ import {
   type SceneLod,
   type SceneLodLevel,
   type SceneNode,
+  type SceneRig,
   type ToolCall,
   type Vec3,
 } from "./types";
@@ -265,6 +267,46 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
       if (!mesh) return { scene, note: "unknown lowpoly. Pass a preset, or vertices and triangle faces.", ok: false };
       const node = makeNode("lowpoly", "custom", typeof args.name === "string" ? args.name : "mesh", args, material({ roughness: 0.72 }), {}, slot);
       return addNode(scene, { ...node, mesh });
+    }
+    case "kiln_add_character": {
+      const preset = typeof args.preset === "string" ? args.preset : "soldier";
+      if (!isCharacter(preset)) return { scene, note: "unknown character preset", ok: false };
+      if (scene.nodes.length >= NODE_CAP) return { scene, note: `node cap reached (${NODE_CAP})`, ok: false };
+      if (scene.rigs.length >= MAX_RIGS) return { scene, note: `rig cap reached (${MAX_RIGS})`, ok: false };
+      const built = buildCharacter({
+        height: typeof args.height === "number" ? args.height : undefined,
+        build: typeof args.build === "number" ? args.build : undefined,
+      });
+      const node: SceneNode = {
+        id: nid(),
+        name: cleanName(args.name, "Soldier"),
+        kind: "lowpoly",
+        shape: "custom",
+        params: {},
+        position: place(args, [0, 0, 0]),
+        rotation: yaw(args),
+        scale: readScale(args),
+        pivot: [0, 0, 0],
+        material: mergeMaterial(material({ color: "#ffffff", roughness: 0.74, metalness: 0.05 }), args.material),
+        visible: true,
+        mesh: built.mesh,
+      };
+      let rigId = `rig${Math.random().toString(36).slice(2, 8)}`;
+      while (scene.rigs.some((rig) => rig.id === rigId)) rigId = `rig${Math.random().toString(36).slice(2, 8)}`;
+      const rig: SceneRig = {
+        id: rigId,
+        name: `${node.name} rig`.slice(0, 48),
+        nodeId: node.id,
+        bones: built.bones,
+        keys: [],
+        weightOverrides: built.weightOverrides,
+      };
+      const added = addNode(scene, node);
+      if (added.ok === false) return added;
+      return {
+        scene: { ...added.scene, rigs: [...added.scene.rigs, rig] },
+        note: `${node.name}: ${built.mesh.indices.length / 3} tris, ${built.bones.length} bones, vertex colours (${rig.id})`,
+      };
     }
     case "kiln_animate": {
       const node = find(scene, args.id);

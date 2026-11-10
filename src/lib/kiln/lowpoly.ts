@@ -20,10 +20,15 @@ export type LowpolyId = (typeof LOWPOLY)[number];
 export type PolyMesh = {
   positions: number[];
   indices: number[];
+  /** Optional per-vertex sRGB colour (three floats per vertex). */
+  colors?: number[];
 };
 
-const VERT_CAP = 180;
-const TRI_CAP = 360;
+export const MAX_POLY_VERTICES = 2000;
+export const MAX_POLY_TRIANGLES = 2000;
+
+const VERT_CAP = MAX_POLY_VERTICES;
+const TRI_CAP = MAX_POLY_TRIANGLES;
 
 export function isLowpoly(value: string): value is LowpolyId {
   return (LOWPOLY as readonly string[]).includes(value);
@@ -127,7 +132,7 @@ export function sitMesh(mesh: PolyMesh): PolyMesh {
   if (!Number.isFinite(minY) || Math.abs(minY) < 1e-4) return mesh;
   const positions = mesh.positions.slice();
   for (let i = 1; i < positions.length; i += 3) positions[i] -= minY;
-  return { positions, indices: mesh.indices };
+  return { positions, indices: mesh.indices, ...(mesh.colors ? { colors: mesh.colors } : {}) };
 }
 
 function merge(parts: PolyMesh[]): PolyMesh {
@@ -472,11 +477,25 @@ function parseArrays(vertices: unknown, faces: unknown): PolyMesh | undefined {
   return { positions, indices };
 }
 
+function parseColors(value: unknown, vertexCount: number): number[] | undefined {
+  if (!Array.isArray(value) || value.length !== vertexCount * 3) return undefined;
+  const colors: number[] = [];
+  for (const item of value) {
+    const n = Number(item);
+    if (!Number.isFinite(n)) return undefined;
+    colors.push(Math.min(1, Math.max(0, n)));
+  }
+  return colors;
+}
+
 export function sanitizeMesh(value: unknown): PolyMesh | undefined {
   if (!value || typeof value !== "object") return undefined;
-  const raw = value as { positions?: unknown; indices?: unknown };
+  const raw = value as { positions?: unknown; indices?: unknown; colors?: unknown };
   const mesh = parseArrays(raw.positions, raw.indices);
-  return mesh ? sitMesh(mesh) : undefined;
+  if (!mesh) return undefined;
+  const colors = parseColors(raw.colors, mesh.positions.length / 3);
+  const seated = sitMesh(mesh);
+  return colors ? { ...seated, colors } : seated;
 }
 
 export function parseCustomMesh(vertices: unknown, faces: unknown): PolyMesh | null {
@@ -484,12 +503,29 @@ export function parseCustomMesh(vertices: unknown, faces: unknown): PolyMesh | n
   return mesh ? sitMesh(mesh) : null;
 }
 
-export function facetMesh(mesh: PolyMesh): { positions: Float32Array; normals: Float32Array; uvs: Float32Array } {
+/** sRGB floats to the linear values three and glTF expect in COLOR_0. */
+export function linearizeColors(colors: ArrayLike<number>): Float32Array {
+  const out = new Float32Array(colors.length);
+  for (let i = 0; i < colors.length; i += 1) {
+    const value = colors[i] ?? 0;
+    out[i] = value <= 0.04045 ? value / 12.92 : Math.pow((value + 0.055) / 1.055, 2.4);
+  }
+  return out;
+}
+
+export function facetMesh(mesh: PolyMesh): {
+  positions: Float32Array;
+  normals: Float32Array;
+  uvs: Float32Array;
+  colors: Float32Array | null;
+} {
   const src = mesh.positions;
   const idx = mesh.indices;
   const positions = new Float32Array(idx.length * 3);
   const normals = new Float32Array(idx.length * 3);
   const uvs = new Float32Array(idx.length * 2);
+  const sourceColors = mesh.colors && mesh.colors.length >= src.length ? mesh.colors : null;
+  const colors = sourceColors ? new Float32Array(idx.length * 3) : null;
   let w = 0;
   let uvi = 0;
   for (let t = 0; t < idx.length; t += 3) {
@@ -537,9 +573,15 @@ export function facetMesh(mesh: PolyMesh): { positions: Float32Array; normals: F
       const [u, v] = project(corners[k], corners[k + 1], corners[k + 2]);
       uvs[uvi] = u;
       uvs[uvi + 1] = v;
+      if (colors && sourceColors) {
+        const base = idx[t + k / 3] * 3;
+        colors[w] = sourceColors[base];
+        colors[w + 1] = sourceColors[base + 1];
+        colors[w + 2] = sourceColors[base + 2];
+      }
       w += 3;
       uvi += 2;
     }
   }
-  return { positions, normals, uvs };
+  return { positions, normals, uvs, colors };
 }

@@ -9,6 +9,7 @@ let applyTool;
 let sanitizeScene;
 let defaultScene;
 let rigging;
+let lowpoly;
 let assets;
 let exportScene;
 let THREE;
@@ -54,19 +55,21 @@ before(async () => {
     server: { middlewareMode: true },
   });
   const load = (id) => server.ssrLoadModule(id);
-  const [opsModule, typesModule, riggingModule, assetsModule, exportModule, threeModule] =
+  const [opsModule, typesModule, riggingModule, assetsModule, exportModule, lowpolyModule, threeModule] =
     await Promise.all([
       load("/src/lib/kiln/ops.ts"),
       load("/src/lib/kiln/types.ts"),
       load("/src/lib/kiln/rigging.ts"),
       load("/src/lib/kiln/assets.ts"),
       load("/src/components/kiln/export-scene.ts"),
+      load("/src/lib/kiln/lowpoly.ts"),
       import("three"),
     ]);
   applyTool = opsModule.applyTool;
   sanitizeScene = typesModule.sanitizeScene;
   defaultScene = typesModule.defaultScene;
   rigging = riggingModule;
+  lowpoly = lowpolyModule;
   assets = assetsModule;
   exportScene = exportModule;
   THREE = threeModule;
@@ -167,6 +170,13 @@ function makeSkinnedRoot(rig) {
   rigging.applyRigWeightOverrides(skinIndex, skinWeight, rig.weightOverrides, rig.bones);
   geometry.setAttribute("skinIndex", new THREE.Uint16BufferAttribute(skinIndex, 4));
   geometry.setAttribute("skinWeight", new THREE.Float32BufferAttribute(skinWeight, 4));
+  const vertexColors = new Float32Array(count * 3);
+  for (let index = 0; index < count; index += 1) {
+    vertexColors[index * 3] = 0.2;
+    vertexColors[index * 3 + 1] = 0.4;
+    vertexColors[index * 3 + 2] = 0.6;
+  }
+  geometry.setAttribute("color", new THREE.Float32BufferAttribute(vertexColors, 3));
 
   const armature = new THREE.Group();
   armature.name = "regression armature";
@@ -183,7 +193,7 @@ function makeSkinnedRoot(rig) {
   });
   armature.add(bones[0]);
 
-  const mesh = new THREE.SkinnedMesh(geometry, new THREE.MeshStandardMaterial({ color: 0xc56a3a }));
+  const mesh = new THREE.SkinnedMesh(geometry, new THREE.MeshStandardMaterial({ color: 0xc56a3a, vertexColors: true }));
   node.add(mesh);
   node.add(armature);
   root.updateMatrixWorld(true);
@@ -306,7 +316,7 @@ describe("Kiln rigging regression", () => {
     );
 
     const recapped = applyTool(scene, "kiln_rig", { id: node.id, bones: 99, name: "Capped rig" });
-    assert.equal(recapped.scene.rigs[0].bones.length, 8);
+    assert.equal(recapped.scene.rigs[0].bones.length, 12);
     assert.equal(recapped.scene.rigs[0].keys.length, 0);
 
     const clamped = sanitizeScene({
@@ -406,6 +416,7 @@ describe("Kiln rigging regression", () => {
       assert.ok(attributes);
       assert.equal(typeof attributes.JOINTS_0, "number");
       assert.equal(typeof attributes.WEIGHTS_0, "number");
+      assert.equal(typeof attributes.COLOR_0, "number");
 
       const joints = readGlbAccessor(glb, attributes.JOINTS_0);
       const weights = readGlbAccessor(glb, attributes.WEIGHTS_0);
@@ -415,6 +426,11 @@ describe("Kiln rigging regression", () => {
       const untouchedOffset = 0;
       assert.deepEqual(joints.slice(untouchedOffset, untouchedOffset + 4), [0, 0, 0, 0]);
       assert.deepEqual(weights.slice(untouchedOffset, untouchedOffset + 4), [1, 0, 0, 0]);
+
+      const exportedColors = readGlbAccessor(glb, attributes.COLOR_0);
+      assert.ok(Math.abs(exportedColors[0] - 0.2) < 0.02);
+      assert.ok(Math.abs(exportedColors[1] - 0.4) < 0.02);
+      assert.ok(Math.abs(exportedColors[2] - 0.6) < 0.02);
 
       const nodeNames = new Set((json.nodes ?? []).map((node) => node.name));
       for (const bone of rig.bones) assert.ok(nodeNames.has(rigging.rigBoneObjectName(rig, bone)));
@@ -435,5 +451,76 @@ describe("Kiln rigging regression", () => {
       URL.createObjectURL = oldCreate;
       URL.revokeObjectURL = oldRevoke;
     }
+  });
+});
+
+describe("Kiln character builder", () => {
+  function soldier(args = {}) {
+    const built = applyTool(defaultScene(), "kiln_add_character", { preset: "soldier", ...args });
+    assert.equal(built.ok, undefined);
+    return built.scene;
+  }
+
+  it("adds one vertex-coloured skinned humanoid with an eleven-bone rig", () => {
+    const scene = soldier();
+    assert.equal(scene.nodes.length, 1);
+    assert.equal(scene.rigs.length, 1);
+    const node = scene.nodes[0];
+    const rig = scene.rigs[0];
+    assert.equal(node.kind, "lowpoly");
+    assert.equal(node.shape, "custom");
+    assert.equal(rig.nodeId, node.id);
+    assert.equal(rig.bones.length, 11);
+    assert.equal(new Set(rig.bones.map((bone) => bone.id)).size, 11);
+    assert.deepEqual(
+      rig.bones.filter((bone) => !bone.parentId).map((bone) => bone.name),
+      ["Hips"],
+    );
+    for (const id of ["head", "armL", "forearmR", "thighL", "shinR"]) {
+      assert.ok(rig.bones.some((bone) => bone.id === id));
+    }
+    assert.equal(node.mesh.colors.length, node.mesh.positions.length);
+    assert.ok(node.mesh.indices.length / 3 > 200);
+    assert.ok(rig.weightOverrides.length > 0);
+  });
+
+  it("keeps colours, bones and painted weights through a round trip", () => {
+    const scene = soldier();
+    const clean = sanitizeScene(JSON.parse(JSON.stringify(scene)));
+    assert.equal(clean.rigs.length, 1);
+    assert.equal(clean.rigs[0].bones.length, 11);
+    assert.equal(clean.nodes[0].mesh.colors.length, clean.nodes[0].mesh.positions.length);
+    assert.equal(clean.rigs[0].weightOverrides.length, scene.rigs[0].weightOverrides.length);
+  });
+
+  it("maps rigid part weights onto the faceted vertex order", () => {
+    const scene = soldier();
+    const node = scene.nodes[0];
+    const rig = scene.rigs[0];
+    const flat = lowpoly.facetMesh(node.mesh);
+    assert.ok(flat.colors);
+    const facetCount = flat.positions.length / 3;
+    assert.equal(flat.colors.length, facetCount * 3);
+    const sourceIndex = node.mesh.indices[0] * 3;
+    for (let channel = 0; channel < 3; channel += 1) {
+      assert.ok(Math.abs(flat.colors[channel] - node.mesh.colors[sourceIndex + channel]) < 1e-6);
+    }
+    const boneIds = new Set(rig.bones.map((bone) => bone.id));
+    for (const override of rig.weightOverrides) {
+      assert.ok(override.vertex >= 0 && override.vertex < facetCount);
+      assert.equal(override.boneIds.length, 1);
+      assert.ok(boneIds.has(override.boneIds[0]));
+      assert.deepEqual(override.weights, [1]);
+    }
+  });
+
+  it("scales the body with height and build", () => {
+    const scene = soldier({ height: 2.2, build: 1.2 });
+    const positions = scene.nodes[0].mesh.positions;
+    const ys = positions.filter((_, index) => index % 3 === 1);
+    const xs = positions.filter((_, index) => index % 3 === 0);
+    assert.ok(Math.abs(Math.min(...ys)) < 1e-6);
+    assert.ok(Math.abs(Math.max(...ys) - Math.min(...ys) - 2.2) < 0.08);
+    assert.ok(Math.max(...xs) - Math.min(...xs) > 0.7);
   });
 });

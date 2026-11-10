@@ -271,7 +271,7 @@ export function defaultAnimation(): AnimationDoc {
 }
 
 export const MAX_RIGS = 12;
-export const MAX_RIG_BONES = 8;
+export const MAX_RIG_BONES = 12;
 export const MAX_RIG_KEYS = 64;
 
 export type RigBone = {
