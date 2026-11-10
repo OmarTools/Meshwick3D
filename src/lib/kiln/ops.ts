@@ -249,7 +249,7 @@ function seatPiece(mesh: SceneNode["mesh"], node: SceneNode): { mesh: NonNullabl
   };
 }
 
-type Scatter = { origin: Vec3; spread: number; spin: number; seed: number };
+type Scatter = { origin: Vec3; spread: number; spin: number; seed: number; settle: boolean; tilt: number };
 
 function seededRandom(seed: number): () => number {
   let state = (Math.round(seed) || 1) >>> 0;
@@ -257,6 +257,19 @@ function seededRandom(seed: number): () => number {
     state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
     return state / 0x100000000;
   };
+}
+
+/** Lowest point of a rotated, scaled mesh relative to its node origin. */
+function lowestPoint(mesh: PolyMesh, rotation: Vec3, scale: Vec3): number {
+  let lowest = Infinity;
+  for (let i = 0; i + 2 < mesh.positions.length; i += 3) {
+    const turned = rotateEuler(
+      [mesh.positions[i] * scale[0], mesh.positions[i + 1] * scale[1], mesh.positions[i + 2] * scale[2]],
+      rotation,
+    );
+    if (turned[1] < lowest) lowest = turned[1];
+  }
+  return lowest;
 }
 
 function meshCentre(mesh: PolyMesh): Vec3 {
@@ -323,6 +336,16 @@ function replaceWithPieces(
         rotation[1] + (random() * 2 - 1) * scatter.spin,
         rotation[2] + (random() * 2 - 1) * scatter.spin,
       ];
+      if (scatter.settle) {
+        // Tip the shard, then drop it until its lowest point touches the ground.
+        rotation = [
+          rotation[0] + (random() * 2 - 1) * scatter.tilt,
+          rotation[1],
+          rotation[2] + (random() * 2 - 1) * scatter.tilt,
+        ];
+        const lowest = lowestPoint(seated.mesh, rotation, node.scale);
+        if (Number.isFinite(lowest)) position = [position[0], -lowest, position[2]];
+      }
     }
     return {
       ...node,
@@ -535,9 +558,11 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
       if ("error" in result) return { scene, note: result.error, ok: false };
       const spread = typeof args.spread === "number" ? Math.min(4, Math.max(0, args.spread)) : 0;
       const spin = typeof args.spin === "number" ? Math.min(180, Math.max(0, args.spin)) : 0;
+      const settle = args.settle === true;
+      const tilt = typeof args.tilt === "number" ? Math.min(85, Math.max(0, args.tilt)) : 25;
       const scatter: Scatter | null =
-        spread > 0 || spin > 0
-          ? { origin: meshCentre(mesh), spread, spin, seed: typeof args.seed === "number" ? args.seed : 7 }
+        spread > 0 || spin > 0 || settle
+          ? { origin: meshCentre(mesh), spread, spin, seed: typeof args.seed === "number" ? args.seed : 7, settle, tilt }
           : null;
       return replaceWithPieces(scene, node, result.pieces, "shatter", args.dropRig === true, scatter);
     }

@@ -2,6 +2,7 @@ import { after, before, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import path from "node:path";
 import { createServer } from "vite";
+import * as THREE from "three";
 
 let server;
 let fracture;
@@ -236,6 +237,40 @@ describe("Kiln fracture scene integration", () => {
       assert.deepEqual(again.scene.nodes[i].position, after);
       assert.deepEqual(again.scene.nodes[i].rotation, blown.scene.nodes[i].rotation);
     }
+  });
+
+  it("settles scattered shards onto the ground", () => {
+    const added = addBox();
+    const id = added.scene.nodes[0].id;
+    const result = applyTool(added.scene, "kiln_shatter", { id, pieces: 5, spread: 0.3, spin: 15, settle: true, seed: 3 });
+    assert.ok(result.ok !== false, result.note);
+    assert.equal(result.scene.nodes.length, 5);
+    const euler = new THREE.Euler();
+    const matrix = new THREE.Matrix4();
+    const point = new THREE.Vector3();
+    for (const piece of result.scene.nodes) {
+      euler.set(
+        (piece.rotation[0] * Math.PI) / 180,
+        (piece.rotation[1] * Math.PI) / 180,
+        (piece.rotation[2] * Math.PI) / 180,
+        "XYZ",
+      );
+      matrix.makeRotationFromEuler(euler);
+      let lowest = Infinity;
+      for (let i = 0; i < piece.mesh.positions.length; i += 3) {
+        point
+          .set(piece.mesh.positions[i] * piece.scale[0], piece.mesh.positions[i + 1] * piece.scale[1], piece.mesh.positions[i + 2] * piece.scale[2])
+          .applyMatrix4(matrix);
+        lowest = Math.min(lowest, point.y);
+      }
+      assert.ok(Math.abs(piece.position[1] + lowest) < 1e-6, "each shard rests on y=0");
+      assert.ok(Math.abs(piece.rotation[0]) > 1e-6 || Math.abs(piece.rotation[2]) > 1e-6, "settling tips the shard");
+    }
+    const again = applyTool(added.scene, "kiln_shatter", { id, pieces: 5, spread: 0.3, spin: 15, settle: true, seed: 3 });
+    assert.deepEqual(
+      again.scene.nodes.map((piece) => piece.position),
+      result.scene.nodes.map((piece) => piece.position),
+    );
   });
 
   it("refuses a rigged mesh until the rig is dropped", () => {

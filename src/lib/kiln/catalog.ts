@@ -177,7 +177,7 @@ export const TOOLS: ToolSpec[] = [
   {
     name: "kiln_shatter",
     description:
-      "Break a lowpoly or character mesh into 2-12 closed shards that keep the node's material and vertex colours. styles: radial (wedges around the centre, like a hammer blow), slab (parallel slices along axis), voronoi (seeded cells). spread throws the shards outward in metres and spin rotates each one by up to that many degrees; seed repeats the layout. The source node is replaced by numbered pieces. Rigged meshes need dropRig.",
+      "Break a lowpoly or character mesh into 2-12 closed shards that keep the node's material and vertex colours. styles: radial (wedges around the centre, like a hammer blow), slab (parallel slices along axis), voronoi (seeded cells). spread throws the shards outward in metres, spin rotates each one by up to that many degrees, and settle tips each shard onto the ground so a break reads as rubble; seed repeats the layout. The source node is replaced by numbered pieces. Rigged meshes need dropRig.",
     inputSchema: {
       type: "object",
       properties: {
@@ -188,6 +188,8 @@ export const TOOLS: ToolSpec[] = [
         seed: { type: "number", description: "Layout and scatter seed. Default 7." },
         spread: { type: "number", description: "Metres each shard is thrown outward from its origin. Default 0, which leaves the pieces in place." },
         spin: { type: "number", description: "Degrees of random rotation per shard. Default 0." },
+        settle: { type: "boolean", description: "Tip each shard and drop it until its lowest point touches y=0. Default false." },
+        tilt: { type: "number", description: "Degrees of random tip applied when settling, 0 to 85. Default 25." },
         cap: { type: "boolean", description: "Close each shard's cut faces. Default true." },
         dropRig: { type: "boolean", description: "Remove a rig on the source node before shattering." },
       },
