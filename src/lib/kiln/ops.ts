@@ -249,6 +249,30 @@ function seatPiece(mesh: SceneNode["mesh"], node: SceneNode): { mesh: NonNullabl
   };
 }
 
+type Scatter = { origin: Vec3; spread: number; spin: number; seed: number };
+
+function seededRandom(seed: number): () => number {
+  let state = (Math.round(seed) || 1) >>> 0;
+  return () => {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+    return state / 0x100000000;
+  };
+}
+
+function meshCentre(mesh: PolyMesh): Vec3 {
+  const min: Vec3 = [Infinity, Infinity, Infinity];
+  const max: Vec3 = [-Infinity, -Infinity, -Infinity];
+  for (let i = 0; i + 2 < mesh.positions.length; i += 3) {
+    for (let axis = 0; axis < 3; axis += 1) {
+      const value = mesh.positions[i + axis];
+      if (value < min[axis]) min[axis] = value;
+      if (value > max[axis]) max[axis] = value;
+    }
+  }
+  if (!Number.isFinite(min[0])) return [0, 0, 0];
+  return [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2];
+}
+
 /** Replace one mesh node with the pieces a cut or shatter produced. */
 function replaceWithPieces(
   scene: SceneDoc,
@@ -256,6 +280,7 @@ function replaceWithPieces(
   pieces: SceneNode["mesh"][],
   kind: "cut" | "shatter",
   dropRig: boolean,
+  scatter: Scatter | null,
 ): ApplyResult {
   const shaped = pieces.filter((piece): piece is NonNullable<SceneNode["mesh"]> => Boolean(piece && piece.indices.length >= 3));
   if (shaped.length === 0) return { scene, note: `${node.name}: ${kind} produced no pieces`, ok: false };
@@ -264,12 +289,41 @@ function replaceWithPieces(
   }
   if (scene.nodes.length - 1 + shaped.length > NODE_CAP) return { scene, note: `node cap reached (${NODE_CAP})`, ok: false };
   const used = new Set(scene.nodes.map((item) => item.id));
+  const random = scatter ? seededRandom(scatter.seed) : null;
   const created: SceneNode[] = shaped.map((piece, index) => {
     let id = nid();
     while (used.has(id)) id = nid();
     used.add(id);
     const seated = seatPiece(piece, node);
     const suffix = kind === "cut" ? (index === 0 ? "A" : "B") : String(index + 1);
+    let position: Vec3 = seated.position;
+    let rotation: Vec3 = node.rotation;
+    if (scatter && random) {
+      // Push each shard away from where its cell sat in the source mesh.
+      const centre = meshCentre(seated.mesh);
+      const delta: Vec3 = [
+        (centre[0] - scatter.origin[0]) * node.scale[0],
+        (centre[1] - scatter.origin[1]) * node.scale[1],
+        (centre[2] - scatter.origin[2]) * node.scale[2],
+      ];
+      const world = rotateEuler(delta, node.rotation);
+      const length = Math.hypot(world[0], world[1], world[2]);
+      const push = scatter.spread * (0.55 + random() * 0.9);
+      if (length > 1e-5) {
+        position = [
+          position[0] + (world[0] / length) * push,
+          position[1] + (world[1] / length) * push,
+          position[2] + (world[2] / length) * push,
+        ];
+      } else {
+        position = [position[0] + (random() - 0.5) * push, position[1] + random() * push, position[2] + (random() - 0.5) * push];
+      }
+      rotation = [
+        rotation[0] + (random() * 2 - 1) * scatter.spin,
+        rotation[1] + (random() * 2 - 1) * scatter.spin,
+        rotation[2] + (random() * 2 - 1) * scatter.spin,
+      ];
+    }
     return {
       ...node,
       id,
@@ -278,7 +332,8 @@ function replaceWithPieces(
       params: {},
       pivot: [0, 0, 0],
       mesh: seated.mesh,
-      position: seated.position,
+      position,
+      rotation,
     };
   });
   const groups = pruneGroups(
@@ -460,7 +515,7 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
         cap: args.cap !== false,
       });
       if ("error" in result) return { scene, note: result.error, ok: false };
-      return replaceWithPieces(scene, node, result.pieces, "cut", args.dropRig === true);
+      return replaceWithPieces(scene, node, result.pieces, "cut", args.dropRig === true, null);
     }
     case "kiln_shatter": {
       const node = find(scene, args.id);
@@ -478,7 +533,13 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
         cap: args.cap !== false,
       });
       if ("error" in result) return { scene, note: result.error, ok: false };
-      return replaceWithPieces(scene, node, result.pieces, "shatter", args.dropRig === true);
+      const spread = typeof args.spread === "number" ? Math.min(4, Math.max(0, args.spread)) : 0;
+      const spin = typeof args.spin === "number" ? Math.min(180, Math.max(0, args.spin)) : 0;
+      const scatter: Scatter | null =
+        spread > 0 || spin > 0
+          ? { origin: meshCentre(mesh), spread, spin, seed: typeof args.seed === "number" ? args.seed : 7 }
+          : null;
+      return replaceWithPieces(scene, node, result.pieces, "shatter", args.dropRig === true, scatter);
     }
     case "kiln_animate": {
       const node = find(scene, args.id);

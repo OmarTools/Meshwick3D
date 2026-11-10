@@ -219,6 +219,25 @@ describe("Kiln fracture scene integration", () => {
     assert.ok(group.nodeIds.every((id) => result.scene.nodes.some((item) => item.id === id)));
   });
 
+  it("throws shards outward and spins them when asked", () => {
+    const added = addBox();
+    const id = added.scene.nodes[0].id;
+    const still = applyTool(added.scene, "kiln_shatter", { id, pieces: 4 });
+    const blown = applyTool(added.scene, "kiln_shatter", { id, pieces: 4, spread: 0.3, spin: 20, seed: 5 });
+    const again = applyTool(added.scene, "kiln_shatter", { id, pieces: 4, spread: 0.3, spin: 20, seed: 5 });
+    assert.ok(still.ok !== false && blown.ok !== false && again.ok !== false);
+    assert.equal(still.scene.nodes.length, 4);
+    for (let i = 0; i < still.scene.nodes.length; i += 1) {
+      const before = still.scene.nodes[i].position;
+      const after = blown.scene.nodes[i].position;
+      const moved = Math.hypot(after[0] - before[0], after[1] - before[1], after[2] - before[2]);
+      assert.ok(moved > 0.05, `shard ${i} should move, moved ${moved}`);
+      assert.notDeepEqual(blown.scene.nodes[i].rotation, still.scene.nodes[i].rotation);
+      assert.deepEqual(again.scene.nodes[i].position, after);
+      assert.deepEqual(again.scene.nodes[i].rotation, blown.scene.nodes[i].rotation);
+    }
+  });
+
   it("refuses a rigged mesh until the rig is dropped", () => {
     const added = applyTool(defaultScene(), "kiln_add_character", {});
     const node = added.scene.nodes[0];

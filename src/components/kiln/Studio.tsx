@@ -1448,7 +1448,7 @@ function SculptPanel({ node }: { node: SceneNode }) {
       </div>
       <div className="row-actions">
         <button type="button" className="btn" onClick={() => fracture("kiln_cut", { axis: "y" })}>Cut Y</button>
-        <button type="button" className="btn" onClick={() => fracture("kiln_shatter", { pieces: 6, style: "radial" })}>Shatter</button>
+        <button type="button" className="btn" onClick={() => fracture("kiln_shatter", { pieces: 6, style: "radial", spread: 0.08, spin: 18 })}>Shatter</button>
       </div>
       <p className="muted">{tris.toLocaleString()} tris · {note || "Edits this mesh in place. Undo restores the previous shape."}</p>
     </>
