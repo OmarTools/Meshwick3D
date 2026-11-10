@@ -35,6 +35,8 @@ queued items are the remaining planned slices.
       shards onto the ground
 - [x] **Preset editing** — sculpt and fracture edit low-poly presets in place by
       materialising their mesh back into the scene
+- [x] **Explode and merge** — `kiln_explode` splits by islands or faces and
+      `kiln_merge` welds meshes back together with their transforms baked in
 - [x] **Material library** — carbon fibre, brushed metal, sci-fi plating, and
       weathered metal procedural textures (alongside the existing 13)
 - [x] **Primitives** — ring (flat annulus with `inner`) and dodecahedron
@@ -104,8 +106,9 @@ relief, voxel, voxel-stack, contour, lowpoly, times flags.
       target, with boundary penalties so silhouettes survive
 - [ ] Auto-build LOD levels with decimate, so a detail set is generated from
       geometry rather than assembled by hand
-- [ ] Standalone `kiln_explode` — face or island separation for diagrams,
-      reassemblable (scatter already covers radial debris)
+- [x] Standalone `kiln_explode` — island or per-face separation with a seeded
+      outward distance, paired with `kiln_merge` for reassembly (scatter already
+      covers radial debris)
 
 ### Destruction
 

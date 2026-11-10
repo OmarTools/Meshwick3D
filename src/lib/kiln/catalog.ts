@@ -1,5 +1,6 @@
 import { ANIMATION_PROPERTIES, ENVIRONMENTS, EXTRUDES, KITS, LATHES, MAX_LODS, MAX_LOD_LEVELS, MAX_RIG_BONES, MAX_RIGS, NODE_CAP, PRIMITIVES, RECIPES, TEXTURES } from "./types";
 import { IMAGE_MODES } from "./image-mesh";
+import { EXPLODE_MODES } from "./explode";
 import { LOWPOLY, MAX_POLY_TRIANGLES, MAX_POLY_VERTICES } from "./lowpoly";
 import { SCULPT_OPS } from "./sculpt";
 import { SHADERS } from "./shaders";
@@ -186,6 +187,36 @@ export const TOOLS: ToolSpec[] = [
         dither: { type: "boolean", description: "Mix the two nearest swatches. Default false." },
       },
       required: ["id", "colors"],
+    },
+  },
+  {
+    name: "kiln_explode",
+    description:
+      "Split a mesh into loose pieces without breaking the geometry apart physically. islands separates disconnected vertex graphs (real seams), while faces detaches every triangle, which suits exploded technical views of a single shell. distance pushes each piece away from the mesh centre in metres; keep it at 0 to separate the pieces in place. Pass dropRig to explode a rigged character, which discards the rig.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "string" },
+        mode: { type: "string", enum: [...EXPLODE_MODES], description: "Defaults to islands." },
+        distance: { type: "number", description: "Metres each piece moves outward, 0 to 2. Default 0.25." },
+        seed: { type: "number", description: "Repeatable spread and jitter. Default 5." },
+        max: { type: "number", description: "Piece budget, 1 to 48. Default 48." },
+        dropRig: { type: "boolean", description: "Discard the node's rig instead of refusing." },
+      },
+      required: ["id"],
+    },
+  },
+  {
+    name: "kiln_merge",
+    description:
+      "Weld two or more lowpoly or character meshes into one. Each node's position, rotation, and scale is baked into its vertices, and vertex colours are carried over (the first material's colour fills any mesh without colours). The source nodes are replaced by a single mesh at the origin, so an exploded diagram can be reassembled.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        ids: { type: "array", items: { type: "string" }, description: "Two or more node ids." },
+        name: { type: "string", description: "Name for the merged mesh." },
+      },
+      required: ["ids"],
     },
   },
   {
@@ -611,6 +642,7 @@ export const SERVER_INSTRUCTIONS = [
   "kiln_add_character builds a finished procedural humanoid - helmet, goggles, chest rig, pouches, pack, boots, slung rifle - as one vertex-coloured skinned mesh with an 11-bone armature, ready to pose and animate. Use it instead of stacking boxes when the brief asks for a person, soldier, guard, or other humanoid.",
   "kiln_png_3d turns a PNG data URL into a vertex-coloured mesh: relief, flat, balloon, voxel, and voxel-stack modes, with alpha cutting, erosion, resolution, size, and thickness. It decodes PNG itself, so pass a data URL (data:image/png;base64,...) rather than a file path.",
   "kiln_displace applies a PNG height field to an existing mesh along its normals or up Y (planar XZ projection, amount in metres), and kiln_palette snaps vertex colours to a hex palette with optional dithering. Both keep vertex order, so rigs and painted weights survive.",
+  "kiln_explode splits one mesh into loose pieces by connected islands or by individual faces, with a repeatable outward distance. kiln_merge welds two or more meshes back into one, baking their transforms, so an exploded diagram can be reassembled without rebuilding it.",
   "kiln_sculpt reshapes an existing lowpoly or character mesh in place: subdivide, smooth, inflate or deflate, bend, taper, twist, spherify, and crumple. Rigs survive every op, but subdivide resets painted weights to automatic, so paint after subdividing.",
   "kiln_cut slices one mesh into two capped pieces along a plane, and kiln_shatter breaks it into 2-12 shards with radial, slab, or voronoi cells; spread and spin throw and turn the shards so a break reads as debris. Both replace the source node with transformed copies that keep its material, rotation, scale, and vertex colours; pass dropRig to fracture a rigged character, which discards its rig.",
   "Rigging binds one built-in mesh node to an automatic vertical bone chain: kiln_rig chooses 2-12 bones. Imported models, kits, and planes are not riggable. kiln_pose rotates a bone by id/name/index; pass time to create a pose key and bone animation, or omit time for a rest pose. GLB export carries the skinned mesh, skeleton, vertex colours, and quaternion bone tracks.",

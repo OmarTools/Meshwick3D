@@ -5,10 +5,11 @@ import { buildCharacter, isCharacter } from "./character";
 import { cutMesh, isShatterStyle, shatterMesh } from "./fracture";
 import { imageToMesh, isImageMode } from "./image-mesh";
 import { displaceMesh, paletteMesh } from "./image-ops";
+import { explodeMesh, isExplodeMode, mergeMeshes } from "./explode";
 import { isSculptOp, sculptMesh } from "./sculpt";
 import { buildRecipe } from "./recipes";
 import { KIT_MATERIAL } from "./kits";
-import { LOWPOLY_LOOK, isLowpoly, lowpolyMesh, parseCustomMesh, type PolyMesh } from "./lowpoly";
+import { LOWPOLY_LOOK, MAX_POLY_TRIANGLES, MAX_POLY_VERTICES, isLowpoly, lowpolyMesh, parseCustomMesh, type PolyMesh } from "./lowpoly";
 import { withPivot } from "./pivot";
 import { canRigNode, createDefaultRig, updateRigPose } from "./rigging";
 import { isShader } from "./shaders";
@@ -110,6 +111,14 @@ function groupHeight(groups: readonly SceneGroup[], groupId: string, seen = new 
     if (child.parentId === groupId) height = Math.max(height, 1 + groupHeight(groups, child.id, seen));
   }
   return height;
+}
+
+function rgbOf(hex: string): Vec3 {
+  const raw = hex.trim().replace(/^#/, "");
+  const full = raw.length === 3 ? raw.split("").map((char) => char + char).join("") : raw.padEnd(6, "0").slice(0, 6);
+  const value = Number.parseInt(full, 16);
+  if (!Number.isFinite(value)) return [0.8, 0.8, 0.8];
+  return [((value >> 16) & 255) / 255, ((value >> 8) & 255) / 255, (value & 255) / 255];
 }
 
 function cleanName(value: unknown, fallback: string): string {
@@ -565,6 +574,99 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
           nodes: scene.nodes.map((item) => (item.id === node.id ? { ...item, shape: "custom", params: {}, mesh: snapped.mesh } : item)),
         },
         note: `${node.name}: vertex colours snapped to ${snapped.used} of ${args.colors.length} palette colours`,
+      };
+    }
+    case "kiln_explode": {
+      const node = find(scene, args.id);
+      if (!node) return { scene, note: "node not found", ok: false };
+      const mesh = meshOf(node);
+      if (!mesh) return { scene, note: "explode needs a lowpoly or character mesh", ok: false };
+      const rig = scene.rigs.find((item) => item.nodeId === node.id);
+      if (rig && args.dropRig !== true) {
+        return { scene, note: "explode would break the rig; pass dropRig true to split it anyway", ok: false };
+      }
+      const mode = typeof args.mode === "string" && isExplodeMode(args.mode) ? args.mode : "islands";
+      const built = explodeMesh(mesh, {
+        mode,
+        distance: typeof args.distance === "number" ? args.distance : undefined,
+        seed: typeof args.seed === "number" ? args.seed : undefined,
+        max: typeof args.max === "number" ? args.max : undefined,
+      });
+      if ("error" in built) return { scene, note: built.error, ok: false };
+      if (scene.nodes.length - 1 + built.pieces.length > NODE_CAP) {
+        return { scene, note: `exploding into ${built.pieces.length} pieces would exceed the node cap (${NODE_CAP})`, ok: false };
+      }
+      const pieces: SceneNode[] = built.pieces.map((piece, index) => {
+        const local: Vec3 = [
+          piece.offset[0] * node.scale[0],
+          piece.offset[1] * node.scale[1],
+          piece.offset[2] * node.scale[2],
+        ];
+        const turned = rotateEuler(local, node.rotation);
+        return {
+          ...node,
+          id: nid(),
+          name: `${node.name} ${index + 1}`.slice(0, 48),
+          shape: "custom",
+          params: {},
+          pivot: [0, 0, 0],
+          mesh: piece.mesh,
+          position: [node.position[0] + turned[0], node.position[1] + turned[1], node.position[2] + turned[2]],
+        };
+      });
+      const at = scene.nodes.findIndex((item) => item.id === node.id);
+      const nodes = [...scene.nodes.slice(0, at), ...pieces, ...scene.nodes.slice(at + 1)];
+      const groups = pruneGroups(
+        scene.groups.map((item) => ({ ...item, nodeIds: item.nodeIds.filter((nodeId) => nodeId !== node.id) })),
+      );
+      const rigs = scene.rigs.filter((item) => item.nodeId !== node.id);
+      return {
+        scene: { ...scene, nodes, groups, rigs },
+        note: `${node.name}: exploded into ${pieces.length} ${mode === "faces" ? "faces" : "islands"}${args.distance === 0 ? " in place" : ""}`,
+      };
+    }
+    case "kiln_merge": {
+      const ids = Array.isArray(args.ids) ? args.ids.filter((value): value is string => typeof value === "string") : [];
+      const targets = scene.nodes.filter((node) => ids.includes(node.id) && node.mesh);
+      if (targets.length < 2) return { scene, note: "kiln_merge needs two or more meshes", ok: false };
+      const merged = mergeMeshes(
+        targets.map((node) => ({
+          mesh: node.mesh as PolyMesh,
+          position: node.position,
+          rotation: node.rotation,
+          scale: node.scale,
+          color: rgbOf(node.material.color),
+        })),
+      );
+      const verts = merged.positions.length / 3;
+      const tris = merged.indices.length / 3;
+      if (verts > MAX_POLY_VERTICES || tris > MAX_POLY_TRIANGLES) {
+        return { scene, note: `merging would need ${verts} vertices and ${tris} triangles; the caps are ${MAX_POLY_VERTICES} and ${MAX_POLY_TRIANGLES}`, ok: false };
+      }
+      const first = targets[0];
+      const node: SceneNode = {
+        id: nid(),
+        name: cleanName(args.name, `${first.name} merged`),
+        kind: "lowpoly",
+        shape: "custom",
+        params: {},
+        position: [0, 0, 0],
+        rotation: [0, 0, 0],
+        scale: [1, 1, 1],
+        pivot: [0, 0, 0],
+        material: first.material,
+        visible: true,
+        mesh: merged,
+      };
+      const removed = new Set(targets.map((item) => item.id));
+      const nodes = [...scene.nodes.filter((item) => !removed.has(item.id)), node];
+      const groups = pruneGroups(
+        scene.groups.map((item) => ({ ...item, nodeIds: item.nodeIds.filter((nodeId) => !removed.has(nodeId)) })),
+      );
+      const rigs = scene.rigs.filter((item) => !removed.has(item.nodeId));
+      return {
+        scene: { ...scene, nodes, groups, rigs },
+        note: `merged ${targets.length} meshes into ${tris} tris`,
       };
     }
     case "kiln_sculpt": {

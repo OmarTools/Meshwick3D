@@ -1318,6 +1318,14 @@ function MultiInspector({ ids, onNote }: { ids: string[]; onNote: (text: string)
         <button type="button" className="btn" onClick={() => run("kiln_ground", { ids }, false)}>
           Ground
         </button>
+        <button
+          type="button"
+          className="btn"
+          disabled={ids.length < 2}
+          onClick={() => run("kiln_merge", { ids, name: `${name} merged` }, false)}
+        >
+          Merge
+        </button>
         <button type="button" className="btn danger" onClick={() => run("kiln_delete", { ids }, true)}>
           <Trash2 /> Delete
         </button>
@@ -1501,6 +1509,7 @@ function SculptPanel({ node }: { node: SceneNode }) {
       <div className="row-actions">
         <button type="button" className="btn" onClick={() => fracture("kiln_cut", { axis: "y" })}>Cut Y</button>
         <button type="button" className="btn" onClick={() => fracture("kiln_shatter", { pieces: 6, style: "radial", spread: 0.08, spin: 18, settle: true })}>Shatter</button>
+        <button type="button" className="btn" onClick={() => fracture("kiln_explode", { mode: "islands", distance: 0.2 })}>Explode</button>
       </div>
       <p className="muted">{tris.toLocaleString()} tris · {note || "Edits this mesh in place. Undo restores the previous shape."}</p>
     </>
