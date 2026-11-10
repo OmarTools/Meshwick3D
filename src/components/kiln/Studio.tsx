@@ -1411,6 +1411,11 @@ function SculptPanel({ node }: { node: SceneNode }) {
     if (result.ok !== false) useKiln.getState().commit(result.scene, node.id);
     setNote(result.note);
   };
+  const fracture = (tool: string, extra: Record<string, unknown> = {}) => {
+    const result = applyTool(useKiln.getState().scene, tool, { id: node.id, ...extra });
+    if (result.ok !== false) useKiln.getState().commit(result.scene, null);
+    setNote(result.note);
+  };
   return (
     <>
       <p className="kicker">SCULPT</p>
@@ -1441,6 +1446,10 @@ function SculptPanel({ node }: { node: SceneNode }) {
       <div className="row-actions">
         <button type="button" className="btn" onClick={() => run("spherify", { amount: 0.35 })}>Spherify</button>
         <button type="button" className="btn" onClick={() => run("crumple", { amount: 0.02 })}>Crumple</button>
+      </div>
+      <div className="row-actions">
+        <button type="button" className="btn" onClick={() => fracture("kiln_cut", { axis: "y" })}>Cut Y</button>
+        <button type="button" className="btn" onClick={() => fracture("kiln_shatter", { pieces: 6, style: "radial" })}>Shatter</button>
       </div>
       <p className="muted">{tris.toLocaleString()} tris · {note || "Edits this mesh in place. Undo restores the previous shape."}</p>
     </>

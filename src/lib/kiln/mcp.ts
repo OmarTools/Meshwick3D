@@ -141,6 +141,8 @@ const MUTATORS = new Set([
   "kiln_add_lowpoly",
   "kiln_add_character",
   "kiln_sculpt",
+  "kiln_cut",
+  "kiln_shatter",
   "kiln_set_transform",
   "kiln_set_material",
   "kiln_set_shader",

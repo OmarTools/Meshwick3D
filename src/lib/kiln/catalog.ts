@@ -159,6 +159,40 @@ export const TOOLS: ToolSpec[] = [
     },
   },
   {
+    name: "kiln_cut",
+    description:
+      "Slice a lowpoly or character mesh along a flat plane into two closed pieces that keep the node's transform, material and vertex colours. axis is the plane normal (x, y or z, default y), offset shifts it in metres from the mesh centre, and cap closes the cut face. The source node is replaced by '<name> A' and '<name> B'. Rigged meshes need dropRig.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "string" },
+        axis: { type: "string", enum: ["x", "y", "z"], description: "Plane normal. Default y." },
+        offset: { type: "number", description: "Metres from the mesh centre along the axis. Default 0." },
+        cap: { type: "boolean", description: "Close the cut face. Default true." },
+        dropRig: { type: "boolean", description: "Remove a rig on the source node before cutting." },
+      },
+      required: ["id"],
+    },
+  },
+  {
+    name: "kiln_shatter",
+    description:
+      "Break a lowpoly or character mesh into 2-12 closed shards that keep the node's transform, material and vertex colours. styles: radial (wedges around the centre, like a hammer blow), slab (parallel slices along axis), voronoi (seeded cells). seed repeats a voronoi layout. The source node is replaced by numbered pieces. Rigged meshes need dropRig.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "string" },
+        pieces: { type: "number", description: "Shard count, 2 to 12. Default 6." },
+        style: { type: "string", enum: ["radial", "slab", "voronoi"], description: "Defaults to radial." },
+        axis: { type: "string", enum: ["x", "y", "z"], description: "Shatter axis. Default y." },
+        seed: { type: "number", description: "Voronoi layout seed. Default 7." },
+        cap: { type: "boolean", description: "Close each shard's cut faces. Default true." },
+        dropRig: { type: "boolean", description: "Remove a rig on the source node before shattering." },
+      },
+      required: ["id"],
+    },
+  },
+  {
     name: "kiln_set_transform",
     description: "Move, rotate (degrees), or scale a node by id.",
     inputSchema: { type: "object", properties: { id: { type: "string" }, position: vec, rotation: vec, scale: vec }, required: ["id"] },
@@ -517,6 +551,7 @@ export const SERVER_INSTRUCTIONS = [
   "LOD sets combine existing meshes into distance-switched detail levels: kiln_create_lod takes ids ordered highest to lowest and optional distances in meters. Kiln renders one active level, selecting a level previews it, and GLB export writes an MSFT_lod chain. kiln_update_lod tunes names/distances; kiln_delete_lod unlinks without deleting meshes.",
   "kiln_add_character builds a finished procedural humanoid - helmet, goggles, chest rig, pouches, pack, boots, slung rifle - as one vertex-coloured skinned mesh with an 11-bone armature, ready to pose and animate. Use it instead of stacking boxes when the brief asks for a person, soldier, guard, or other humanoid.",
   "kiln_sculpt reshapes an existing lowpoly or character mesh in place: subdivide, smooth, inflate or deflate, bend, taper, twist, spherify, and crumple. Rigs survive every op, but subdivide resets painted weights to automatic, so paint after subdividing.",
+  "kiln_cut slices one mesh into two capped pieces along a plane, and kiln_shatter breaks it into 2-12 shards with radial, slab, or voronoi cells. Both replace the source node with transformed copies that keep its material, rotation, scale, and vertex colours; pass dropRig to fracture a rigged character, which discards its rig.",
   "Rigging binds one built-in mesh node to an automatic vertical bone chain: kiln_rig chooses 2-12 bones. Imported models, kits, and planes are not riggable. kiln_pose rotates a bone by id/name/index; pass time to create a pose key and bone animation, or omit time for a rest pose. GLB export carries the skinned mesh, skeleton, vertex colours, and quaternion bone tracks.",
   "kiln_animate keys node transforms and material color or opacity at a time in seconds. Add at least two keys at different times for motion. Transform tracks export in the glTF; material tracks preview in Kiln. The timeline in the Inspector plays and scrubs the clip.",
   `Game shaders (material.shader or kiln_set_shader): ${SHADER_IDS.filter((id) => id !== "lit").join(", ")}. lit is ordinary PBR.`,

@@ -2,6 +2,7 @@ import { addKeyframe, pruneAnimation } from "./animation";
 import { boundsSize, nodeWorldBox } from "./bounds";
 import { aimCamera } from "./camera";
 import { buildCharacter, isCharacter } from "./character";
+import { cutMesh, isShatterStyle, shatterMesh } from "./fracture";
 import { isSculptOp, sculptMesh } from "./sculpt";
 import { buildRecipe } from "./recipes";
 import { KIT_MATERIAL } from "./kits";
@@ -200,6 +201,97 @@ function mapNode(scene: SceneDoc, id: string, fn: (node: SceneNode) => SceneNode
   return { ...scene, nodes: scene.nodes.map((node) => (node.id === id ? fn(node) : node)) };
 }
 
+/** three's XYZ Euler rotation, matching how the viewport places a node. */
+function rotateEuler(v: Vec3, degrees: Vec3): Vec3 {
+  const [rx, ry, rz] = degrees.map((d) => (d * Math.PI) / 180);
+  const a = Math.cos(rx);
+  const b = Math.sin(rx);
+  const c = Math.cos(ry);
+  const d = Math.sin(ry);
+  const e = Math.cos(rz);
+  const f = Math.sin(rz);
+  const m00 = c * e;
+  const m01 = -c * f;
+  const m02 = d;
+  const m10 = a * f + b * e * d;
+  const m11 = a * e - b * f * d;
+  const m12 = -b * c;
+  const m20 = b * f - a * e * d;
+  const m21 = b * e + a * f * d;
+  const m22 = a * c;
+  return [
+    m00 * v[0] + m01 * v[1] + m02 * v[2],
+    m10 * v[0] + m11 * v[1] + m12 * v[2],
+    m20 * v[0] + m21 * v[1] + m22 * v[2],
+  ];
+}
+
+/**
+ * Scene loading re-drops every custom mesh onto y=0, so seat a piece locally and
+ * move its node by the same amount to keep the break where the user made it.
+ */
+function seatPiece(mesh: SceneNode["mesh"], node: SceneNode): { mesh: NonNullable<SceneNode["mesh"]>; position: Vec3 } {
+  if (!mesh) return { mesh: { positions: [], indices: [] }, position: node.position };
+  let minY = Infinity;
+  for (let i = 1; i < mesh.positions.length; i += 3) if (mesh.positions[i] < minY) minY = mesh.positions[i];
+  if (!Number.isFinite(minY) || Math.abs(minY) < 1e-6) return { mesh, position: node.position };
+  const offset = rotateEuler([0, minY * node.scale[1], 0], node.rotation);
+  return {
+    mesh: { ...mesh, positions: mesh.positions.map((value, i) => (i % 3 === 1 ? value - minY : value)) },
+    position: [node.position[0] + offset[0], node.position[1] + offset[1], node.position[2] + offset[2]],
+  };
+}
+
+/** Replace one mesh node with the pieces a cut or shatter produced. */
+function replaceWithPieces(
+  scene: SceneDoc,
+  node: SceneNode,
+  pieces: SceneNode["mesh"][],
+  kind: "cut" | "shatter",
+  dropRig: boolean,
+): ApplyResult {
+  const shaped = pieces.filter((piece): piece is NonNullable<SceneNode["mesh"]> => Boolean(piece && piece.indices.length >= 3));
+  if (shaped.length === 0) return { scene, note: `${node.name}: ${kind} produced no pieces`, ok: false };
+  if (scene.rigs.some((rig) => rig.nodeId === node.id) && !dropRig) {
+    return { scene, note: `${node.name} is rigged; remove the rig first or pass dropRig`, ok: false };
+  }
+  if (scene.nodes.length - 1 + shaped.length > NODE_CAP) return { scene, note: `node cap reached (${NODE_CAP})`, ok: false };
+  const used = new Set(scene.nodes.map((item) => item.id));
+  const created: SceneNode[] = shaped.map((piece, index) => {
+    let id = nid();
+    while (used.has(id)) id = nid();
+    used.add(id);
+    const seated = seatPiece(piece, node);
+    const suffix = kind === "cut" ? (index === 0 ? "A" : "B") : String(index + 1);
+    return {
+      ...node,
+      id,
+      name: `${node.name} ${suffix}`.slice(0, 48),
+      params: {},
+      pivot: [0, 0, 0],
+      mesh: seated.mesh,
+      position: seated.position,
+    };
+  });
+  const groups = pruneGroups(
+    scene.groups.map((group) =>
+      group.nodeIds.includes(node.id)
+        ? { ...group, nodeIds: group.nodeIds.flatMap((id) => (id === node.id ? created.map((item) => item.id) : [id])) }
+        : group,
+    ),
+  );
+  const tris = created.reduce((sum, item) => sum + (item.mesh?.indices.length ?? 0) / 3, 0);
+  return {
+    scene: {
+      ...scene,
+      nodes: [...scene.nodes.filter((item) => item.id !== node.id), ...created],
+      groups,
+      rigs: dropRig ? scene.rigs.filter((rig) => rig.nodeId !== node.id) : scene.rigs,
+    },
+    note: `${node.name}: ${created.length} pieces, ${tris.toLocaleString()} tris`,
+  };
+}
+
 export function applyTool(scene: SceneDoc, tool: string, args: Record<string, unknown> = {}, depth = 0): ApplyResult {
   switch (tool) {
     case "kiln_get_scene":
@@ -347,6 +439,35 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
         },
         note: `${node.name}: ${args.op} → ${tris.toLocaleString()} tris, ${verts.toLocaleString()} verts${paint}`,
       };
+    }
+    case "kiln_cut": {
+      const node = find(scene, args.id);
+      if (!node) return { scene, note: "node not found", ok: false };
+      if (!node.mesh) return { scene, note: "cut needs a lowpoly or character mesh", ok: false };
+      const result = cutMesh(node.mesh, {
+        axis: args.axis === "x" || args.axis === "y" || args.axis === "z" ? args.axis : undefined,
+        offset: typeof args.offset === "number" ? args.offset : undefined,
+        cap: args.cap !== false,
+      });
+      if ("error" in result) return { scene, note: result.error, ok: false };
+      return replaceWithPieces(scene, node, result.pieces, "cut", args.dropRig === true);
+    }
+    case "kiln_shatter": {
+      const node = find(scene, args.id);
+      if (!node) return { scene, note: "node not found", ok: false };
+      if (!node.mesh) return { scene, note: "shatter needs a lowpoly or character mesh", ok: false };
+      if (args.style !== undefined && !isShatterStyle(args.style)) {
+        return { scene, note: "unknown shatter style; use radial, slab, or voronoi", ok: false };
+      }
+      const result = shatterMesh(node.mesh, {
+        style: isShatterStyle(args.style) ? args.style : "radial",
+        pieces: typeof args.pieces === "number" ? args.pieces : undefined,
+        axis: args.axis === "x" || args.axis === "y" || args.axis === "z" ? args.axis : undefined,
+        seed: typeof args.seed === "number" ? args.seed : undefined,
+        cap: args.cap !== false,
+      });
+      if ("error" in result) return { scene, note: result.error, ok: false };
+      return replaceWithPieces(scene, node, result.pieces, "shatter", args.dropRig === true);
     }
     case "kiln_animate": {
       const node = find(scene, args.id);
