@@ -42,6 +42,7 @@ import { SHADER_GROUPS, SHADERS, type ShaderId } from "@/lib/kiln/shaders";
 import type { ProjectSummary } from "@/lib/kiln/projects";
 import { describeScene, estimateTris, material, MAX_IMAGE_SOURCE, MAX_RIG_BONES, MAX_RIGS, mergeMaterial, sanitizeScene, NODE_CAP, type AnimationProperty, type CameraDoc, type EnvironmentId, type KitId, type MaterialSpec, type Primitive, type RecipeId, type SceneLod, type SceneNode, type SceneRig, type TextureKind, type ToolCall, type Vec3 } from "@/lib/kiln/types";
 import { deepestGroupForNodes, findLodForNode, groupNodeIds, nodeGroup, type SceneGroup } from "@/lib/kiln/types";
+import { IMAGE_MODES, type ImageMode } from "@/lib/kiln/image-mesh";
 import { EXTRUDES, KITS, LATHES, PRIMITIVES, TEXTURES } from "@/lib/kiln/types";
 import { LOWPOLY, type LowpolyId } from "@/lib/kiln/lowpoly";
 import { patchVec, selectedNode, useKiln, type Gizmo, type WeightPreview } from "@/lib/kiln/store";
@@ -170,6 +171,7 @@ export function Studio() {
   const [copied, setCopied] = useState(false);
   const [shotUrl, setShotUrl] = useState("");
   const [sub, setSub] = useState<"brief" | "wire">("brief");
+  const [imageMode, setImageMode] = useState<ImageMode>("relief");
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [projectName, setProjectName] = useState("");
   const [assetName, setAssetName] = useState("");
@@ -432,6 +434,24 @@ export function Studio() {
     const last = result.scene.nodes.at(-1)?.id ?? null;
     useKiln.getState().commit(result.scene, last);
     setStatus(result.note);
+  }
+
+  async function addPngMesh(file: File) {
+    const dataUrl = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => reject(reader.error ?? new Error("could not read the file"));
+      reader.readAsDataURL(file);
+    }).catch((error: unknown) => {
+      setStatus(error instanceof Error ? error.message : "Could not read that PNG.");
+      return "";
+    });
+    if (!dataUrl) return;
+    const name = file.name.replace(/\.png$/i, "").slice(0, 40) || "PNG mesh";
+    const result = applyTool(useKiln.getState().scene, "kiln_png_3d", { image: dataUrl, mode: imageMode, name });
+    setStatus(result.note);
+    if (result.ok === false) return;
+    useKiln.getState().commit(result.scene, result.scene.nodes.at(-1)?.id ?? null);
   }
 
   function saveLocalAsset() {
@@ -889,6 +909,31 @@ export function Studio() {
                   items={[{ id: "soldier", label: "soldier" }]}
                   onPick={() => addCall({ tool: "kiln_add_character", arguments: { preset: "soldier" } })}
                 />
+                <p className="kicker">Image to 3D</p>
+                <div className="row-actions">
+                  <select
+                    value={imageMode}
+                    aria-label="Image to 3D mode"
+                    onChange={(event) => setImageMode(event.target.value as ImageMode)}
+                  >
+                    {IMAGE_MODES.map((mode) => (
+                      <option key={mode} value={mode}>{mode}</option>
+                    ))}
+                  </select>
+                  <label className="btn">
+                    <Upload /> PNG
+                    <input
+                      type="file"
+                      accept="image/png"
+                      hidden
+                      onChange={(event) => {
+                        const file = event.target.files?.[0];
+                        if (file) void addPngMesh(file);
+                        event.target.value = "";
+                      }}
+                    />
+                  </label>
+                </div>
                 <Shelf
                   title="Turned"
                   items={LATHES.map((id) => ({ id, label: id }))}

@@ -140,6 +140,7 @@ const MUTATORS = new Set([
   "kiln_add_extrude",
   "kiln_add_lowpoly",
   "kiln_add_character",
+  "kiln_png_3d",
   "kiln_sculpt",
   "kiln_cut",
   "kiln_shatter",

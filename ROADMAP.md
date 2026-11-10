@@ -37,6 +37,9 @@ queued items are the remaining planned slices.
 - [x] **Material library** — carbon fibre, brushed metal, sci-fi plating, and
       weathered metal procedural textures (alongside the existing 13)
 - [x] **Primitives** — ring (flat annulus with `inner`) and dodecahedron
+- [x] **Image to model** — `kiln_png_3d` with a dependency-free PNG decoder,
+      alpha cutting, erosion, cropping, and relief / flat / balloon / voxel /
+      voxel-stack modes, plus a Library upload control
 
 ## Next
 
@@ -56,11 +59,12 @@ stacked cubes (voxel-stack) → texture bleed and HSL brightness/saturation.
 Its 14 modes collapse into about 8 behaviours: flat, smooth, bevel, balloon,
 relief, voxel, voxel-stack, contour, lowpoly, times flags.
 
-- [ ] Decode PNG in the ops layer (Node `zlib` inflate + per-scanline filter
-      reconstruction) or hand the op a mesh from a browser-side helper. Ops have
-      no canvas, so this is a real design decision, not a detail.
-- [ ] `kiln_png_3d` with `mode`, `thickness`, `resolution`, `inflate`,
-      `erosion`, `smoothingSteps`, `decimate`, `palette`
+- [x] Decode PNG inside the ops layer with a pure-TS inflate, so it runs in
+      both Node and the browser bundle without `node:zlib` or a dependency
+- [x] `kiln_png_3d` with `mode`, `size`, `thickness`, `resolution`, `threshold`,
+      and `erosion` (relief, flat, balloon, voxel, voxel-stack shipped)
+- [ ] Remaining modes: smooth, bevel, contour (marching squares at 0.5),
+      lowpoly, plus `inflate`, `smoothingSteps`, `decimate`, and `palette`
 - [ ] `kiln_displace` — apply that height field to an existing node along
       normals or Y (texture detail on a character beats generating a new blob)
 - [ ] `kiln_palette` — snap vertex colours to N colours with optional dither

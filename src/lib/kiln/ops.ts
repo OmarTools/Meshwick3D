@@ -3,6 +3,7 @@ import { boundsSize, nodeWorldBox } from "./bounds";
 import { aimCamera } from "./camera";
 import { buildCharacter, isCharacter } from "./character";
 import { cutMesh, isShatterStyle, shatterMesh } from "./fracture";
+import { imageToMesh, isImageMode } from "./image-mesh";
 import { isSculptOp, sculptMesh } from "./sculpt";
 import { buildRecipe } from "./recipes";
 import { KIT_MATERIAL } from "./kits";
@@ -487,6 +488,42 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
       return {
         scene: { ...added.scene, rigs: [...added.scene.rigs, rig] },
         note: `${node.name}: ${built.mesh.indices.length / 3} tris, ${built.bones.length} bones, vertex colours (${rig.id})`,
+      };
+    }
+    case "kiln_png_3d": {
+      if (scene.nodes.length >= NODE_CAP) return { scene, note: `node cap reached (${NODE_CAP})`, ok: false };
+      if (typeof args.image !== "string" || !args.image.trim()) return { scene, note: "kiln_png_3d needs a PNG data URL in image", ok: false };
+      const mode = typeof args.mode === "string" && isImageMode(args.mode) ? args.mode : "relief";
+      const built = imageToMesh(args.image, {
+        mode,
+        size: typeof args.size === "number" ? args.size : undefined,
+        thickness: typeof args.thickness === "number" ? args.thickness : undefined,
+        resolution: typeof args.resolution === "number" ? args.resolution : undefined,
+        threshold: typeof args.threshold === "number" ? args.threshold : undefined,
+        erosion: typeof args.erosion === "number" ? args.erosion : undefined,
+      });
+      if (!built.ok) return { scene, note: built.note, ok: false };
+      const count = scene.nodes.length;
+      const slot: Vec3 = [((count % 4) - 1.5) * 1.5, 0, Math.floor(count / 4) * 1.5];
+      const node: SceneNode = {
+        id: nid(),
+        name: cleanName(args.name, `PNG ${mode}`),
+        kind: "lowpoly",
+        shape: "custom",
+        params: {},
+        position: place(args, slot),
+        rotation: yaw(args),
+        scale: readScale(args),
+        pivot: [0, 0, 0],
+        material: mergeMaterial(material({ color: "#ffffff", roughness: 0.72, metalness: 0.04 }), args.material),
+        visible: true,
+        mesh: built.result.mesh,
+      };
+      const added = addNode(scene, node);
+      if (added.ok === false) return added;
+      return {
+        scene: added.scene,
+        note: `${node.name}: ${built.result.tris} tris from a ${built.result.cols}x${built.result.rows} grid (${mode}, ${built.result.width.toFixed(2)}x${built.result.height.toFixed(2)} m)`,
       };
     }
     case "kiln_sculpt": {

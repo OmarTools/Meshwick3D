@@ -1,4 +1,5 @@
 import { ANIMATION_PROPERTIES, ENVIRONMENTS, EXTRUDES, KITS, LATHES, MAX_LODS, MAX_LOD_LEVELS, MAX_RIG_BONES, MAX_RIGS, NODE_CAP, PRIMITIVES, RECIPES, TEXTURES } from "./types";
+import { IMAGE_MODES } from "./image-mesh";
 import { LOWPOLY, MAX_POLY_TRIANGLES, MAX_POLY_VERTICES } from "./lowpoly";
 import { SCULPT_OPS } from "./sculpt";
 import { SHADERS } from "./shaders";
@@ -136,6 +137,25 @@ export const TOOLS: ToolSpec[] = [
         build: { type: "number", description: "Sideways thickness, 0.7 to 1.4. Default 1." },
         ...place,
       },
+    },
+  },
+  {
+    name: "kiln_png_3d",
+    description:
+      "Turn a PNG silhouette into a vertex-coloured lowpoly mesh. image is a data URL (data:image/png;base64,...). modes: relief (luminance drives height), flat (uniform slab), balloon (inflated by distance to the silhouette edge), voxel (blocky uniform slab), voxel-stack (blocky stepped height). Alpha below threshold is cut away; erosion trims one pixel ring per pass. size is the longest side in metres (default 2), thickness the extrusion depth (default 0.35), resolution the grid detail (8-64).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        image: { type: "string", description: "PNG as a data URL or bare base64." },
+        mode: { type: "string", enum: [...IMAGE_MODES], description: "Defaults to relief." },
+        size: { type: "number", description: "Longest side in metres, 0.2 to 8. Default 2." },
+        thickness: { type: "number", description: "Extrusion depth in metres, 0.02 to 4. Default 0.35." },
+        resolution: { type: "number", description: "Grid cells along the longest side, 8 to 64. Default 40." },
+        threshold: { type: "number", description: "Alpha cutoff 1-255. Default 128." },
+        erosion: { type: "number", description: "Erosion passes, 0 to 6. Default 0." },
+        ...place,
+      },
+      required: ["image"],
     },
   },
   {
@@ -554,6 +574,7 @@ export const SERVER_INSTRUCTIONS = [
   "Imported GLB/OBJ nodes expose materialSlots with id, name, color, and an optional override. Pass slot to kiln_set_material to replace one imported material; untouched slots keep the source material. Slot overrides export as separate glTF materials.",
   "LOD sets combine existing meshes into distance-switched detail levels: kiln_create_lod takes ids ordered highest to lowest and optional distances in meters. Kiln renders one active level, selecting a level previews it, and GLB export writes an MSFT_lod chain. kiln_update_lod tunes names/distances; kiln_delete_lod unlinks without deleting meshes.",
   "kiln_add_character builds a finished procedural humanoid - helmet, goggles, chest rig, pouches, pack, boots, slung rifle - as one vertex-coloured skinned mesh with an 11-bone armature, ready to pose and animate. Use it instead of stacking boxes when the brief asks for a person, soldier, guard, or other humanoid.",
+  "kiln_png_3d turns a PNG data URL into a vertex-coloured mesh: relief, flat, balloon, voxel, and voxel-stack modes, with alpha cutting, erosion, resolution, size, and thickness. It decodes PNG itself, so pass a data URL (data:image/png;base64,...) rather than a file path.",
   "kiln_sculpt reshapes an existing lowpoly or character mesh in place: subdivide, smooth, inflate or deflate, bend, taper, twist, spherify, and crumple. Rigs survive every op, but subdivide resets painted weights to automatic, so paint after subdividing.",
   "kiln_cut slices one mesh into two capped pieces along a plane, and kiln_shatter breaks it into 2-12 shards with radial, slab, or voronoi cells; spread and spin throw and turn the shards so a break reads as debris. Both replace the source node with transformed copies that keep its material, rotation, scale, and vertex colours; pass dropRig to fracture a rigged character, which discards its rig.",
   "Rigging binds one built-in mesh node to an automatic vertical bone chain: kiln_rig chooses 2-12 bones. Imported models, kits, and planes are not riggable. kiln_pose rotates a bone by id/name/index; pass time to create a pose key and bone animation, or omit time for a rest pose. GLB export carries the skinned mesh, skeleton, vertex colours, and quaternion bone tracks.",
