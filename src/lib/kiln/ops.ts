@@ -2,6 +2,7 @@ import { addKeyframe, pruneAnimation } from "./animation";
 import { boundsSize, nodeWorldBox } from "./bounds";
 import { aimCamera } from "./camera";
 import { buildCharacter, isCharacter } from "./character";
+import { isSculptOp, sculptMesh } from "./sculpt";
 import { buildRecipe } from "./recipes";
 import { KIT_MATERIAL } from "./kits";
 import { LOWPOLY_LOOK, isLowpoly, parseCustomMesh } from "./lowpoly";
@@ -306,6 +307,45 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
       return {
         scene: { ...added.scene, rigs: [...added.scene.rigs, rig] },
         note: `${node.name}: ${built.mesh.indices.length / 3} tris, ${built.bones.length} bones, vertex colours (${rig.id})`,
+      };
+    }
+    case "kiln_sculpt": {
+      const node = find(scene, args.id);
+      if (!node) return { scene, note: "node not found", ok: false };
+      if (!node.mesh) return { scene, note: "sculpt needs a lowpoly or character mesh", ok: false };
+      if (!isSculptOp(args.op)) return { scene, note: "unknown sculpt op", ok: false };
+      const shaped = sculptMesh(node.mesh, {
+        op: args.op,
+        amount: typeof args.amount === "number" ? args.amount : undefined,
+        levels: typeof args.levels === "number" ? args.levels : undefined,
+        iterations: typeof args.iterations === "number" ? args.iterations : undefined,
+        axis: args.axis === "x" || args.axis === "y" || args.axis === "z" ? args.axis : undefined,
+        seed: typeof args.seed === "number" ? args.seed : undefined,
+        pin: args.pin === "base" ? "base" : undefined,
+        smooth: args.smooth === true,
+      });
+      if ("error" in shaped) return { scene, note: shaped.error, ok: false };
+      let rigs = scene.rigs;
+      let dropped = 0;
+      if (args.op === "subdivide") {
+        dropped = scene.rigs.find((rig) => rig.nodeId === node.id)?.weightOverrides?.length ?? 0;
+        rigs = scene.rigs.map((rig) => {
+          if (rig.nodeId !== node.id || !rig.weightOverrides?.length) return rig;
+          const copy = { ...rig };
+          delete copy.weightOverrides;
+          return copy;
+        });
+      }
+      const tris = shaped.mesh.indices.length / 3;
+      const verts = shaped.mesh.positions.length / 3;
+      const paint = dropped ? `, ${dropped} painted weights reset to automatic` : "";
+      return {
+        scene: {
+          ...scene,
+          rigs,
+          nodes: scene.nodes.map((item) => (item.id === node.id ? { ...item, mesh: shaped.mesh } : item)),
+        },
+        note: `${node.name}: ${args.op} → ${tris.toLocaleString()} tris, ${verts.toLocaleString()} verts${paint}`,
       };
     }
     case "kiln_animate": {

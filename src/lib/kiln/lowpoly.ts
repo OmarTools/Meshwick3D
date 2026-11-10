@@ -24,8 +24,8 @@ export type PolyMesh = {
   colors?: number[];
 };
 
-export const MAX_POLY_VERTICES = 2000;
-export const MAX_POLY_TRIANGLES = 2000;
+export const MAX_POLY_VERTICES = 6000;
+export const MAX_POLY_TRIANGLES = 8000;
 
 const VERT_CAP = MAX_POLY_VERTICES;
 const TRI_CAP = MAX_POLY_TRIANGLES;

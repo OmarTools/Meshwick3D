@@ -1,5 +1,6 @@
 import { ANIMATION_PROPERTIES, ENVIRONMENTS, EXTRUDES, KITS, LATHES, MAX_LODS, MAX_LOD_LEVELS, MAX_RIG_BONES, MAX_RIGS, NODE_CAP, PRIMITIVES, RECIPES, TEXTURES } from "./types";
-import { LOWPOLY } from "./lowpoly";
+import { LOWPOLY, MAX_POLY_TRIANGLES, MAX_POLY_VERTICES } from "./lowpoly";
+import { SCULPT_OPS } from "./sculpt";
 import { SHADERS } from "./shaders";
 
 const vec = {
@@ -62,7 +63,7 @@ export function catalogResource() {
     environments: [...ENVIRONMENTS],
     shaders: SHADER_IDS,
     recipes: [...RECIPES],
-    limits: { nodes: NODE_CAP, lights: 8, lods: MAX_LODS, lodLevels: MAX_LOD_LEVELS, rigs: MAX_RIGS, bonesPerRig: MAX_RIG_BONES, lowpolyVertices: 2000, lowpolyTriangles: 2000, composeOperations: 24 },
+    limits: { nodes: NODE_CAP, lights: 8, lods: MAX_LODS, lodLevels: MAX_LOD_LEVELS, rigs: MAX_RIGS, bonesPerRig: MAX_RIG_BONES, lowpolyVertices: MAX_POLY_VERTICES, lowpolyTriangles: MAX_POLY_TRIANGLES, composeOperations: 24 },
   };
 }
 
@@ -112,8 +113,7 @@ export const TOOLS: ToolSpec[] = [
     inputSchema: { type: "object", properties: { preset: { enum: [...EXTRUDES] }, ...place }, required: ["preset"] },
   },
   {
-    name: "kiln_add_lowpoly",
-    description: `Add a flat-shaded lowpoly model. Presets: ${LOWPOLY.join(", ")}. Or author one with vertices ([[x,y,z], ...], max 2000) and faces (triangles, max 2000). The mesh is dropped so its lowest point sits on y=0.`,
+    name: "kiln_add_lowpoly",      description: `Add a flat-shaded lowpoly model. Presets: ${LOWPOLY.join(", ")}. Or author one with vertices ([[x,y,z], ...], max ${MAX_POLY_VERTICES}) and faces (triangles, max ${MAX_POLY_TRIANGLES}). The mesh is dropped so its lowest point sits on y=0.`,
     inputSchema: {
       type: "object",
       properties: {
@@ -136,6 +136,26 @@ export const TOOLS: ToolSpec[] = [
         build: { type: "number", description: "Sideways thickness, 0.7 to 1.4. Default 1." },
         ...place,
       },
+    },
+  },
+  {
+    name: "kiln_sculpt",
+    description:
+      "Reshape an existing lowpoly or character mesh in place. ops: subdivide (4x triangles, optional smoothing), smooth (volume-preserving Taubin relaxation), inflate (offset along normals; a negative amount deflates), bend, taper, twist, spherify, crumple (seeded dents). amount is metres for inflate and crumple, degrees for bend and twist, -1..1 for taper, 0..1 for spherify. A rig survives every op; subdivide changes the faceted vertex order, so painted weights reset to automatic.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "string" },
+        op: { type: "string", enum: [...SCULPT_OPS] },
+        amount: { type: "number", description: "Metres for inflate and crumple, degrees for bend and twist, -1..1 for taper, 0..1 for spherify." },
+        levels: { type: "number", description: "Subdivide passes, 1 to 2. Default 1." },
+        iterations: { type: "number", description: "Smooth passes, 1 to 20. Default 2." },
+        axis: { type: "string", enum: ["x", "y", "z"], description: "Bend direction; x or z. Default z." },
+        seed: { type: "number", description: "Crumple noise seed. Same seed and mesh give the same dents." },
+        pin: { type: "string", enum: ["none", "base"], description: "base keeps the lowest vertices fixed while inflating." },
+        smooth: { type: "boolean", description: "Subdivide only: relax the finer mesh once." },
+      },
+      required: ["id", "op"],
     },
   },
   {
@@ -496,6 +516,7 @@ export const SERVER_INSTRUCTIONS = [
   "Imported GLB/OBJ nodes expose materialSlots with id, name, color, and an optional override. Pass slot to kiln_set_material to replace one imported material; untouched slots keep the source material. Slot overrides export as separate glTF materials.",
   "LOD sets combine existing meshes into distance-switched detail levels: kiln_create_lod takes ids ordered highest to lowest and optional distances in meters. Kiln renders one active level, selecting a level previews it, and GLB export writes an MSFT_lod chain. kiln_update_lod tunes names/distances; kiln_delete_lod unlinks without deleting meshes.",
   "kiln_add_character builds a finished procedural humanoid - helmet, goggles, chest rig, pouches, pack, boots, slung rifle - as one vertex-coloured skinned mesh with an 11-bone armature, ready to pose and animate. Use it instead of stacking boxes when the brief asks for a person, soldier, guard, or other humanoid.",
+  "kiln_sculpt reshapes an existing lowpoly or character mesh in place: subdivide, smooth, inflate or deflate, bend, taper, twist, spherify, and crumple. Rigs survive every op, but subdivide resets painted weights to automatic, so paint after subdividing.",
   "Rigging binds one built-in mesh node to an automatic vertical bone chain: kiln_rig chooses 2-12 bones. Imported models, kits, and planes are not riggable. kiln_pose rotates a bone by id/name/index; pass time to create a pose key and bone animation, or omit time for a rest pose. GLB export carries the skinned mesh, skeleton, vertex colours, and quaternion bone tracks.",
   "kiln_animate keys node transforms and material color or opacity at a time in seconds. Add at least two keys at different times for motion. Transform tracks export in the glTF; material tracks preview in Kiln. The timeline in the Inspector plays and scrubs the clip.",
   `Game shaders (material.shader or kiln_set_shader): ${SHADER_IDS.filter((id) => id !== "lit").join(", ")}. lit is ordinary PBR.`,

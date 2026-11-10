@@ -1401,6 +1401,52 @@ function ModelMaterialSlots({ node }: { node: SceneNode }) {
   );
 }
 
+function SculptPanel({ node }: { node: SceneNode }) {
+  const [amount, setAmount] = useState(0.03);
+  const [note, setNote] = useState("");
+  if (!node.mesh) return null;
+  const tris = node.mesh.indices.length / 3;
+  const run = (op: string, extra: Record<string, unknown> = {}) => {
+    const result = applyTool(useKiln.getState().scene, "kiln_sculpt", { id: node.id, op, ...extra });
+    if (result.ok !== false) useKiln.getState().commit(result.scene, node.id);
+    setNote(result.note);
+  };
+  return (
+    <>
+      <p className="kicker">SCULPT</p>
+      <div className="row-actions">
+        <button type="button" className="btn" onClick={() => run("subdivide", { levels: 1 })}>Subdivide</button>
+        <button type="button" className="btn" onClick={() => run("smooth", { iterations: 2 })}>Smooth</button>
+      </div>
+      <label className="field">
+        Inflate {(amount * 100).toFixed(1)} cm
+        <input
+          type="range"
+          min={-0.08}
+          max={0.08}
+          step={0.005}
+          value={amount}
+          onChange={(event) => setAmount(Number(event.target.value))}
+        />
+      </label>
+      <div className="row-actions">
+        <button type="button" className="btn" onClick={() => run("inflate", { amount })}>Inflate</button>
+        <button type="button" className="btn" onClick={() => run("inflate", { amount: -Math.abs(amount) })}>Deflate</button>
+      </div>
+      <div className="row-actions">
+        <button type="button" className="btn" onClick={() => run("bend", { amount: 25 })}>Bend</button>
+        <button type="button" className="btn" onClick={() => run("taper", { amount: -0.25 })}>Taper</button>
+        <button type="button" className="btn" onClick={() => run("twist", { amount: 30 })}>Twist</button>
+      </div>
+      <div className="row-actions">
+        <button type="button" className="btn" onClick={() => run("spherify", { amount: 0.35 })}>Spherify</button>
+        <button type="button" className="btn" onClick={() => run("crumple", { amount: 0.02 })}>Crumple</button>
+      </div>
+      <p className="muted">{tris.toLocaleString()} tris · {note || "Edits this mesh in place. Undo restores the previous shape."}</p>
+    </>
+  );
+}
+
 function Inspector({ node }: { node: SceneNode }) {
   const scene = useKiln((state) => state.scene);
   const pivotPick = useKiln((state) => state.pivotPick);
@@ -1500,6 +1546,7 @@ function Inspector({ node }: { node: SceneNode }) {
       )}
       {lodInfo && <LodPanel lod={lodInfo.lod} nodeId={node.id} />}
       <RigPanel node={node} rig={rig} />
+      {node.mesh ? <SculptPanel node={node} /> : null}
       <VecFields label="Position" value={node.position} onChange={(axis, value) => setVec("position", axis, value, true)} />
       <VecFields label="Rotation" value={node.rotation} onChange={(axis, value) => setVec("rotation", axis, value, true)} />
       <VecFields label="Scale" value={node.scale} step={0.05} onChange={(axis, value) => setVec("scale", axis, value, true)} />
