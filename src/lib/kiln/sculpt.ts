@@ -1,6 +1,6 @@
 import { MAX_POLY_TRIANGLES, MAX_POLY_VERTICES, type PolyMesh } from "./lowpoly";
 
-export const SCULPT_OPS = ["subdivide", "smooth", "inflate", "bend", "taper", "twist", "spherify", "crumple"] as const;
+export const SCULPT_OPS = ["subdivide", "smooth", "inflate", "bend", "taper", "twist", "spherify", "crumple", "melt", "hammer"] as const;
 
 export type SculptOp = (typeof SCULPT_OPS)[number];
 
@@ -19,6 +19,10 @@ export type SculptOptions = {
   pin?: "none" | "base";
   /** Subdivide only: relax the finer mesh once so it reads as curved instead of faceted. */
   smooth?: boolean;
+  /** Hammer only: local strike point. Defaults to the top centre of the mesh. */
+  at?: [number, number, number];
+  /** Hammer only: strike radius in metres. Defaults to a third of the footprint. */
+  radius?: number;
 };
 
 export type SculptResult = { mesh: PolyMesh } | { error: string };
@@ -32,6 +36,8 @@ const DEFAULT_AMOUNT: Record<SculptOp, number> = {
   twist: 30,
   spherify: 0.35,
   crumple: 0.03,
+  melt: 0.18,
+  hammer: 0.12,
 };
 
 type Box = { min: [number, number, number]; max: [number, number, number] };
@@ -308,6 +314,59 @@ export function sculptMesh(mesh: PolyMesh, options: SculptOptions): SculptResult
       positions[i] += ((center[0] + (dx / length) * radius) - positions[i]) * k;
       positions[i + 1] += ((center[1] + (dy / length) * radius) - positions[i + 1]) * k;
       positions[i + 2] += ((center[2] + (dz / length) * radius) - positions[i + 2]) * k;
+    }
+    return finish({ positions, indices, ...(colors ? { colors } : {}) });
+  }
+
+  if (options.op === "melt") {
+    const strength = clamp(amount, -1, 1);
+    const seed = Math.round(numberOr(options.seed, 3));
+    const cell = Math.max(0.02, height / 12);
+    for (let i = 0; i < positions.length; i += 3) {
+      const t = clamp((positions[i + 1] - box.min[1]) / height, 0, 1);
+      const noise = cellNoise(
+        Math.floor(positions[i] / cell),
+        Math.floor(positions[i + 1] / cell),
+        Math.floor(positions[i + 2] / cell),
+        seed,
+      );
+      // Sag grows with height, and the mass slumps outward as it falls.
+      positions[i + 1] -= strength * Math.pow(t, 1.6) * (1 + 0.25 * noise);
+      positions[i] += (positions[i] - center[0]) * Math.abs(strength) * 0.12 * t;
+      positions[i + 2] += (positions[i + 2] - center[2]) * Math.abs(strength) * 0.12 * t;
+      // Drips: uneven spikes pulled down from the lowest rim.
+      if (strength > 0 && t < 0.22 && noise > 0.15) {
+        const falloff = 1 - t / 0.22;
+        positions[i + 1] -= strength * 0.5 * falloff * (0.4 + 0.6 * noise);
+      }
+    }
+    return finish({ positions, indices, ...(colors ? { colors } : {}) });
+  }
+
+  if (options.op === "hammer") {
+    const depth = clamp(amount, -0.5, 0.5);
+    const fallbackRadius = Math.max(0.12, Math.min(size[0] || height, size[2] || height) * 0.35);
+    const radius = clamp(numberOr(options.radius, fallbackRadius), 0.02, 5);
+    const at: [number, number, number] = options.at ?? [center[0], box.max[1], center[2]];
+    const normals = vertexNormals(positions, indices);
+    for (let v = 0; v < positions.length / 3; v += 1) {
+      const i = v * 3;
+      const distance = Math.hypot(positions[i] - at[0], positions[i + 1] - at[1], positions[i + 2] - at[2]);
+      if (distance > radius * 1.6) continue;
+      if (distance <= radius) {
+        // Push into the surface with a squared falloff so the centre dents deepest.
+        const push = depth * Math.pow(1 - distance / radius, 2);
+        positions[i] -= normals[i] * push;
+        positions[i + 1] -= normals[i + 1] * push;
+        positions[i + 2] -= normals[i + 2] * push;
+      } else {
+        // Lip around the strike, the way sheet metal bulges at a dent edge.
+        const rim = (distance - radius) / (radius * 0.6);
+        const lift = depth * 0.22 * (1 - rim) * (1 - rim);
+        positions[i] += normals[i] * lift;
+        positions[i + 1] += normals[i + 1] * lift;
+        positions[i + 2] += normals[i + 2] * lift;
+      }
     }
     return finish({ positions, indices, ...(colors ? { colors } : {}) });
   }

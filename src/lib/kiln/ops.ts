@@ -582,6 +582,8 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
         seed: typeof args.seed === "number" ? args.seed : undefined,
         pin: args.pin === "base" ? "base" : undefined,
         smooth: args.smooth === true,
+        at: vec3(args.at, -40, 40) ?? undefined,
+        radius: typeof args.radius === "number" ? args.radius : undefined,
       });
       if ("error" in shaped) return { scene, note: shaped.error, ok: false };
       let rigs = scene.rigs;

@@ -191,13 +191,15 @@ export const TOOLS: ToolSpec[] = [
   {
     name: "kiln_sculpt",
     description:
-      "Reshape an existing lowpoly or character mesh in place. ops: subdivide (4x triangles, optional smoothing), smooth (volume-preserving Taubin relaxation), inflate (offset along normals; a negative amount deflates), bend, taper, twist, spherify, crumple (seeded dents). amount is metres for inflate and crumple, degrees for bend and twist, -1..1 for taper, 0..1 for spherify. A rig survives every op; subdivide changes the faceted vertex order, so painted weights reset to automatic.",
+      "Reshape an existing lowpoly or character mesh in place. ops: subdivide (4x triangles, optional smoothing), smooth (volume-preserving Taubin relaxation), inflate (offset along normals; a negative amount deflates), bend, taper, twist, spherify, crumple (seeded dents), melt (sag proportional to height plus uneven drips at the base), hammer (a localised dent at at/radius with a raised rim). amount is metres for inflate, crumple, melt, and hammer, degrees for bend and twist, -1..1 for taper, 0..1 for spherify. A rig survives every op; subdivide changes the faceted vertex order, so painted weights reset to automatic.",
     inputSchema: {
       type: "object",
       properties: {
         id: { type: "string" },
         op: { type: "string", enum: [...SCULPT_OPS] },
-        amount: { type: "number", description: "Metres for inflate and crumple, degrees for bend and twist, -1..1 for taper, 0..1 for spherify." },
+        amount: { type: "number", description: "Metres for inflate, crumple, melt, and hammer, degrees for bend and twist, -1..1 for taper, 0..1 for spherify." },
+        at: { type: "array", items: { type: "number" }, description: "Hammer strike point [x, y, z] in local mesh space. Defaults to the top centre." },
+        radius: { type: "number", description: "Hammer strike radius in metres. Defaults to a third of the footprint." },
         levels: { type: "number", description: "Subdivide passes, 1 to 2. Default 1." },
         iterations: { type: "number", description: "Smooth passes, 1 to 20. Default 2." },
         axis: { type: "string", enum: ["x", "y", "z"], description: "Bend direction; x or z. Default z." },

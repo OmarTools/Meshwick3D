@@ -1492,6 +1492,10 @@ function SculptPanel({ node }: { node: SceneNode }) {
         <button type="button" className="btn" onClick={() => run("crumple", { amount: 0.02 })}>Crumple</button>
       </div>
       <div className="row-actions">
+        <button type="button" className="btn" onClick={() => run("melt", { amount: 0.18 })}>Melt</button>
+        <button type="button" className="btn" onClick={() => run("hammer", { amount: 0.12 })}>Hammer</button>
+      </div>
+      <div className="row-actions">
         <button type="button" className="btn" onClick={() => fracture("kiln_cut", { axis: "y" })}>Cut Y</button>
         <button type="button" className="btn" onClick={() => fracture("kiln_shatter", { pieces: 6, style: "radial", spread: 0.08, spin: 18, settle: true })}>Shatter</button>
       </div>

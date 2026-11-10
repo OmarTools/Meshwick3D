@@ -190,6 +190,38 @@ describe("Kiln sculpt deformers", () => {
     assert.ok(rounded.mesh, rounded.error);
     assert.ok(spread(radii(rounded.mesh.positions)) < spread(radii(frustum.positions)));
   });
+
+  it("melts the top down and drips from the base", () => {
+    const dense = sculpt.sculptMesh(boxMesh(), { op: "subdivide", levels: 2 });
+    assert.ok(dense.mesh, dense.error);
+    const top = (list) => Math.max(...list.filter((_, i) => i % 3 === 1));
+    const bottom = (list) => Math.min(...list.filter((_, i) => i % 3 === 1));
+    const melted = sculpt.sculptMesh(dense.mesh, { op: "melt", amount: 0.25 });
+    assert.ok(melted.mesh, melted.error);
+    assert.ok(top(melted.mesh.positions) < top(dense.mesh.positions) - 0.15, "the crown sags");
+    assert.ok(bottom(melted.mesh.positions) < bottom(dense.mesh.positions) - 1e-6, "drips reach below the base");
+    assert.equal(melted.mesh.positions.length, dense.mesh.positions.length);
+  });
+
+  it("hammers a local dent and leaves the far side alone", () => {
+    const dense = sculpt.sculptMesh(boxMesh(), { op: "subdivide", levels: 2 });
+    assert.ok(dense.mesh, dense.error);
+    const before = dense.mesh.positions;
+    const dented = sculpt.sculptMesh(dense.mesh, { op: "hammer", amount: 0.3, at: [0, 1, 0], radius: 0.55 });
+    assert.ok(dented.mesh, dented.error);
+    const after = dented.mesh.positions;
+    let dented0 = 0;
+    let far0 = 0;
+    for (let v = 0; v < before.length / 3; v += 1) {
+      const i = v * 3;
+      const distance = Math.hypot(before[i], before[i + 1] - 1, before[i + 2]);
+      if (distance < 0.3) dented0 += before[i + 1] - after[i + 1];
+      if (before[i + 1] < 0.05) far0 = Math.max(far0, Math.abs(before[i + 1] - after[i + 1]));
+    }
+    assert.ok(dented0 > 0.05, `the strike dents inward (${dented0.toFixed(3)})`);
+    assert.ok(far0 < 1e-6, "the base is untouched");
+    assert.equal(after.length, before.length);
+  });
 });
 
 describe("Kiln sculpt scene integration", () => {
