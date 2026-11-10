@@ -1404,8 +1404,7 @@ function ModelMaterialSlots({ node }: { node: SceneNode }) {
 function SculptPanel({ node }: { node: SceneNode }) {
   const [amount, setAmount] = useState(0.03);
   const [note, setNote] = useState("");
-  if (!node.mesh) return null;
-  const tris = node.mesh.indices.length / 3;
+  const tris = node.mesh ? node.mesh.indices.length / 3 : 0;
   const run = (op: string, extra: Record<string, unknown> = {}) => {
     const result = applyTool(useKiln.getState().scene, "kiln_sculpt", { id: node.id, op, ...extra });
     if (result.ok !== false) useKiln.getState().commit(result.scene, node.id);
@@ -1555,7 +1554,7 @@ function Inspector({ node }: { node: SceneNode }) {
       )}
       {lodInfo && <LodPanel lod={lodInfo.lod} nodeId={node.id} />}
       <RigPanel node={node} rig={rig} />
-      {node.mesh ? <SculptPanel node={node} /> : null}
+      {node.mesh || node.kind === "lowpoly" ? <SculptPanel node={node} /> : null}
       <VecFields label="Position" value={node.position} onChange={(axis, value) => setVec("position", axis, value, true)} />
       <VecFields label="Rotation" value={node.rotation} onChange={(axis, value) => setVec("rotation", axis, value, true)} />
       <VecFields label="Scale" value={node.scale} step={0.05} onChange={(axis, value) => setVec("scale", axis, value, true)} />

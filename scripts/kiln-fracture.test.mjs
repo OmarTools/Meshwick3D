@@ -233,6 +233,19 @@ describe("Kiln fracture scene integration", () => {
     assert.equal(allowed.scene.nodes.length, 4);
   });
 
+  it("fractures a preset lowpoly node by materialising its mesh", () => {
+    const added = applyTool(defaultScene(), "kiln_add_lowpoly", { preset: "crystal" });
+    const node = added.scene.nodes[0];
+    assert.equal(node.mesh, undefined);
+    const cut = applyTool(added.scene, "kiln_cut", { id: node.id, axis: "y" });
+    assert.ok(cut.ok !== false, cut.note);
+    assert.equal(cut.scene.nodes.length, 2);
+    for (const piece of cut.scene.nodes) {
+      assert.equal(piece.shape, "custom");
+      assert.ok(piece.mesh.indices.length > 0);
+    }
+  });
+
   it("reports unknown styles and plain primitives", () => {
     const added = applyTool(defaultScene(), "kiln_add_primitive", { shape: "box" });
     const primitive = added.scene.nodes[0];

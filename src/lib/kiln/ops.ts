@@ -6,7 +6,7 @@ import { cutMesh, isShatterStyle, shatterMesh } from "./fracture";
 import { isSculptOp, sculptMesh } from "./sculpt";
 import { buildRecipe } from "./recipes";
 import { KIT_MATERIAL } from "./kits";
-import { LOWPOLY_LOOK, isLowpoly, parseCustomMesh } from "./lowpoly";
+import { LOWPOLY_LOOK, isLowpoly, lowpolyMesh, parseCustomMesh, type PolyMesh } from "./lowpoly";
 import { withPivot } from "./pivot";
 import { canRigNode, createDefaultRig, updateRigPose } from "./rigging";
 import { isShader } from "./shaders";
@@ -201,6 +201,13 @@ function mapNode(scene: SceneDoc, id: string, fn: (node: SceneNode) => SceneNode
   return { ...scene, nodes: scene.nodes.map((node) => (node.id === id ? fn(node) : node)) };
 }
 
+/** Preset lowpoly nodes store a shape id; materialise its mesh before editing it. */
+function meshOf(node: SceneNode): PolyMesh | undefined {
+  if (node.mesh) return node.mesh;
+  if (node.kind === "lowpoly" && isLowpoly(node.shape)) return lowpolyMesh(node.shape);
+  return undefined;
+}
+
 /** three's XYZ Euler rotation, matching how the viewport places a node. */
 function rotateEuler(v: Vec3, degrees: Vec3): Vec3 {
   const [rx, ry, rz] = degrees.map((d) => (d * Math.PI) / 180);
@@ -267,6 +274,7 @@ function replaceWithPieces(
       ...node,
       id,
       name: `${node.name} ${suffix}`.slice(0, 48),
+      shape: "custom",
       params: {},
       pivot: [0, 0, 0],
       mesh: seated.mesh,
@@ -404,9 +412,10 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
     case "kiln_sculpt": {
       const node = find(scene, args.id);
       if (!node) return { scene, note: "node not found", ok: false };
-      if (!node.mesh) return { scene, note: "sculpt needs a lowpoly or character mesh", ok: false };
+      const mesh = meshOf(node);
+      if (!mesh) return { scene, note: "sculpt needs a lowpoly or character mesh", ok: false };
       if (!isSculptOp(args.op)) return { scene, note: "unknown sculpt op", ok: false };
-      const shaped = sculptMesh(node.mesh, {
+      const shaped = sculptMesh(mesh, {
         op: args.op,
         amount: typeof args.amount === "number" ? args.amount : undefined,
         levels: typeof args.levels === "number" ? args.levels : undefined,
@@ -435,7 +444,7 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
         scene: {
           ...scene,
           rigs,
-          nodes: scene.nodes.map((item) => (item.id === node.id ? { ...item, mesh: shaped.mesh } : item)),
+          nodes: scene.nodes.map((item) => (item.id === node.id ? { ...item, shape: "custom", params: {}, mesh: shaped.mesh } : item)),
         },
         note: `${node.name}: ${args.op} → ${tris.toLocaleString()} tris, ${verts.toLocaleString()} verts${paint}`,
       };
@@ -443,8 +452,9 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
     case "kiln_cut": {
       const node = find(scene, args.id);
       if (!node) return { scene, note: "node not found", ok: false };
-      if (!node.mesh) return { scene, note: "cut needs a lowpoly or character mesh", ok: false };
-      const result = cutMesh(node.mesh, {
+      const mesh = meshOf(node);
+      if (!mesh) return { scene, note: "cut needs a lowpoly or character mesh", ok: false };
+      const result = cutMesh(mesh, {
         axis: args.axis === "x" || args.axis === "y" || args.axis === "z" ? args.axis : undefined,
         offset: typeof args.offset === "number" ? args.offset : undefined,
         cap: args.cap !== false,
@@ -455,11 +465,12 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
     case "kiln_shatter": {
       const node = find(scene, args.id);
       if (!node) return { scene, note: "node not found", ok: false };
-      if (!node.mesh) return { scene, note: "shatter needs a lowpoly or character mesh", ok: false };
+      const mesh = meshOf(node);
+      if (!mesh) return { scene, note: "shatter needs a lowpoly or character mesh", ok: false };
       if (args.style !== undefined && !isShatterStyle(args.style)) {
         return { scene, note: "unknown shatter style; use radial, slab, or voronoi", ok: false };
       }
-      const result = shatterMesh(node.mesh, {
+      const result = shatterMesh(mesh, {
         style: isShatterStyle(args.style) ? args.style : "radial",
         pieces: typeof args.pieces === "number" ? args.pieces : undefined,
         axis: args.axis === "x" || args.axis === "y" || args.axis === "z" ? args.axis : undefined,
