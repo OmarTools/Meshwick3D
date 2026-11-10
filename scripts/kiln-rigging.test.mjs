@@ -102,13 +102,51 @@ function makeRiggedScene() {
   return { node, scene: second.scene, rig: second.scene.rigs[0] };
 }
 
-function parseGlbJson(buffer) {
+function parseGlb(buffer) {
   const view = new DataView(buffer);
   assert.equal(view.getUint32(0, true), 0x46546c67);
   assert.equal(view.getUint32(4, true), 2);
   assert.equal(view.getUint32(16, true), 0x4e4f534a);
   const jsonLength = view.getUint32(12, true);
-  return JSON.parse(new TextDecoder().decode(new Uint8Array(buffer, 20, jsonLength)));
+  const json = JSON.parse(new TextDecoder().decode(new Uint8Array(buffer, 20, jsonLength)));
+  const binHeader = 20 + jsonLength;
+  assert.equal(view.getUint32(binHeader + 4, true), 0x004e4942);
+  return { json, view, binOffset: binHeader + 8 };
+}
+
+const GLB_COMPONENTS = {
+  5120: { bytes: 1, read: "getInt8", max: 127 },
+  5121: { bytes: 1, read: "getUint8", max: 255 },
+  5122: { bytes: 2, read: "getInt16", max: 32767 },
+  5123: { bytes: 2, read: "getUint16", max: 65535 },
+  5125: { bytes: 4, read: "getUint32" },
+  5126: { bytes: 4, read: "getFloat32" },
+};
+const GLB_WIDTHS = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4 };
+
+function readGlbAccessor(glb, accessorIndex) {
+  const accessor = glb.json.accessors?.[accessorIndex];
+  const bufferView = accessor ? glb.json.bufferViews?.[accessor.bufferView] : null;
+  const component = accessor ? GLB_COMPONENTS[accessor.componentType] : null;
+  const width = accessor ? GLB_WIDTHS[accessor.type] : null;
+  assert.ok(accessor);
+  assert.ok(bufferView);
+  assert.ok(component);
+  assert.ok(width);
+  assert.equal(accessor.sparse, undefined);
+  const stride = bufferView.byteStride ?? component.bytes * width;
+  const base = glb.binOffset + (bufferView.byteOffset ?? 0) + (accessor.byteOffset ?? 0);
+  const values = [];
+  for (let element = 0; element < accessor.count; element += 1) {
+    for (let part = 0; part < width; part += 1) {
+      let value = glb.view[component.read](base + element * stride + part * component.bytes, true);
+      if (accessor.normalized) {
+        value = component.max ? (component.read === "getInt8" || component.read === "getInt16" ? Math.max(value / component.max, -1) : value / component.max) : value;
+      }
+      values.push(value);
+    }
+  }
+  return values;
 }
 
 function makeSkinnedRoot(rig) {
@@ -126,6 +164,7 @@ function makeSkinnedRoot(rig) {
     skinIndex[index * 4] = 0;
     skinWeight[index * 4] = 1;
   }
+  rigging.applyRigWeightOverrides(skinIndex, skinWeight, rig.weightOverrides, rig.bones);
   geometry.setAttribute("skinIndex", new THREE.Uint16BufferAttribute(skinIndex, 4));
   geometry.setAttribute("skinWeight", new THREE.Float32BufferAttribute(skinWeight, 4));
 
@@ -322,9 +361,16 @@ describe("Kiln rigging regression", () => {
     assert.equal(reloaded.rigs.find((item) => item.id === placedRig.id)?.keys.length, 2);
   });
 
-  it("exports joints, weights, and bone tracks while ignoring viewport helpers", async () => {
+  it("exports painted weights, joints, and bone tracks while ignoring viewport helpers", async () => {
     const { scene, rig } = makeRiggedScene();
-    const root = makeSkinnedRoot(rig);
+    const paintedVertex = 3;
+    const paintedRig = {
+      ...rig,
+      weightOverrides: [
+        { vertex: paintedVertex, boneIds: [rig.bones[1].id, rig.bones[0].id], weights: [0.8, 0.2] },
+      ],
+    };
+    const root = makeSkinnedRoot(paintedRig);
     const oldDocument = globalThis.document;
     const oldCreate = URL.createObjectURL;
     const oldRevoke = URL.revokeObjectURL;
@@ -344,13 +390,14 @@ describe("Kiln rigging regression", () => {
 
     try {
       exportScene.setExportRoot(root);
-      exportScene.exportGlb("rig-test.glb", [rig.nodeId], scene.animation, [rig]);
+      exportScene.exportGlb("rig-test.glb", [rig.nodeId], scene.animation, [paintedRig]);
       const timeout = new Promise((_, reject) => {
         timeoutHandle = setTimeout(() => reject(new Error("GLB export timed out")), 8000);
       });
       const blob = await Promise.race([captured, timeout]);
       assert.equal(blob.type, "model/gltf-binary");
-      const json = parseGlbJson(await blob.arrayBuffer());
+      const glb = parseGlb(await blob.arrayBuffer());
+      const { json } = glb;
 
       assert.equal(json.skins?.length, 1);
       assert.equal(json.skins[0].joints.length, rig.bones.length);
@@ -359,6 +406,15 @@ describe("Kiln rigging regression", () => {
       assert.ok(attributes);
       assert.equal(typeof attributes.JOINTS_0, "number");
       assert.equal(typeof attributes.WEIGHTS_0, "number");
+
+      const joints = readGlbAccessor(glb, attributes.JOINTS_0);
+      const weights = readGlbAccessor(glb, attributes.WEIGHTS_0);
+      const paintedOffset = paintedVertex * 4;
+      assert.deepEqual(joints.slice(paintedOffset, paintedOffset + 4), [1, 0, 0, 0]);
+      assert.deepEqual(weights.slice(paintedOffset, paintedOffset + 4), [0.800000011920929, 0.20000000298023224, 0, 0]);
+      const untouchedOffset = 0;
+      assert.deepEqual(joints.slice(untouchedOffset, untouchedOffset + 4), [0, 0, 0, 0]);
+      assert.deepEqual(weights.slice(untouchedOffset, untouchedOffset + 4), [1, 0, 0, 0]);
 
       const nodeNames = new Set((json.nodes ?? []).map((node) => node.name));
       for (const bone of rig.bones) assert.ok(nodeNames.has(rigging.rigBoneObjectName(rig, bone)));
