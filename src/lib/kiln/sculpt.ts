@@ -1,6 +1,7 @@
+import { decimateMesh } from "./decimate";
 import { MAX_POLY_TRIANGLES, MAX_POLY_VERTICES, type PolyMesh } from "./lowpoly";
 
-export const SCULPT_OPS = ["subdivide", "smooth", "inflate", "bend", "taper", "twist", "spherify", "crumple", "melt", "hammer"] as const;
+export const SCULPT_OPS = ["subdivide", "smooth", "inflate", "bend", "taper", "twist", "spherify", "crumple", "melt", "hammer", "decimate"] as const;
 
 export type SculptOp = (typeof SCULPT_OPS)[number];
 
@@ -23,6 +24,10 @@ export type SculptOptions = {
   at?: [number, number, number];
   /** Hammer only: strike radius in metres. Defaults to a third of the footprint. */
   radius?: number;
+  /** Decimate only: fraction of triangles to keep, 0.02 to 0.98. Default 0.5. */
+  ratio?: number;
+  /** Decimate only: absolute triangle target, which overrides ratio. */
+  target?: number;
 };
 
 export type SculptResult = { mesh: PolyMesh } | { error: string };
@@ -38,6 +43,7 @@ const DEFAULT_AMOUNT: Record<SculptOp, number> = {
   crumple: 0.03,
   melt: 0.18,
   hammer: 0.12,
+  decimate: 0.5,
 };
 
 type Box = { min: [number, number, number]; max: [number, number, number] };
@@ -218,6 +224,15 @@ export function sculptMesh(mesh: PolyMesh, options: SculptOptions): SculptResult
       current = { ...current, positions: taubin(current.positions, neighbours, 1, 0.35, -0.37) };
     }
     return finish(current);
+  }
+
+  if (options.op === "decimate") {
+    const reduced = decimateMesh({ positions, indices, ...(colors ? { colors } : {}) }, {
+      ratio: options.ratio,
+      target: options.target,
+    });
+    if ("error" in reduced) return reduced;
+    return finish(reduced.mesh);
   }
 
   const box = boxOf(positions);

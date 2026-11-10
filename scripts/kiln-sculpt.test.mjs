@@ -222,6 +222,29 @@ describe("Kiln sculpt deformers", () => {
     assert.ok(far0 < 1e-6, "the base is untouched");
     assert.equal(after.length, before.length);
   });
+
+  it("decimates to a target and keeps the silhouette", () => {
+    const dense = sculpt.sculptMesh(boxMesh(), { op: "subdivide", levels: 2 });
+    assert.ok(dense.mesh, dense.error);
+    dense.mesh.colors = dense.mesh.positions.map((_, i) => (i % 3 === 0 ? 0.5 : 0.25));
+    const before = dense.mesh.indices.length / 3;
+    const goal = Math.round(before / 2);
+    const reduced = sculpt.sculptMesh(dense.mesh, { op: "decimate", target: goal });
+    assert.ok(reduced.mesh, reduced.error);
+    const after = reduced.mesh.indices.length / 3;
+    assert.ok(after <= goal + 6, `${after} tris from ${before}, target ${goal}`);
+    assert.ok(after >= 12);
+    assert.equal(reduced.mesh.colors.length, reduced.mesh.positions.length);
+    for (const index of reduced.mesh.indices) assert.ok(index < reduced.mesh.positions.length / 3);
+    assert.ok(Math.abs(extent(reduced.mesh.positions, 0) - extent(dense.mesh.positions, 0)) < 0.25, "width survives");
+    assert.ok(Math.abs(extent(reduced.mesh.positions, 1) - extent(dense.mesh.positions, 1)) < 0.25, "height survives");
+  });
+
+  it("refuses to decimate a mesh already at the target", () => {
+    const result = sculpt.sculptMesh(boxMesh(), { op: "decimate", target: 12 });
+    assert.equal(result.mesh, undefined);
+    assert.match(result.error, /already/);
+  });
 });
 
 describe("Kiln sculpt scene integration", () => {
@@ -255,6 +278,20 @@ describe("Kiln sculpt scene integration", () => {
     assert.equal(next.mesh.colors.length, next.mesh.positions.length);
     const nextRig = result.scene.rigs.find((item) => item.id === rig.id);
     assert.ok(nextRig, "the rig survives subdivision");
+    assert.equal(nextRig.weightOverrides, undefined);
+    assert.match(result.note, /painted weights reset/);
+  });
+
+  it("decimates a character and resets painted weights", () => {
+    const { scene, node, rig } = addCharacter();
+    const before = node.mesh.indices.length / 3;
+    const result = applyTool(scene, "kiln_sculpt", { id: node.id, op: "decimate", ratio: 0.5 });
+    assert.ok(result.ok !== false, result.note);
+    const next = result.scene.nodes.find((item) => item.id === node.id);
+    assert.ok(next.mesh.indices.length / 3 < before, "triangles drop");
+    assert.equal(next.mesh.colors.length, next.mesh.positions.length);
+    const nextRig = result.scene.rigs.find((item) => item.id === rig.id);
+    assert.ok(nextRig, "the rig survives decimation");
     assert.equal(nextRig.weightOverrides, undefined);
     assert.match(result.note, /painted weights reset/);
   });

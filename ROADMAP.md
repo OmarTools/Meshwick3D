@@ -27,7 +27,8 @@ queued items are the remaining planned slices.
 - [x] **Characters** — procedural humanoid builder with 11 bones, vertex
       colours, and a Character shelf (`kiln_add_character`)
 - [x] **Sculpt verbs** — `kiln_sculpt` with subdivide, smooth (Taubin),
-      inflate, bend, taper, twist, spherify, crumple, melt, and hammer
+      inflate, bend, taper, twist, spherify, crumple, melt, hammer, and
+      quadric decimation
 - [x] **Fracture** — `kiln_cut` plane splits with capped halves, and
       `kiln_shatter` with radial, slab, voronoi, and grid styles
 - [x] **Debris** — shatter scatter (`spread`, `spin`) plus `settle` that tips
@@ -97,8 +98,10 @@ relief, voxel, voxel-stack, contour, lowpoly, times flags.
 - [ ] Resolidify after melt, and a shard spray on hammer (the destruction half)
 - [ ] `kiln_solidify` — shell thickness
 - [ ] `kiln_flatten` — plane-clamped flattening
-- [ ] `kiln_decimate` — quadric collapse to a triangle target, so LODs get real
-      geometry instead of scaled copies
+- [x] `kiln_decimate` — quadric edge collapse to a ratio or absolute triangle
+      target, with boundary penalties so silhouettes survive
+- [ ] Auto-build LOD levels with decimate, so a detail set is generated from
+      geometry rather than assembled by hand
 - [ ] Standalone `kiln_explode` — face or island separation for diagrams,
       reassemblable (scatter already covers radial debris)
 

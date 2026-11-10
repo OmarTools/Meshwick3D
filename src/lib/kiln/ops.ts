@@ -584,11 +584,13 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
         smooth: args.smooth === true,
         at: vec3(args.at, -40, 40) ?? undefined,
         radius: typeof args.radius === "number" ? args.radius : undefined,
+        ratio: typeof args.ratio === "number" ? args.ratio : undefined,
+        target: typeof args.target === "number" ? args.target : undefined,
       });
       if ("error" in shaped) return { scene, note: shaped.error, ok: false };
       let rigs = scene.rigs;
       let dropped = 0;
-      if (args.op === "subdivide") {
+      if (args.op === "subdivide" || args.op === "decimate") {
         dropped = scene.rigs.find((rig) => rig.nodeId === node.id)?.weightOverrides?.length ?? 0;
         rigs = scene.rigs.map((rig) => {
           if (rig.nodeId !== node.id || !rig.weightOverrides?.length) return rig;
