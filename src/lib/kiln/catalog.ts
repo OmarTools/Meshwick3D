@@ -159,6 +159,36 @@ export const TOOLS: ToolSpec[] = [
     },
   },
   {
+    name: "kiln_displace",
+    description:
+      "Push an existing mesh along its normals or up Y using a PNG height field. image is a data URL (data:image/png;base64,...). The mapping is a planar projection over the mesh's XZ bounds, so it suits rocks, terrain, plates, and character fronts. amount is metres at full white, -2 to 2 (default 0.12); negative carves inward. channel reads luminance or alpha. Vertex count, vertex colours, and any rig stay unchanged.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "string" },
+        image: { type: "string", description: "PNG as a data URL or bare base64." },
+        amount: { type: "number", description: "Metres at full white, -2 to 2. Default 0.12." },
+        axis: { type: "string", enum: ["normals", "y"], description: "Displace along normals (default) or straight up Y." },
+        channel: { type: "string", enum: ["luminance", "alpha"], description: "Height source. Default luminance." },
+      },
+      required: ["id", "image"],
+    },
+  },
+  {
+    name: "kiln_palette",
+    description:
+      "Snap a mesh's vertex colours to a fixed palette. colors is an array of hex strings (up to 16). dither mixes the two nearest swatches with a stable hash, so a smooth gradient reads as texture instead of banding. The mesh must already have vertex colours, which lowpoly, character, and kiln_png_3d meshes do.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "string" },
+        colors: { type: "array", items: { type: "string" }, description: "Hex colours such as #c2a878." },
+        dither: { type: "boolean", description: "Mix the two nearest swatches. Default false." },
+      },
+      required: ["id", "colors"],
+    },
+  },
+  {
     name: "kiln_sculpt",
     description:
       "Reshape an existing lowpoly or character mesh in place. ops: subdivide (4x triangles, optional smoothing), smooth (volume-preserving Taubin relaxation), inflate (offset along normals; a negative amount deflates), bend, taper, twist, spherify, crumple (seeded dents). amount is metres for inflate and crumple, degrees for bend and twist, -1..1 for taper, 0..1 for spherify. A rig survives every op; subdivide changes the faceted vertex order, so painted weights reset to automatic.",
@@ -575,6 +605,7 @@ export const SERVER_INSTRUCTIONS = [
   "LOD sets combine existing meshes into distance-switched detail levels: kiln_create_lod takes ids ordered highest to lowest and optional distances in meters. Kiln renders one active level, selecting a level previews it, and GLB export writes an MSFT_lod chain. kiln_update_lod tunes names/distances; kiln_delete_lod unlinks without deleting meshes.",
   "kiln_add_character builds a finished procedural humanoid - helmet, goggles, chest rig, pouches, pack, boots, slung rifle - as one vertex-coloured skinned mesh with an 11-bone armature, ready to pose and animate. Use it instead of stacking boxes when the brief asks for a person, soldier, guard, or other humanoid.",
   "kiln_png_3d turns a PNG data URL into a vertex-coloured mesh: relief, flat, balloon, voxel, and voxel-stack modes, with alpha cutting, erosion, resolution, size, and thickness. It decodes PNG itself, so pass a data URL (data:image/png;base64,...) rather than a file path.",
+  "kiln_displace applies a PNG height field to an existing mesh along its normals or up Y (planar XZ projection, amount in metres), and kiln_palette snaps vertex colours to a hex palette with optional dithering. Both keep vertex order, so rigs and painted weights survive.",
   "kiln_sculpt reshapes an existing lowpoly or character mesh in place: subdivide, smooth, inflate or deflate, bend, taper, twist, spherify, and crumple. Rigs survive every op, but subdivide resets painted weights to automatic, so paint after subdividing.",
   "kiln_cut slices one mesh into two capped pieces along a plane, and kiln_shatter breaks it into 2-12 shards with radial, slab, or voronoi cells; spread and spin throw and turn the shards so a break reads as debris. Both replace the source node with transformed copies that keep its material, rotation, scale, and vertex colours; pass dropRig to fracture a rigged character, which discards its rig.",
   "Rigging binds one built-in mesh node to an automatic vertical bone chain: kiln_rig chooses 2-12 bones. Imported models, kits, and planes are not riggable. kiln_pose rotates a bone by id/name/index; pass time to create a pose key and bone animation, or omit time for a rest pose. GLB export carries the skinned mesh, skeleton, vertex colours, and quaternion bone tracks.",

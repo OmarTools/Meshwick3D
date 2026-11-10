@@ -4,6 +4,7 @@ import { aimCamera } from "./camera";
 import { buildCharacter, isCharacter } from "./character";
 import { cutMesh, isShatterStyle, shatterMesh } from "./fracture";
 import { imageToMesh, isImageMode } from "./image-mesh";
+import { displaceMesh, paletteMesh } from "./image-ops";
 import { isSculptOp, sculptMesh } from "./sculpt";
 import { buildRecipe } from "./recipes";
 import { KIT_MATERIAL } from "./kits";
@@ -524,6 +525,46 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
       return {
         scene: added.scene,
         note: `${node.name}: ${built.result.tris} tris from a ${built.result.cols}x${built.result.rows} grid (${mode}, ${built.result.width.toFixed(2)}x${built.result.height.toFixed(2)} m)`,
+      };
+    }
+    case "kiln_displace": {
+      const node = find(scene, args.id);
+      if (!node) return { scene, note: "node not found", ok: false };
+      const mesh = meshOf(node);
+      if (!mesh) return { scene, note: "displace needs a lowpoly or character mesh", ok: false };
+      if (typeof args.image !== "string" || !args.image.trim()) return { scene, note: "kiln_displace needs a PNG data URL in image", ok: false };
+      const displaced = displaceMesh(mesh, args.image, {
+        amount: typeof args.amount === "number" ? args.amount : undefined,
+        axis: args.axis === "y" ? "y" : args.axis === "normals" ? "normals" : undefined,
+        channel: args.channel === "alpha" ? "alpha" : args.channel === "luminance" ? "luminance" : undefined,
+      });
+      if ("error" in displaced) return { scene, note: displaced.error, ok: false };
+      return {
+        scene: {
+          ...scene,
+          nodes: scene.nodes.map((item) => (item.id === node.id ? { ...item, shape: "custom", params: {}, mesh: displaced.mesh } : item)),
+        },
+        note: `${node.name}: displaced ${displaced.minimum.toFixed(2)} to ${displaced.maximum.toFixed(2)} m along ${args.axis === "y" ? "Y" : "normals"}`,
+      };
+    }
+    case "kiln_palette": {
+      const node = find(scene, args.id);
+      if (!node) return { scene, note: "node not found", ok: false };
+      const mesh = meshOf(node);
+      if (!mesh) return { scene, note: "palette needs a lowpoly or character mesh", ok: false };
+      if (!Array.isArray(args.colors) || !args.colors.length) return { scene, note: "kiln_palette needs colors as hex strings", ok: false };
+      const snapped = paletteMesh(
+        mesh,
+        args.colors.filter((value): value is string => typeof value === "string"),
+        { dither: args.dither === true },
+      );
+      if ("error" in snapped) return { scene, note: snapped.error, ok: false };
+      return {
+        scene: {
+          ...scene,
+          nodes: scene.nodes.map((item) => (item.id === node.id ? { ...item, shape: "custom", params: {}, mesh: snapped.mesh } : item)),
+        },
+        note: `${node.name}: vertex colours snapped to ${snapped.used} of ${args.colors.length} palette colours`,
       };
     }
     case "kiln_sculpt": {

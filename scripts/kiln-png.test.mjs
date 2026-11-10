@@ -9,6 +9,7 @@ let pngModule;
 let imageMesh;
 let opsModule;
 let typesModule;
+let imageOps;
 
 function chunk(type, data) {
   const length = Buffer.alloc(4);
@@ -82,16 +83,18 @@ before(async () => {
     server: { middlewareMode: true },
   });
   const load = (id) => server.ssrLoadModule(id);
-  const [png, mesh, ops, types] = await Promise.all([
+  const [png, mesh, ops, types, edits] = await Promise.all([
     load("/src/lib/kiln/png.ts"),
     load("/src/lib/kiln/image-mesh.ts"),
     load("/src/lib/kiln/ops.ts"),
     load("/src/lib/kiln/types.ts"),
+    load("/src/lib/kiln/image-ops.ts"),
   ]);
   pngModule = png;
   imageMesh = mesh;
   opsModule = ops;
   typesModule = types;
+  imageOps = edits;
 });
 
 after(async () => {
@@ -208,5 +211,100 @@ describe("Kiln image to mesh", () => {
     const result = opsModule.applyTool(scene, "kiln_png_3d", { mode: "relief" });
     assert.equal(result.ok, false);
     assert.match(result.note, /PNG data URL/);
+  });
+});
+
+describe("Kiln image-driven edits", () => {
+  function plateNode() {
+    const scene = typesModule.defaultScene();
+    const added = opsModule.applyTool(scene, "kiln_png_3d", {
+      image: gradientPlate(),
+      mode: "flat",
+      thickness: 0.2,
+      size: 2,
+    });
+    assert.notEqual(added.ok, false, added.note);
+    return { scene: added.scene, node: added.scene.nodes[added.scene.nodes.length - 1] };
+  }
+
+  it("displaces a mesh up Y from a height field", () => {
+    const { scene, node } = plateNode();
+    const before = Math.max(...node.mesh.positions.filter((_, index) => index % 3 === 1));
+    const moved = opsModule.applyTool(scene, "kiln_displace", {
+      id: node.id,
+      image: gradientPlate(),
+      amount: 0.5,
+      axis: "y",
+    });
+    assert.notEqual(moved.ok, false, moved.note);
+    const next = moved.scene.nodes.find((item) => item.id === node.id);
+    const after = Math.max(...next.mesh.positions.filter((_, index) => index % 3 === 1));
+    assert.ok(after > before + 0.3, `bright side rises (${before.toFixed(2)} -> ${after.toFixed(2)})`);
+    assert.equal(next.mesh.positions.length, node.mesh.positions.length, "vertex order is preserved");
+    assert.equal(next.mesh.indices.length, node.mesh.indices.length);
+  });
+
+  it("displaces along normals so side walls move sideways", () => {
+    const { scene, node } = plateNode();
+    const metrics = (mesh) => mesh.positions.filter((_, index) => index % 3 === 0);
+    const moved = opsModule.applyTool(scene, "kiln_displace", {
+      id: node.id,
+      image: gradientPlate(),
+      amount: 0.4,
+      axis: "normals",
+    });
+    assert.notEqual(moved.ok, false, moved.note);
+    const next = moved.scene.nodes.find((item) => item.id === node.id);
+    const before = metrics(node.mesh);
+    const after = metrics(next.mesh);
+    const shifted = before.some((value, index) => Math.abs(value - after[index]) > 0.02);
+    assert.ok(shifted, "wall vertices move along their normals");
+  });
+
+  it("snaps vertex colours to a palette", () => {
+    const { scene, node } = plateNode();
+    const snapped = opsModule.applyTool(scene, "kiln_palette", {
+      id: node.id,
+      colors: ["#000000", "#ffffff"],
+    });
+    assert.notEqual(snapped.ok, false, snapped.note);
+    const next = snapped.scene.nodes.find((item) => item.id === node.id);
+    assert.equal(next.mesh.colors.length, node.mesh.colors.length);
+    for (const value of next.mesh.colors) {
+      assert.ok(Math.abs(value) < 1e-6 || Math.abs(value - 1) < 1e-6, "only palette values remain");
+    }
+    assert.match(snapped.note, /2 palette colours/);
+  });
+
+  it("dithers across three swatches", () => {
+    const { scene, node } = plateNode();
+    const dithered = opsModule.applyTool(scene, "kiln_palette", {
+      id: node.id,
+      colors: ["#000000", "#808080", "#ffffff"],
+      dither: true,
+    });
+    assert.notEqual(dithered.ok, false, dithered.note);
+    assert.match(dithered.note, /3 of 3 palette colours/);
+  });
+
+  it("reports a bad displacement image and an empty palette", () => {
+    const { scene, node } = plateNode();
+    const badImage = opsModule.applyTool(scene, "kiln_displace", {
+      id: node.id,
+      image: asDataUrl(Buffer.from("hello")),
+    });
+    assert.equal(badImage.ok, false);
+    assert.match(badImage.note, /decode/i);
+    const badColours = opsModule.applyTool(scene, "kiln_palette", { id: node.id, colors: ["nope"] });
+    assert.equal(badColours.ok, false);
+    assert.match(badColours.note, /hex/);
+  });
+
+  it("keeps the palette pure and stable for the same mesh", () => {
+    const { node } = plateNode();
+    const first = imageOps.paletteMesh(node.mesh, ["#101010", "#f0e0c0"], { dither: true });
+    const second = imageOps.paletteMesh(node.mesh, ["#101010", "#f0e0c0"], { dither: true });
+    assert.ok(!("error" in first));
+    assert.deepEqual(first.mesh.colors, second.mesh.colors);
   });
 });

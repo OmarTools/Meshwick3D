@@ -40,6 +40,9 @@ queued items are the remaining planned slices.
 - [x] **Image to model** — `kiln_png_3d` with a dependency-free PNG decoder,
       alpha cutting, erosion, cropping, and relief / flat / balloon / voxel /
       voxel-stack modes, plus a Library upload control
+- [x] **Image-driven edits** — `kiln_displace` pushes a mesh along normals or Y
+      from a PNG height field, and `kiln_palette` snaps vertex colours to a hex
+      palette with optional dither; both keep vertex order, so rigs survive
 
 ## Next
 
@@ -65,12 +68,25 @@ relief, voxel, voxel-stack, contour, lowpoly, times flags.
       and `erosion` (relief, flat, balloon, voxel, voxel-stack shipped)
 - [ ] Remaining modes: smooth, bevel, contour (marching squares at 0.5),
       lowpoly, plus `inflate`, `smoothingSteps`, `decimate`, and `palette`
-- [ ] `kiln_displace` — apply that height field to an existing node along
+- [x] `kiln_displace` — apply that height field to an existing node along
       normals or Y (texture detail on a character beats generating a new blob)
-- [ ] `kiln_palette` — snap vertex colours to N colours with optional dither
+- [x] `kiln_palette` — snap vertex colours to N colours with optional dither
+- [ ] Mask-aware displacement: crop the height field to the mesh silhouette so
+      background pixels do not raise empty space
+- [ ] `kiln_image_mask` — reuse the alpha mask for sculpt pinning (only move the
+      pixels that are opaque)
 - [ ] Greedy-mesh voxel output so higher resolutions stay under the triangle cap
 - [ ] Origami mesh style from the aethersculpt archive (jittered grid,
       alternating diagonal folds, hard faceted normals)
+
+### Material and library gaps
+
+- [ ] `circuit` procedural texture — the one surface in the polyforge archive
+      that Kiln still lacks (designs already ship as a shader)
+- [ ] Balloon seam crinkles and membrane weld from the aethersculpt
+      `balloonMesh` (a seam ring along the silhouette with noise along it)
+- [ ] Optional emission and opacity fields on the material schema, which
+      polyforge exposes but Kiln only reaches through shaders
 
 ### Sculpt verbs still missing
 
@@ -115,6 +131,44 @@ relief, voxel, voxel-stack, contour, lowpoly, times flags.
 
 - [ ] Port the polycraft beach character as a third rigged character preset
       (it ships as a static hand-authored mesh, so it needs weights added)
+- [ ] Polycraft's tutorial drawer as an optional guided build panel
+- [ ] Aethersculpt's five image-driven presets (Cyber AstroBot, Kawaii Dino,
+      Retro 8-Bit Knight, Imperial Phoenix Medallion, Mylar Star Balloon) as
+      `kiln_png_3d` templates once the contour and bevel modes land
+
+## Archive reference
+
+Everything found in `~/Downloads/tools` so it is not lost. Shipped items are
+marked; the rest is folded into the sections above.
+
+**aethersculpt-3d** — image→3D with four generators and a distance transform:
+
+- [x] `voxelMesh` exposed-face census (drove `kiln_png_3d` voxel and
+      voxel-stack). Theirs culls 6 neighbours per pixel and emits one cube per
+      pixel; ours uses per-cell slabs, which is why greedy meshing is still
+      queued for higher resolutions.
+- [x] `balloonMesh` chamfer distance field and `pow(d, k)` inflation
+- [x] `reliefMesh` bas-relief from luminance
+- [ ] `origamiMesh` jittered grid with alternating diagonal folds, two-sided
+      geometry, and hard faceted normals (the papercraft look)
+- [x] `distanceTransform` (ported as a chamfer field inside `image-mesh.ts`)
+- [ ] Five image-driven presets, listed under Content above
+
+**polyforge-3d** — MCP modeler whose tool surface overlaps Kiln:
+
+- [x] Ring and dodecahedron primitives
+- [x] Carbon fibre, brushed metal, sci-fi plating, and weathered metal textures
+- [ ] Circuit texture
+- [ ] Emission and opacity on the material schema
+- Note: `create_primitive`, `modify_mesh`, `create_material`, and
+      `apply_texture` map onto Kiln's existing tools, so no port is needed.
+
+**polycraft-3d** — low-poly studio and tutorial:
+
+- [ ] 31 KB hand-authored beach character mesh as a character preset
+- [ ] Tutorial drawer as a guided build panel
+- Reference only: `modelMath` helpers and `proceduralTextures` are simpler
+  duplicates of Kiln's existing bounds math and texture switch.
 
 ## Asset library acceptance notes
 
