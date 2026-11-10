@@ -93,11 +93,16 @@ const ALIAS: Record<string, string> = {
   cone: "prim:cone",
   torus: "prim:torus",
   hoop: "prim:torus",
-  ring: "prim:torus",
+  ring: "prim:ring",
+  ringplate: "prim:ring",
+  annulus: "prim:ring",
   plane: "prim:plane",
   floor: "prim:plane",
   capsule: "prim:capsule",
   icosa: "prim:icosa",
+  dodeca: "prim:dodeca",
+  dodecahedron: "prim:dodeca",
+  gemstone: "prim:dodeca",
 };
 
 const COLORS: Record<string, Partial<MaterialSpec>> = {

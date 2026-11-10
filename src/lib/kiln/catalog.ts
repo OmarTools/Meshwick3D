@@ -93,7 +93,7 @@ export const TOOLS: ToolSpec[] = [
     description: `Add a mesh primitive: ${PRIMITIVES.join(", ")}.`,
     inputSchema: {
       type: "object",
-      properties: { shape: { enum: [...PRIMITIVES] }, size: { type: "number" }, width: { type: "number" }, height: { type: "number" }, depth: { type: "number" }, radius: { type: "number" }, ...place },
+      properties: { shape: { enum: [...PRIMITIVES] }, size: { type: "number" }, width: { type: "number" }, height: { type: "number" }, depth: { type: "number" }, radius: { type: "number" }, inner: { type: "number", description: "Inner radius for ring primitives." }, ...place },
       required: ["shape"],
     },
   },

@@ -327,7 +327,10 @@ function primitiveLift(node: SceneNode): number {
       return (p.height ?? 1) / 2;
     case "sphere":
     case "icosa":
+    case "dodeca":
       return p.radius ?? 0.5;
+    case "ring":
+      return 0;
     case "cylinder":
     case "cone":
       return (p.height ?? 1) / 2;
@@ -342,7 +345,7 @@ function primitiveLift(node: SceneNode): number {
 
 function PrimitiveBody({ node, selected, wire }: { node: SceneNode; selected: boolean; wire: boolean }) {
   const p = node.params;
-  const flat = node.shape === "plane";
+  const flat = node.shape === "plane" || node.shape === "ring";
   return (
     <mesh position={[0, primitiveLift(node), 0]} rotation={flat ? [-Math.PI / 2, 0, 0] : [0, 0, 0]} castShadow={!flat} receiveShadow>
       {node.shape === "box" && <boxGeometry args={[p.width ?? 1, p.height ?? 1, p.depth ?? 1]} />}
@@ -353,6 +356,8 @@ function PrimitiveBody({ node, selected, wire }: { node: SceneNode; selected: bo
       {node.shape === "plane" && <planeGeometry args={[p.width ?? 2, p.depth ?? 2]} />}
       {node.shape === "capsule" && <capsuleGeometry args={[p.radius ?? 0.22, p.length ?? 0.7, 6, 16]} />}
       {node.shape === "icosa" && <icosahedronGeometry args={[p.radius ?? 0.5, 0]} />}
+      {node.shape === "dodeca" && <dodecahedronGeometry args={[p.radius ?? 0.5, 0]} />}
+      {node.shape === "ring" && <ringGeometry args={[p.inner ?? 0.3, p.radius ?? 0.45, 40]} />}
       <Surface spec={node.material} role="body" wire={wire} doubleSide={flat} />
       {selected && <SelectionEdges />}
     </mesh>

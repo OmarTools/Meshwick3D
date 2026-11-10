@@ -153,9 +153,14 @@ export function localBox(node: SceneNode): Box {
       return { min: [-w / 2, 0, -d / 2], max: [w / 2, h, d / 2] };
     }
     case "sphere":
-    case "icosa": {
+    case "icosa":
+    case "dodeca": {
       const r = p.radius ?? 0.5;
       return { min: [-r, 0, -r], max: [r, 2 * r, r] };
+    }
+    case "ring": {
+      const r = p.radius ?? 0.45;
+      return { min: [-r, 0, -r], max: [r, 0, r] };
     }
     case "cylinder":
     case "cone": {

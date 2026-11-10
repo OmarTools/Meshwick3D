@@ -24,10 +24,93 @@ queued items are the remaining planned slices.
 - [x] **Rigging and skinning** — automatic bone chains, paintable per-vertex
       weights with a per-bone heatmap, pose mode, keyed bone animation, and
       skinned GLB export
+- [x] **Characters** — procedural humanoid builder with 11 bones, vertex
+      colours, and a Character shelf (`kiln_add_character`)
+- [x] **Sculpt verbs** — `kiln_sculpt` with subdivide, smooth (Taubin),
+      inflate, bend, taper, twist, spherify, and crumple
+- [x] **Fracture** — `kiln_cut` plane splits with capped halves, and
+      `kiln_shatter` with radial, slab, voronoi, and grid styles
+- [x] **Debris** — shatter scatter (`spread`, `spin`) plus `settle` that tips
+      shards onto the ground
+- [x] **Preset editing** — sculpt and fracture edit low-poly presets in place by
+      materialising their mesh back into the scene
+- [x] **Material library** — carbon fibre, brushed metal, sci-fi plating, and
+      weathered metal procedural textures (alongside the existing 13)
+- [x] **Primitives** — ring (flat annulus with `inner`) and dodecahedron
 
 ## Next
 
-- [ ] No queued slices.
+Ordered roughly by quality gained per unit of work. Sub-items are the details
+worth remembering; source archives for the image work sit in
+`~/Downloads/tools` (aethersculpt-3d, polyforge-3d, polycraft-3d).
+
+### Image to model — `kiln_png_3d`
+
+The portable reference pipeline (no Gemini, all local JS): alpha threshold at
+50 → optional N-pass edge erosion → height field from luminance, from
+distance-to-silhouette (`pow(d, k) * thickness` gives the balloon), or from
+marching-squares contours at 0.5 → `ExtrudeGeometry` with proportional bevel →
+Taubin or volume-preserving Laplacian smoothing → `SimplifyModifier` decimation
+→ `mergeVertices` → per-pixel cube emission with neighbour culling (voxel) or
+stacked cubes (voxel-stack) → texture bleed and HSL brightness/saturation.
+Its 14 modes collapse into about 8 behaviours: flat, smooth, bevel, balloon,
+relief, voxel, voxel-stack, contour, lowpoly, times flags.
+
+- [ ] Decode PNG in the ops layer (Node `zlib` inflate + per-scanline filter
+      reconstruction) or hand the op a mesh from a browser-side helper. Ops have
+      no canvas, so this is a real design decision, not a detail.
+- [ ] `kiln_png_3d` with `mode`, `thickness`, `resolution`, `inflate`,
+      `erosion`, `smoothingSteps`, `decimate`, `palette`
+- [ ] `kiln_displace` — apply that height field to an existing node along
+      normals or Y (texture detail on a character beats generating a new blob)
+- [ ] `kiln_palette` — snap vertex colours to N colours with optional dither
+- [ ] Greedy-mesh voxel output so higher resolutions stay under the triangle cap
+- [ ] Origami mesh style from the aethersculpt archive (jittered grid,
+      alternating diagonal folds, hard faceted normals)
+
+### Sculpt verbs still missing
+
+- [ ] `kiln_melt` — sag proportional to height, drips as tapered extrusions at
+      narrow silhouette points, optional resolidify
+- [ ] `kiln_hammer` — localised dent with a strike point and radius, plus a
+      shard spray in one call
+- [ ] `kiln_solidify` — shell thickness
+- [ ] `kiln_flatten` — plane-clamped flattening
+- [ ] `kiln_decimate` — quadric collapse to a triangle target, so LODs get real
+      geometry instead of scaled copies
+- [ ] Standalone `kiln_explode` — face or island separation for diagrams,
+      reassemblable (scatter already covers radial debris)
+
+### Destruction
+
+- [ ] `kiln_boolean` — union, subtract, intersect. The only slice here that
+      needs a real CSG dependency, so it is the expensive one.
+
+### Generators
+
+- [ ] `kiln_gear` — spur, bevel, rack, and chain from teeth and radius
+- [ ] `kiln_rope` — catenary tube between two points with sag and twist
+- [ ] `kiln_drape` — cloth settling over a node
+- [ ] `kiln_erode` — thermal and hydraulic terrain erosion
+- [ ] `kiln_scatter` — instanced population with seed and jitter, the biggest
+      scene-level win
+- [ ] `kiln_path_array` — array along a path
+- [ ] `kiln_attach` — socket gear to `hand.R`, back, or head on a rig
+
+### Diagnostics and finish
+
+- [ ] `kiln_silhouette` — render at 0/45/90 degrees, report the width profile,
+      and flag parts that read as primitives. Targets the AI-slop look directly.
+- [ ] `kiln_joint_fill` — generate joint caps to hide the gaps rigid weights
+      leave on characters
+- [ ] `kiln_paint_rule` — colour by height, slope, noise, or seeded variation
+- [ ] `kiln_collision` — box, hull, and capsule proxies
+- [ ] `kiln_bake_impostor` — 8-view billboard for game-ready output
+
+### Content
+
+- [ ] Port the polycraft beach character as a third rigged character preset
+      (it ships as a static hand-authored mesh, so it needs weights added)
 
 ## Asset library acceptance notes
 

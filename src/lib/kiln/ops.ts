@@ -133,6 +133,7 @@ function withDims(shape: Primitive, args: Record<string, unknown>): Record<strin
       params.radiusBottom = args.radius;
     }
   }
+  if (shape === "ring" && typeof args.inner === "number") params.inner = args.inner;
   if (typeof args.height === "number" && (shape === "cylinder" || shape === "cone" || shape === "capsule")) {
     params.height = args.height;
     if (shape === "capsule") params.length = args.height;
@@ -141,6 +142,7 @@ function withDims(shape: Primitive, args: Record<string, unknown>): Record<strin
     const n = params[key];
     if (n !== undefined) params[key] = Math.min(24, Math.max(0.02, n));
   }
+  if (shape === "ring") params.inner = Math.min(params.inner ?? 0.3, (params.radius ?? 0.45) * 0.95);
   return params;
 }
 

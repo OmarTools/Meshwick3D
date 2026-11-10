@@ -10,6 +10,8 @@ export const PRIMITIVES = [
   "plane",
   "capsule",
   "icosa",
+  "ring",
+  "dodeca",
 ] as const;
 export type Primitive = (typeof PRIMITIVES)[number];
 
@@ -58,6 +60,10 @@ export const TEXTURES = [
   "moss",
   "lava",
   "stripes",
+  "carbon_fiber",
+  "brushed_metal",
+  "scifi_plating",
+  "weathered_metal",
 ] as const;
 export type TextureKind = (typeof TEXTURES)[number];
 
@@ -547,7 +553,10 @@ export function defaultParams(shape: Primitive, size = 1): Record<string, number
     case "capsule":
       return { radius: 0.22 * s, length: 0.7 * s };
     case "icosa":
+    case "dodeca":
       return { radius: 0.5 * s };
+    case "ring":
+      return { radius: 0.45 * s, inner: 0.3 * s };
     default:
       return {};
   }
@@ -968,6 +977,10 @@ export function estimateTris(node: SceneNode): number {
         return 384;
       case "icosa":
         return 20;
+      case "dodeca":
+        return 36;
+      case "ring":
+        return 64;
       case "torus":
         return 384;
       default:

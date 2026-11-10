@@ -146,6 +146,105 @@ export function drawTexture(kind: string, ctx: CanvasRenderingContext2D, w = 256
     }
     return;
   }
+  if (kind === "carbon_fiber") {
+    fill(ctx, "#191a1e", w, h);
+    const cell = 16;
+    for (let y = 0; y < h; y += cell) {
+      for (let x = 0; x < w; x += cell) {
+        const even = (x / cell + y / cell) % 2 === 0;
+        ctx.fillStyle = even ? "#26282d" : "#131418";
+        ctx.fillRect(x, y, cell, cell);
+        ctx.strokeStyle = even ? "rgba(210, 220, 235, 0.07)" : "rgba(0, 0, 0, 0.35)";
+        ctx.lineWidth = 1;
+        for (let i = -cell; i < cell; i += 4) {
+          ctx.beginPath();
+          ctx.moveTo(x + i, y);
+          ctx.lineTo(x + i + cell, y + cell);
+          ctx.stroke();
+        }
+      }
+    }
+    return;
+  }
+  if (kind === "brushed_metal") {
+    fill(ctx, "#9ba1a7", w, h);
+    for (let y = 0; y < h; y += 1) {
+      ctx.fillStyle = `rgba(${190 + rand() * 60}, ${198 + rand() * 55}, ${208 + rand() * 45}, ${0.12 + rand() * 0.22})`;
+      ctx.fillRect(0, y, w, 1);
+    }
+    for (let i = 0; i < 26; i += 1) {
+      const y = rand() * h;
+      ctx.strokeStyle = `rgba(255, 255, 255, ${0.08 + rand() * 0.16})`;
+      ctx.lineWidth = 0.5 + rand();
+      ctx.beginPath();
+      ctx.moveTo(rand() * w * 0.4, y);
+      ctx.lineTo(rand() * w * 0.7 + w * 0.3, y + (rand() - 0.5) * 2);
+      ctx.stroke();
+    }
+    return;
+  }
+  if (kind === "scifi_plating") {
+    fill(ctx, "#2f353c", w, h);
+    const cell = 64;
+    for (let row = 0; row < h / cell; row += 1) {
+      for (let col = 0; col < w / cell; col += 1) {
+        const x = col * cell;
+        const y = row * cell;
+        const tone = 44 + Math.floor(rand() * 26);
+        ctx.fillStyle = `rgb(${tone}, ${tone + 6}, ${tone + 12})`;
+        ctx.fillRect(x + 2, y + 2, cell - 4, cell - 4);
+        ctx.strokeStyle = "rgba(8, 10, 12, 0.6)";
+        ctx.lineWidth = 3;
+        ctx.strokeRect(x + 2, y + 2, cell - 4, cell - 4);
+        ctx.strokeStyle = "rgba(160, 200, 220, 0.12)";
+        ctx.lineWidth = 1;
+        ctx.strokeRect(x + 5, y + 5, cell - 10, cell - 10);
+        ctx.fillStyle = "rgba(190, 200, 210, 0.55)";
+        for (const [rx, ry] of [[12, 12], [cell - 12, 12], [12, cell - 12], [cell - 12, cell - 12]]) {
+          ctx.beginPath();
+          ctx.arc(x + rx, y + ry, 1.6, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        if ((row + col) % 5 === 2) {
+          ctx.fillStyle = "#c9973a";
+          ctx.fillRect(x + 8, y + cell / 2 - 3, cell - 16, 6);
+          ctx.fillStyle = "rgba(20, 18, 14, 0.85)";
+          for (let i = 0; i < cell - 20; i += 12) ctx.fillRect(x + 12 + i, y + cell / 2 - 3, 6, 6);
+        }
+      }
+    }
+    return;
+  }
+  if (kind === "weathered_metal") {
+    fill(ctx, "#70767c", w, h);
+    for (let y = 0; y < h; y += 3) {
+      ctx.fillStyle = `rgba(255, 255, 255, ${n(1, y) * 0.08})`;
+      ctx.fillRect(0, y, w, 1);
+    }
+    for (let i = 0; i < 26; i += 1) {
+      const x = rand() * w;
+      const y = rand() * h;
+      const r = 6 + rand() * 22;
+      const patch = ctx.createRadialGradient(x, y, 0, x, y, r);
+      patch.addColorStop(0, `rgba(${120 + rand() * 50}, ${56 + rand() * 26}, 26, 0.75)`);
+      patch.addColorStop(1, "rgba(120, 56, 26, 0)");
+      ctx.fillStyle = patch;
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    for (let i = 0; i < 18; i += 1) {
+      const x = rand() * w;
+      const y = rand() * h;
+      ctx.strokeStyle = `rgba(40, 28, 20, ${0.15 + rand() * 0.25})`;
+      ctx.lineWidth = 1 + rand() * 1.5;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x + (rand() - 0.5) * 6, y + 20 + rand() * 60);
+      ctx.stroke();
+    }
+    return;
+  }
   fill(ctx, "#1c1915", w, h);
   ctx.fillStyle = "#e07a3d";
   for (let i = -h; i < w + h; i += 28) {
