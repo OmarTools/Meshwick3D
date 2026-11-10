@@ -37,6 +37,8 @@ queued items are the remaining planned slices.
       materialising their mesh back into the scene
 - [x] **Explode and merge** — `kiln_explode` splits by islands or faces and
       `kiln_merge` welds meshes back together with their transforms baked in
+- [x] **Generators** — `kiln_gear` (spur, bevel, rack) and `kiln_rope`
+      (sagging, twisted swept tube)
 - [x] **Material library** — carbon fibre, brushed metal, sci-fi plating, and
       weathered metal procedural textures (alongside the existing 13)
 - [x] **Primitives** — ring (flat annulus with `inner`) and dodecahedron
@@ -117,8 +119,9 @@ relief, voxel, voxel-stack, contour, lowpoly, times flags.
 
 ### Generators
 
-- [ ] `kiln_gear` — spur, bevel, rack, and chain from teeth and radius
-- [ ] `kiln_rope` — catenary tube between two points with sag and twist
+- [x] `kiln_gear` — spur, bevel, and rack from teeth, radius, thickness, and
+      bore; the chain variant is still open
+- [x] `kiln_rope` — swept tube between two points with parabolic sag and twist
 - [ ] `kiln_drape` — cloth settling over a node
 - [ ] `kiln_erode` — thermal and hydraulic terrain erosion
 - [ ] `kiln_scatter` — instanced population with seed and jitter, the biggest

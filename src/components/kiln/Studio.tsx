@@ -935,6 +935,16 @@ export function Studio() {
                   </label>
                 </div>
                 <Shelf
+                  title="Generators"
+                  items={[
+                    { id: "gear", label: "gear" },
+                    { id: "rope", label: "rope" },
+                  ]}
+                  onPick={(id) =>
+                    addCall({ tool: id === "gear" ? "kiln_gear" : "kiln_rope", arguments: {} })
+                  }
+                />
+                <Shelf
                   title="Turned"
                   items={LATHES.map((id) => ({ id, label: id }))}
                   onPick={(id) => addCall({ tool: "kiln_add_lathe", arguments: { preset: id } })}

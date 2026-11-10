@@ -6,6 +6,7 @@ import { cutMesh, isShatterStyle, shatterMesh } from "./fracture";
 import { imageToMesh, isImageMode } from "./image-mesh";
 import { displaceMesh, paletteMesh } from "./image-ops";
 import { explodeMesh, isExplodeMode, mergeMeshes } from "./explode";
+import { gearMesh, isGearStyle, ropeMesh } from "./generators";
 import { isSculptOp, sculptMesh } from "./sculpt";
 import { buildRecipe } from "./recipes";
 import { KIT_MATERIAL } from "./kits";
@@ -499,6 +500,48 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
         scene: { ...added.scene, rigs: [...added.scene.rigs, rig] },
         note: `${node.name}: ${built.mesh.indices.length / 3} tris, ${built.bones.length} bones, vertex colours (${rig.id})`,
       };
+    }
+    case "kiln_gear": {
+      if (scene.nodes.length >= NODE_CAP) return { scene, note: `node cap reached (${NODE_CAP})`, ok: false };
+      const style = typeof args.style === "string" && isGearStyle(args.style) ? args.style : "spur";
+      const built = gearMesh({
+        style,
+        teeth: typeof args.teeth === "number" ? args.teeth : undefined,
+        radius: typeof args.radius === "number" ? args.radius : undefined,
+        thickness: typeof args.thickness === "number" ? args.thickness : undefined,
+        bore: typeof args.bore === "number" ? args.bore : undefined,
+      });
+      if ("error" in built) return { scene, note: built.error, ok: false };
+      const count = scene.nodes.length;
+      const slot: Vec3 = [((count % 4) - 1.5) * 1.5, 0, Math.floor(count / 4) * 1.5];
+      const node: SceneNode = {
+        ...makeNode("lowpoly", "custom", "Gear", args, material({ color: "#9aa0a6", roughness: 0.42, metalness: 0.72 }), {}, slot),
+        mesh: built.mesh,
+      };
+      const added = addNode(scene, node);
+      if (added.ok === false) return added;
+      return { scene: added.scene, note: `${node.name}: ${style} gear, ${built.mesh.indices.length / 3} tris` };
+    }
+    case "kiln_rope": {
+      if (scene.nodes.length >= NODE_CAP) return { scene, note: `node cap reached (${NODE_CAP})`, ok: false };
+      const built = ropeMesh({
+        from: vec3(args.from, -40, 40) ?? undefined,
+        to: vec3(args.to, -40, 40) ?? undefined,
+        radius: typeof args.radius === "number" ? args.radius : undefined,
+        sag: typeof args.sag === "number" ? args.sag : undefined,
+        twist: typeof args.twist === "number" ? args.twist : undefined,
+        segments: typeof args.segments === "number" ? args.segments : undefined,
+        sides: typeof args.sides === "number" ? args.sides : undefined,
+      });
+      if ("error" in built) return { scene, note: built.error, ok: false };
+      const node: SceneNode = {
+        ...makeNode("lowpoly", "custom", "Rope", args, material({ color: "#b08968", roughness: 0.86, metalness: 0.02 }), {}, [0, 0, 0]),
+        position: [0, 0, 0],
+        mesh: built.mesh,
+      };
+      const added = addNode(scene, node);
+      if (added.ok === false) return added;
+      return { scene: added.scene, note: `${node.name}: rope, ${built.mesh.indices.length / 3} tris` };
     }
     case "kiln_png_3d": {
       if (scene.nodes.length >= NODE_CAP) return { scene, note: `node cap reached (${NODE_CAP})`, ok: false };

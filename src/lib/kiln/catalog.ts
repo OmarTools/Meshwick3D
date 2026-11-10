@@ -1,6 +1,7 @@
 import { ANIMATION_PROPERTIES, ENVIRONMENTS, EXTRUDES, KITS, LATHES, MAX_LODS, MAX_LOD_LEVELS, MAX_RIG_BONES, MAX_RIGS, NODE_CAP, PRIMITIVES, RECIPES, TEXTURES } from "./types";
 import { IMAGE_MODES } from "./image-mesh";
 import { EXPLODE_MODES } from "./explode";
+import { GEAR_STYLES } from "./generators";
 import { LOWPOLY, MAX_POLY_TRIANGLES, MAX_POLY_VERTICES } from "./lowpoly";
 import { SCULPT_OPS } from "./sculpt";
 import { SHADERS } from "./shaders";
@@ -137,6 +138,39 @@ export const TOOLS: ToolSpec[] = [
         height: { type: "number", description: "Overall height in metres, 1.2 to 2.4. Default 1.8." },
         build: { type: "number", description: "Sideways thickness, 0.7 to 1.4. Default 1." },
         ...place,
+      },
+    },
+  },
+  {
+    name: "kiln_gear",
+    description:
+      "Generate a toothed gear as one mesh seated on y=0. styles: spur (straight teeth), bevel (deeper, pointier teeth), rack (a straight bar with teeth along it). teeth 6-48, radius 0.1-2 m, thickness 0.02-0.6 m, bore is the hole radius as a fraction of radius (0-0.65, default 0.25).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        style: { type: "string", enum: [...GEAR_STYLES], description: "Defaults to spur." },
+        teeth: { type: "number", description: "6 to 48. Default 16." },
+        radius: { type: "number", description: "Outer radius in metres, 0.1 to 2. Default 0.35." },
+        thickness: { type: "number", description: "Gear thickness in metres, 0.02 to 0.6. Default 0.1." },
+        bore: { type: "number", description: "Bore radius as a fraction of radius, 0 to 0.65. Default 0.25." },
+        ...place,
+      },
+    },
+  },
+  {
+    name: "kiln_rope",
+    description:
+      "Generate a swept tube between two points with a parabolic sag and optional twist, which suits cables, ropes, chains, and hanging vines. from and to are [x, y, z] in scene space; radius is the tube radius in metres, sag bends the middle downward, and twist turns the cross-section along the length.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        from: { type: "array", items: { type: "number" }, description: "Start point [x, y, z]. Default [-0.6, 0.8, 0]." },
+        to: { type: "array", items: { type: "number" }, description: "End point [x, y, z]. Default [0.6, 0.8, 0]." },
+        radius: { type: "number", description: "Tube radius in metres, 0.005 to 0.4. Default 0.03." },
+        sag: { type: "number", description: "Metres the middle drops, 0 to 3. Default 0.25." },
+        twist: { type: "number", description: "Degrees of twist along the length. Default 90." },
+        segments: { type: "number", description: "Length subdivisions, 3 to 64. Default 16." },
+        sides: { type: "number", description: "Cross-section sides, 4 to 16. Default 6." },
       },
     },
   },
@@ -642,6 +676,7 @@ export const SERVER_INSTRUCTIONS = [
   "kiln_add_character builds a finished procedural humanoid - helmet, goggles, chest rig, pouches, pack, boots, slung rifle - as one vertex-coloured skinned mesh with an 11-bone armature, ready to pose and animate. Use it instead of stacking boxes when the brief asks for a person, soldier, guard, or other humanoid.",
   "kiln_png_3d turns a PNG data URL into a vertex-coloured mesh: relief, flat, balloon, voxel, and voxel-stack modes, with alpha cutting, erosion, resolution, size, and thickness. It decodes PNG itself, so pass a data URL (data:image/png;base64,...) rather than a file path.",
   "kiln_displace applies a PNG height field to an existing mesh along its normals or up Y (planar XZ projection, amount in metres), and kiln_palette snaps vertex colours to a hex palette with optional dithering. Both keep vertex order, so rigs and painted weights survive.",
+  "kiln_gear builds toothed gears (spur, bevel, rack) with an optional bore, and kiln_rope sweeps a tube between two points with sag and twist. Both return one seated mesh, ready to place and duplicate.",
   "kiln_explode splits one mesh into loose pieces by connected islands or by individual faces, with a repeatable outward distance. kiln_merge welds two or more meshes back into one, baking their transforms, so an exploded diagram can be reassembled without rebuilding it.",
   "kiln_sculpt reshapes an existing lowpoly or character mesh in place: subdivide, smooth, inflate or deflate, bend, taper, twist, spherify, and crumple. Rigs survive every op, but subdivide resets painted weights to automatic, so paint after subdividing.",
   "kiln_cut slices one mesh into two capped pieces along a plane, and kiln_shatter breaks it into 2-12 shards with radial, slab, or voronoi cells; spread and spin throw and turn the shards so a break reads as debris. Both replace the source node with transformed copies that keep its material, rotation, scale, and vertex colours; pass dropRig to fracture a rigged character, which discards its rig.",
