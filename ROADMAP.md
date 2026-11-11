@@ -53,6 +53,8 @@ queued items are the remaining planned slices.
       world space and replaces them with one result
 - [x] **Collision proxies** — `kiln_collision` derives a box, convex hull, or
       capsule from a mesh without touching the source
+- [x] **Rule painting** — `kiln_paint_rule` writes vertex colours from height,
+      slope, noise, or seeded variation
 - [x] **Material library** — carbon fibre, brushed metal, sci-fi plating, and
       weathered metal procedural textures (alongside the existing 13)
 - [x] **Primitives** — ring (flat annulus with `inner`) and dodecahedron
@@ -157,7 +159,8 @@ relief, voxel, voxel-stack, contour, lowpoly, times flags.
       and flag parts that read as primitives. Targets the AI-slop look directly.
 - [ ] `kiln_joint_fill` — generate joint caps to hide the gaps rigid weights
       leave on characters
-- [ ] `kiln_paint_rule` — colour by height, slope, noise, or seeded variation
+- [x] `kiln_paint_rule` — paint vertex colours by world height, slope, seeded
+      noise, or per-vertex variation
 - [x] `kiln_collision` — world-space box, incremental convex hull, and capsule
       proxies
 - [ ] `kiln_bake_impostor` — 8-view billboard for game-ready output

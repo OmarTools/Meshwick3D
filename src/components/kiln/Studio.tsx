@@ -1933,6 +1933,12 @@ function Inspector({ node }: { node: SceneNode }) {
           Proxy
         </button>
         <button type="button" className="btn" onClick={() => {
+          const result = applyTool(useKiln.getState().scene, "kiln_paint_rule", { id: node.id, rule: "height" });
+          useKiln.getState().commit(result.scene, node.id);
+        }}>
+          Paint
+        </button>
+        <button type="button" className="btn" onClick={() => {
           const result = applyTool(useKiln.getState().scene, "kiln_duplicate", { id: node.id });
           useKiln.getState().commit(result.scene, result.scene.nodes.at(-1)?.id ?? null);
         }}>

@@ -3,6 +3,7 @@ import { IMAGE_MODES } from "./image-mesh";
 import { EXPLODE_MODES } from "./explode";
 import { BOOLEAN_OPS } from "./boolean";
 import { COLLISION_SHAPES } from "./collision";
+import { PAINT_RULES } from "./paint";
 import { ERODE_MODES } from "./erode";
 import { GEAR_STYLES } from "./generators";
 import { LOWPOLY, MAX_POLY_TRIANGLES, MAX_POLY_VERTICES } from "./lowpoly";
@@ -370,6 +371,23 @@ export const TOOLS: ToolSpec[] = [
         sides: { type: "number", description: "Capsule cross-section sides, 6 to 24. Default 10." },
         rings: { type: "number", description: "Capsule hemisphere rings, 2 to 8. Default 3." },
         name: { type: "string", description: "Proxy node name." },
+      },
+      required: ["id"],
+    },
+  },
+  {
+    name: "kiln_paint_rule",
+    description:
+      "Paint vertex colours in place from a rule, blending from one hex colour to another. height maps world Y across the mesh bounds, slope maps how far the average normal tips away from vertical, noise is seeded smooth value noise at scale cycles per metre, and variation gives each vertex a seeded random tone. Rules read world space, so a rotated or moved node paints by what is visible.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "string", description: "Target mesh node id." },
+        rule: { type: "string", enum: [...PAINT_RULES], description: "Defaults to height." },
+        from: { type: "string", description: "Hex colour for t=0. Default #4a6b3a." },
+        to: { type: "string", description: "Hex colour for t=1. Default #d8c9a3." },
+        seed: { type: "number", description: "Noise and variation seed. Default 5." },
+        scale: { type: "number", description: "Noise frequency in cycles per metre, 0.05 to 20. Default 1.5." },
       },
       required: ["id"],
     },
@@ -826,7 +844,7 @@ export const SERVER_INSTRUCTIONS = [
   "kiln_add_character builds a finished procedural humanoid - helmet, goggles, chest rig, pouches, pack, boots, slung rifle - as one vertex-coloured skinned mesh with an 11-bone armature, ready to pose and animate. Use it instead of stacking boxes when the brief asks for a person, soldier, guard, or other humanoid.",
   "kiln_png_3d turns a PNG data URL into a vertex-coloured mesh: relief, flat, balloon, voxel, and voxel-stack modes, with alpha cutting, erosion, resolution, size, and thickness. It decodes PNG itself, so pass a data URL (data:image/png;base64,...) rather than a file path.",
   "kiln_displace applies a PNG height field to an existing mesh along its normals or up Y (planar XZ projection, amount in metres), and kiln_palette snaps vertex colours to a hex palette with optional dithering. Both keep vertex order, so rigs and painted weights survive.",
-  "kiln_collision derives a translucent box, convex hull, or capsule proxy from a mesh and keeps the source node; proxies are for physics and occlusion, not rendering. kiln_stats reports counts, bounds, volume, area, and watertightness, while kiln_validate lists open edges, non-manifold edges, degenerate faces, duplicate or unreferenced vertices, and NaN positions; both are read-only and return JSON. kiln_boolean performs CSG union, subtract, and intersect on two world-space meshes and replaces them with one node (keepInputs keeps the sources). kiln_attach bakes a prop into a rig bone socket at a sampled pose, with bone-local offset and rotation; it is static placement that keeps export and undo simple, not a live parent link. kiln_erode weathers a terrain mesh in place with talus relaxation and flow-accumulation channel carving; it only moves heights, so topology and XZ layout are untouched. kiln_drape simulates a mass-spring cloth sheet falling onto a target mesh and adds the settled cloth as a new node; collision is a vertical height field, so it drapes over tops but not under overhangs. kiln_path_array repeats meshes evenly along a polyline, optionally smoothed with Catmull-Rom, aligned to the tangent, and tapered toward the end. kiln_scatter places seeded copies of one or more meshes across a disc, with jittered yaw and scale, for forests, rubble fields, and crowds. kiln_gear builds toothed gears (spur, bevel, rack) with an optional bore, and kiln_rope sweeps a tube between two points with sag and twist. Both return one seated mesh, ready to place and duplicate.",
+  "kiln_paint_rule writes vertex colours in place from height, slope, seeded noise, or per-vertex variation, blending two hex colours, and sets the material tint to white so the paint shows true. kiln_collision derives a translucent box, convex hull, or capsule proxy from a mesh and keeps the source node; proxies are for physics and occlusion, not rendering. kiln_stats reports counts, bounds, volume, area, and watertightness, while kiln_validate lists open edges, non-manifold edges, degenerate faces, duplicate or unreferenced vertices, and NaN positions; both are read-only and return JSON. kiln_boolean performs CSG union, subtract, and intersect on two world-space meshes and replaces them with one node (keepInputs keeps the sources). kiln_attach bakes a prop into a rig bone socket at a sampled pose, with bone-local offset and rotation; it is static placement that keeps export and undo simple, not a live parent link. kiln_erode weathers a terrain mesh in place with talus relaxation and flow-accumulation channel carving; it only moves heights, so topology and XZ layout are untouched. kiln_drape simulates a mass-spring cloth sheet falling onto a target mesh and adds the settled cloth as a new node; collision is a vertical height field, so it drapes over tops but not under overhangs. kiln_path_array repeats meshes evenly along a polyline, optionally smoothed with Catmull-Rom, aligned to the tangent, and tapered toward the end. kiln_scatter places seeded copies of one or more meshes across a disc, with jittered yaw and scale, for forests, rubble fields, and crowds. kiln_gear builds toothed gears (spur, bevel, rack) with an optional bore, and kiln_rope sweeps a tube between two points with sag and twist. Both return one seated mesh, ready to place and duplicate.",
   "kiln_explode splits one mesh into loose pieces by connected islands or by individual faces, with a repeatable outward distance. kiln_merge welds two or more meshes back into one, baking their transforms, so an exploded diagram can be reassembled without rebuilding it.",
   "kiln_sculpt reshapes an existing lowpoly or character mesh in place: subdivide, smooth, inflate or deflate, bend, taper, twist, spherify, and crumple. Rigs survive every op, but subdivide resets painted weights to automatic, so paint after subdividing.",
   "kiln_cut slices one mesh into two capped pieces along a plane, and kiln_shatter breaks it into 2-12 shards with radial, slab, or voronoi cells; spread and spin throw and turn the shards so a break reads as debris. Both replace the source node with transformed copies that keep its material, rotation, scale, and vertex colours; pass dropRig to fracture a rigged character, which discards its rig.",

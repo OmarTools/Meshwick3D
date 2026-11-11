@@ -13,6 +13,7 @@ import { attachToBone } from "./attach";
 import { booleanMeshes, isBooleanOp, worldMesh } from "./boolean";
 import { meshStats, validateMesh } from "./diagnostics";
 import { collisionMesh, isCollisionShape } from "./collision";
+import { isPaintRule, paintMesh } from "./paint";
 import { isSculptOp, sculptMesh } from "./sculpt";
 import { buildRecipe } from "./recipes";
 import { KIT_MATERIAL } from "./kits";
@@ -847,6 +848,27 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
         scene,
         note: JSON.stringify({ checked: targets.length, clean: issues.length === 0, issues }),
       };
+    }
+    case "kiln_paint_rule": {
+      const id = typeof args.id === "string" ? args.id : "";
+      const target = scene.nodes.find((node) => node.id === id && node.mesh);
+      if (!target || !target.mesh) return { scene, note: "kiln_paint_rule needs a mesh id", ok: false };
+      if (typeof args.rule === "string" && !isPaintRule(args.rule)) {
+        return { scene, note: "kiln_paint_rule rule must be height, slope, noise, or variation", ok: false };
+      }
+      const built = paintMesh(target, {
+        rule: isPaintRule(args.rule) ? args.rule : undefined,
+        from: typeof args.from === "string" ? args.from : undefined,
+        to: typeof args.to === "string" ? args.to : undefined,
+        seed: typeof args.seed === "number" ? args.seed : undefined,
+        scale: typeof args.scale === "number" ? args.scale : undefined,
+      });
+      if (built.error || !built.mesh) return { scene, note: built.error ?? "paint failed", ok: false };
+      const mesh = built.mesh;
+      const nodes = scene.nodes.map((node) =>
+        node.id === target.id ? { ...node, material: { ...node.material, color: "#ffffff" }, mesh } : node,
+      );
+      return { scene: { ...scene, nodes }, note: `${target.name}: ${isPaintRule(args.rule) ? args.rule : "height"} paint` };
     }
     case "kiln_collision": {
       const id = typeof args.id === "string" ? args.id : "";
