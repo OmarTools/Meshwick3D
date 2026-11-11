@@ -171,6 +171,8 @@ relief, voxel, voxel-stack, contour, lowpoly, times flags.
       proxies
 - [x] `kiln_bake_impostor` — software-rendered 8-view sprite sheet returned as
       a PNG data URL
+- [x] Mask-aware displacement — `kiln_displace` scales height by PNG alpha, so
+      a cut-out silhouette leaves its background flat (`mask: false` opts out)
 
 ### Content
 

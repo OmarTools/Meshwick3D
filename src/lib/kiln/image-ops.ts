@@ -17,6 +17,8 @@ export type DisplaceOptions = {
   amount?: number;
   axis?: DisplaceAxis;
   channel?: DisplaceChannel;
+  /** Scale displacement by PNG alpha so cut-out backgrounds stay flat. Default true. */
+  mask?: boolean;
 };
 
 export type DisplaceResult = { mesh: PolyMesh; minimum: number; maximum: number } | { error: string };
@@ -27,7 +29,7 @@ function clampNumber(value: unknown, min: number, max: number, fallback: number)
   return Math.min(max, Math.max(min, n));
 }
 
-function sampleBilinear(image: PngImage, u: number, v: number, channel: DisplaceChannel): number {
+function sampleBilinear(image: PngImage, u: number, v: number, channel: DisplaceChannel): { value: number; alpha: number } {
   const x = Math.min(image.width - 1, Math.max(0, u * (image.width - 1)));
   const y = Math.min(image.height - 1, Math.max(0, v * (image.height - 1)));
   const x0 = Math.floor(x);
@@ -44,9 +46,15 @@ function sampleBilinear(image: PngImage, u: number, v: number, channel: Displace
     const b = image.data[o + 2] / 255;
     return 0.2126 * r + 0.7152 * g + 0.0722 * b;
   };
+  const coverage = (px: number, py: number) => image.data[(py * image.width + px) * 4 + 3] / 255;
   const top = read(x0, y0) * (1 - fx) + read(x1, y0) * fx;
   const bottom = read(x0, y1) * (1 - fx) + read(x1, y1) * fx;
-  return top * (1 - fy) + bottom * fy;
+  const alphaTop = coverage(x0, y0) * (1 - fx) + coverage(x1, y0) * fx;
+  const alphaBottom = coverage(x0, y1) * (1 - fx) + coverage(x1, y1) * fx;
+  return {
+    value: top * (1 - fy) + bottom * fy,
+    alpha: alphaTop * (1 - fy) + alphaBottom * fy,
+  };
 }
 
 function vertexNormals(positions: readonly number[], indices: readonly number[]): Float32Array {
@@ -95,6 +103,7 @@ export function displaceMesh(mesh: PolyMesh, dataUrl: string, options: DisplaceO
   const amount = clampNumber(options.amount, -2, 2, 0.12);
   const axis: DisplaceAxis = options.axis === "y" ? "y" : "normals";
   const channel: DisplaceChannel = options.channel === "alpha" ? "alpha" : "luminance";
+  const masked = options.mask !== false;
 
   const positions = mesh.positions.slice();
   const normals = axis === "normals" ? vertexNormals(mesh.positions, mesh.indices) : null;
@@ -116,7 +125,10 @@ export function displaceMesh(mesh: PolyMesh, dataUrl: string, options: DisplaceO
   for (let i = 0; i < positions.length; i += 3) {
     const u = spanX > 1e-6 ? (positions[i] - minX) / spanX : 0.5;
     const v = spanZ > 1e-6 ? (positions[i + 2] - minZ) / spanZ : 0.5;
-    const shift = sampleBilinear(image, u, v, channel) * amount;
+    const sample = sampleBilinear(image, u, v, channel);
+    // Alpha is the height source when channel is alpha, so never mask it twice.
+    const coverage = masked && channel !== "alpha" ? sample.alpha : 1;
+    const shift = sample.value * coverage * amount;
     minimum = Math.min(minimum, shift);
     maximum = Math.max(maximum, shift);
     if (normals) {

@@ -64,6 +64,11 @@ function halfPlate(size = 24) {
   return plate(size, size, (x) => (x < size / 2 ? [240, 60, 60, 255] : [0, 0, 0, 0]));
 }
 
+/** Opaque red on the left, bright but fully transparent on the right. */
+function cutoutPlate(size = 24) {
+  return plate(size, size, (x) => (x < size / 2 ? [240, 60, 60, 255] : [240, 240, 240, 0]));
+}
+
 function frontHeights(mesh) {
   const heights = [];
   for (let i = 0; i < mesh.positions.length; i += 3) {
@@ -259,6 +264,52 @@ describe("Kiln image-driven edits", () => {
     const after = metrics(next.mesh);
     const shifted = before.some((value, index) => Math.abs(value - after[index]) > 0.02);
     assert.ok(shifted, "wall vertices move along their normals");
+  });
+
+  it("masks transparent pixels by default and unmasks with mask false", () => {
+    const { scene, node } = plateNode();
+    const span = Math.max(...node.mesh.positions.filter((_, index) => index % 3 === 0)) -
+      Math.min(...node.mesh.positions.filter((_, index) => index % 3 === 0));
+    const minX = Math.min(...node.mesh.positions.filter((_, index) => index % 3 === 0));
+    const sample = (mesh) => {
+      const moved = [];
+      const still = [];
+      for (let i = 0; i < mesh.positions.length; i += 3) {
+        const u = (mesh.positions[i] - minX) / span;
+        if (u > 0.8) still.push([i, mesh.positions[i + 1]]);
+        if (u < 0.2) moved.push([i, mesh.positions[i + 1]]);
+      }
+      return { moved, still };
+    };
+    const masked = opsModule.applyTool(scene, "kiln_displace", {
+      id: node.id,
+      image: cutoutPlate(),
+      amount: 0.6,
+      axis: "y",
+    });
+    assert.notEqual(masked.ok, false, masked.note);
+    const afterMask = masked.scene.nodes.find((item) => item.id === node.id).mesh;
+    const maskedSample = sample(afterMask);
+    assert.ok(maskedSample.moved.length > 0 && maskedSample.still.length > 0, "both halves have vertices");
+    for (const [index] of maskedSample.moved) {
+      assert.ok(afterMask.positions[index + 1] > node.mesh.positions[index + 1] + 0.1, "opaque side rises");
+    }
+    for (const [index, y] of maskedSample.still) {
+      assert.ok(Math.abs(afterMask.positions[index + 1] - y) < 1e-6, "transparent side stays flat");
+    }
+
+    const full = opsModule.applyTool(scene, "kiln_displace", {
+      id: node.id,
+      image: cutoutPlate(),
+      amount: 0.6,
+      axis: "y",
+      mask: false,
+    });
+    assert.notEqual(full.ok, false, full.note);
+    const afterFull = full.scene.nodes.find((item) => item.id === node.id).mesh;
+    for (const [index] of sample(afterFull).still) {
+      assert.ok(afterFull.positions[index + 1] > node.mesh.positions[index + 1] + 0.3, "mask false raises the bright background");
+    }
   });
 
   it("snaps vertex colours to a palette", () => {

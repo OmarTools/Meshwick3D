@@ -600,6 +600,7 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
         amount: typeof args.amount === "number" ? args.amount : undefined,
         axis: args.axis === "y" ? "y" : args.axis === "normals" ? "normals" : undefined,
         channel: args.channel === "alpha" ? "alpha" : args.channel === "luminance" ? "luminance" : undefined,
+        mask: typeof args.mask === "boolean" ? args.mask : undefined,
       });
       if ("error" in displaced) return { scene, note: displaced.error, ok: false };
       return {
