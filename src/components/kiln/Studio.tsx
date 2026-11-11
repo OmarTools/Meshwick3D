@@ -1361,6 +1361,17 @@ function MultiInspector({ ids, onNote }: { ids: string[]; onNote: (text: string)
         >
           Socket
         </button>
+        {(["union", "subtract", "intersect"] as const).map((op) => (
+          <button
+            key={op}
+            type="button"
+            className="btn"
+            disabled={ids.length !== 2}
+            onClick={() => run("kiln_boolean", { a: ids[0], b: ids[1], op }, true)}
+          >
+            {op === "union" ? "Union" : op === "subtract" ? "Subtract" : "Intersect"}
+          </button>
+        ))}
         <button type="button" className="btn danger" onClick={() => run("kiln_delete", { ids }, true)}>
           <Trash2 /> Delete
         </button>

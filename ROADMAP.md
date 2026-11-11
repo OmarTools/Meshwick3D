@@ -49,6 +49,8 @@ queued items are the remaining planned slices.
       and flow-accumulation channels
 - [x] **Socket attach** — `kiln_attach` bakes a prop into a rig bone at a sampled
       pose, with a bone-local offset and extra rotation
+- [x] **Boolean CSG** — `kiln_boolean` unites, cuts, and intersects two meshes in
+      world space and replaces them with one result
 - [x] **Material library** — carbon fibre, brushed metal, sci-fi plating, and
       weathered metal procedural textures (alongside the existing 13)
 - [x] **Primitives** — ring (flat annulus with `inner`) and dodecahedron
@@ -124,8 +126,8 @@ relief, voxel, voxel-stack, contour, lowpoly, times flags.
 
 ### Destruction
 
-- [ ] `kiln_boolean` — union, subtract, intersect. The only slice here that
-      needs a real CSG dependency, so it is the expensive one.
+- [x] `kiln_boolean` — union, subtract, and intersect on world-space meshes
+      with a built-in BSP CSG core, no added dependency
 
 ### Generators
 

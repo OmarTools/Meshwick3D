@@ -10,6 +10,7 @@ import { gearMesh, isGearStyle, ropeMesh } from "./generators";
 import { drapeMesh } from "./cloth";
 import { erodeMesh, isErodeMode } from "./erode";
 import { attachToBone } from "./attach";
+import { booleanMeshes, isBooleanOp, worldMesh } from "./boolean";
 import { isSculptOp, sculptMesh } from "./sculpt";
 import { buildRecipe } from "./recipes";
 import { KIT_MATERIAL } from "./kits";
@@ -801,6 +802,34 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
       return {
         scene: { ...scene, nodes: [...scene.nodes, ...added] },
         note: `arrayed ${total} copies along a ${points.length}-point path`,
+      };
+    }
+    case "kiln_boolean": {
+      if (!isBooleanOp(args.op)) return { scene, note: "kiln_boolean op must be union, subtract, or intersect", ok: false };
+      const idA = typeof args.a === "string" ? args.a : "";
+      const idB = typeof args.b === "string" ? args.b : "";
+      const a = scene.nodes.find((node) => node.id === idA);
+      const b = scene.nodes.find((node) => node.id === idB);
+      if (!a || !b) return { scene, note: "kiln_boolean needs two mesh ids (a and b)", ok: false };
+      if (a.id === b.id) return { scene, note: "kiln_boolean needs two different meshes", ok: false };
+      if (!a.mesh || !b.mesh) return { scene, note: "kiln_boolean needs two nodes with meshes", ok: false };
+      const keepInputs = args.keepInputs === true;
+      if (keepInputs && scene.nodes.length >= NODE_CAP) return { scene, note: `node cap reached (${NODE_CAP})`, ok: false };
+      const aWorld = worldMesh(a);
+      const bWorld = worldMesh(b);
+      if (!aWorld || !bWorld) return { scene, note: "kiln_boolean needs two nodes with meshes", ok: false };
+      const built = booleanMeshes(aWorld, bWorld, args.op);
+      if (built.error || !built.mesh) return { scene, note: built.error ?? "boolean failed", ok: false };
+      const fallback = args.op === "union" ? "Union" : args.op === "subtract" ? "Difference" : "Intersection";
+      const node: SceneNode = {
+        ...makeNode("lowpoly", "custom", fallback, args, { ...a.material }, {}, [0, 0, 0]),
+        mesh: built.mesh,
+      };
+      const kept = keepInputs ? scene.nodes : scene.nodes.filter((item) => item.id !== a.id && item.id !== b.id);
+      if (kept.length >= NODE_CAP) return { scene, note: `node cap reached (${NODE_CAP})`, ok: false };
+      return {
+        scene: { ...scene, nodes: [...kept, node] },
+        note: `${node.name}: ${args.op}, ${built.mesh.indices.length / 3} tris${keepInputs ? "" : ", inputs removed"}`,
       };
     }
     case "kiln_attach": {

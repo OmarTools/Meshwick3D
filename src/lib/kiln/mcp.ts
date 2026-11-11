@@ -155,6 +155,7 @@ const MUTATORS = new Set([
   "kiln_drape",
   "kiln_erode",
   "kiln_attach",
+  "kiln_boolean",
   "kiln_set_transform",
   "kiln_set_material",
   "kiln_set_shader",
