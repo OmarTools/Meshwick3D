@@ -668,6 +668,51 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
         note: `${node.name}: exploded into ${pieces.length} ${mode === "faces" ? "faces" : "islands"}${args.distance === 0 ? " in place" : ""}`,
       };
     }
+    case "kiln_scatter": {
+      const ids = Array.isArray(args.ids) ? args.ids.filter((value): value is string => typeof value === "string") : [];
+      const sources = scene.nodes.filter((node) => ids.includes(node.id) && node.mesh);
+      if (!sources.length) return { scene, note: "kiln_scatter needs one or more mesh ids", ok: false };
+      const count = Math.round(clamp(args.count, 1, 48, 12));
+      const radius = clamp(args.radius, 0.1, 20, 3);
+      const seed = Math.round(typeof args.seed === "number" ? args.seed : 7) >>> 0;
+      const scaleJitter = clamp(args.scaleJitter, 0, 0.8, 0.15);
+      const spin = clamp(args.spin, 0, 360, 360);
+      const origin = vec3(args.center, -40, 40) ?? [0, 0, 0];
+      const total = count * sources.length;
+      if (scene.nodes.length + total > NODE_CAP) {
+        return { scene, note: `scattering ${total} copies would exceed the node cap (${NODE_CAP})`, ok: false };
+      }
+      let state = seed;
+      const random = () => {
+        state = (state * 1664525 + 1013904223) >>> 0;
+        return state / 4294967296;
+      };
+      const added: SceneNode[] = [];
+      for (let copy = 0; copy < count; copy += 1) {
+        for (const source of sources) {
+          const angle = random() * Math.PI * 2;
+          const distance = Math.sqrt(random()) * radius;
+          const factor = 1 + (random() * 2 - 1) * scaleJitter;
+          const yawTurn = (random() * 2 - 1) * spin;
+          added.push({
+            ...source,
+            id: nid(),
+            name: `${source.name} ${copy + 1}`.slice(0, 48),
+            position: [
+              origin[0] + Math.cos(angle) * distance,
+              origin[1],
+              origin[2] + Math.sin(angle) * distance,
+            ],
+            rotation: [source.rotation[0], source.rotation[1] + yawTurn, source.rotation[2]],
+            scale: [source.scale[0] * factor, source.scale[1] * factor, source.scale[2] * factor],
+          });
+        }
+      }
+      return {
+        scene: { ...scene, nodes: [...scene.nodes, ...added] },
+        note: `scattered ${total} copies of ${sources.length} mesh${sources.length === 1 ? "" : "es"} within ${radius} m`,
+      };
+    }
     case "kiln_merge": {
       const ids = Array.isArray(args.ids) ? args.ids.filter((value): value is string => typeof value === "string") : [];
       const targets = scene.nodes.filter((node) => ids.includes(node.id) && node.mesh);

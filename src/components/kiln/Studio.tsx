@@ -1336,6 +1336,9 @@ function MultiInspector({ ids, onNote }: { ids: string[]; onNote: (text: string)
         >
           Merge
         </button>
+        <button type="button" className="btn" onClick={() => run("kiln_scatter", { ids, count: 8, radius: 2.5 }, false)}>
+          Scatter
+        </button>
         <button type="button" className="btn danger" onClick={() => run("kiln_delete", { ids }, true)}>
           <Trash2 /> Delete
         </button>
