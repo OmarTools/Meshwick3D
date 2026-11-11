@@ -10,7 +10,7 @@
 import { MAX_POLY_TRIANGLES, MAX_POLY_VERTICES, type PolyMesh } from "./lowpoly";
 import { decodePngData } from "./png";
 
-export const IMAGE_MODES = ["relief", "flat", "balloon", "voxel", "voxel-stack"] as const;
+export const IMAGE_MODES = ["relief", "flat", "balloon", "voxel", "voxel-stack", "origami"] as const;
 export type ImageMode = (typeof IMAGE_MODES)[number];
 
 export function isImageMode(value: string): value is ImageMode {
@@ -238,6 +238,10 @@ function heightsFor(
     } else if (mode === "balloon") {
       const normalized = Math.min(1, distance.distance[i] / distance.max);
       heights[i] = thickness * (0.05 + 0.95 * Math.pow(normalized, 1.25));
+    } else if (mode === "origami") {
+      // Paper folds: luminance gives a shallow relief, and buildOrigami adds the
+      // alternating diagonal creases on top.
+      heights[i] = thickness * 0.4 * (0.2 + 0.8 * lum[i]);
     } else {
       const level = Math.min(layerTarget, 1 + Math.floor(lum[i] * layerTarget));
       heights[i] = (thickness * level) / layerTarget;
@@ -263,6 +267,11 @@ function estimate(grid: Grid, mode: ImageMode): { verts: number; tris: number } 
   }
   if (mode === "voxel" || mode === "voxel-stack") {
     return { verts: cells * 8 + edges * 4, tris: cells * 4 + edges * 4 };
+  }
+  if (mode === "origami") {
+    // Four triangles per cell (two front, two back), each with its own three
+    // vertices so the renderer keeps hard faceted normals.
+    return { verts: cells * 12, tris: cells * 4 };
   }
   const corners = Math.min((cols + 1) * (rows + 1), cells * 4);
   return { verts: corners * 2, tris: cells * 4 + edges * 2 };
@@ -408,6 +417,99 @@ function buildVoxel(grid: Grid, heights: Float32Array, cellSize: number): PolyMe
   return { positions, indices, colors };
 }
 
+function buildOrigami(grid: Grid, heights: Float32Array, cellSize: number): PolyMesh {
+  const { cols, rows, solid, r, g, b } = grid;
+  const stride = cols + 1;
+  const cornerCount = stride * (rows + 1);
+  const sumH = new Float32Array(cornerCount);
+  const sumR = new Float32Array(cornerCount);
+  const sumG = new Float32Array(cornerCount);
+  const sumB = new Float32Array(cornerCount);
+  const count = new Uint8Array(cornerCount);
+  for (let row = 0; row < rows; row += 1) {
+    for (let col = 0; col < cols; col += 1) {
+      const cell = row * cols + col;
+      if (!solid[cell]) continue;
+      for (let dj = 0; dj <= 1; dj += 1) {
+        for (let di = 0; di <= 1; di += 1) {
+          const corner = col + di + (row + dj) * stride;
+          sumH[corner] += heights[cell];
+          sumR[corner] += r[cell];
+          sumG[corner] += g[cell];
+          sumB[corner] += b[cell];
+          count[corner] += 1;
+        }
+      }
+    }
+  }
+
+  // Deterministic per-corner hash so a bake is repeatable but the sheet is not
+  // a perfect grid.
+  const hash01 = (a: number, b: number) => {
+    let h = Math.imul(a + 1, 374761393) ^ Math.imul(b + 1, 668265263);
+    h = Math.imul(h ^ (h >>> 13), 1274126177);
+    return ((h ^ (h >>> 16)) >>> 0) / 4294967295;
+  };
+  const cornerX = new Float32Array(cornerCount);
+  const cornerY = new Float32Array(cornerCount);
+  const cornerZ = new Float32Array(cornerCount);
+  const cornerR = new Float32Array(cornerCount);
+  const cornerG = new Float32Array(cornerCount);
+  const cornerB = new Float32Array(cornerCount);
+  const jitter = cellSize * 0.3;
+  const fold = cellSize * 0.6;
+  for (let row = 0; row <= rows; row += 1) {
+    for (let col = 0; col <= cols; col += 1) {
+      const corner = col + row * stride;
+      const n = count[corner] || 1;
+      cornerX[corner] = -((cols * cellSize) / 2) + col * cellSize + (hash01(col, row) - 0.5) * jitter;
+      cornerZ[corner] = -((rows * cellSize) / 2) + row * cellSize + (hash01(row + 97, col + 31) - 0.5) * jitter;
+      // A checkerboard of raised and sunken corners makes the alternating
+      // diagonals read as folds rather than a flat triangulated sheet.
+      cornerY[corner] = sumH[corner] / n + ((col + row) % 2 === 0 ? fold : -fold);
+      cornerR[corner] = sumR[corner] / n;
+      cornerG[corner] = sumG[corner] / n;
+      cornerB[corner] = sumB[corner] / n;
+    }
+  }
+
+  const positions: number[] = [];
+  const colors: number[] = [];
+  const indices: number[] = [];
+  const tri = (a: number, bIdx: number, c: number, back: boolean) => {
+    const order = back ? [a, c, bIdx] : [a, bIdx, c];
+    for (const corner of order) {
+      const index = positions.length / 3;
+      positions.push(cornerX[corner], cornerY[corner] - (back ? cellSize * 0.002 : 0), cornerZ[corner]);
+      colors.push(cornerR[corner], cornerG[corner], cornerB[corner]);
+      indices.push(index);
+    }
+  };
+
+  for (let row = 0; row < rows; row += 1) {
+    for (let col = 0; col < cols; col += 1) {
+      const cell = row * cols + col;
+      if (!solid[cell]) continue;
+      const c0 = col + row * stride;
+      const c1 = c0 + 1;
+      const c2 = c1 + stride;
+      const c3 = c0 + stride;
+      if ((col + row) % 2 === 0) {
+        tri(c0, c3, c2, false);
+        tri(c0, c2, c1, false);
+        tri(c0, c3, c2, true);
+        tri(c0, c2, c1, true);
+      } else {
+        tri(c0, c3, c1, false);
+        tri(c1, c3, c2, false);
+        tri(c0, c3, c1, true);
+        tri(c1, c3, c2, true);
+      }
+    }
+  }
+  return { positions, indices, colors };
+}
+
 function finish(mesh: PolyMesh, grid: Grid, cellSize: number): ImageMesh {
   return {
     mesh,
@@ -434,7 +536,10 @@ export function imageToMesh(dataUrl: string, options: ImageMeshOptions = {}): Im
   const thickness = clampNumber(options.thickness, 0.02, 4, 0.35);
   const threshold = Math.round(clampNumber(options.threshold, 1, 255, 128));
   const erosion = Math.round(clampNumber(options.erosion, 0, 6, 0));
-  const requested = Math.round(clampNumber(options.resolution, 8, 64, 40));
+  // Origami duplicates vertices per face for hard normals and two-sided paper,
+  // so four triangles per cell need a lower grid limit to stay in budget.
+  const maxResolution = mode === "origami" ? Math.floor(Math.sqrt((MAX_POLY_VERTICES * 0.85) / 12)) : 64;
+  const requested = Math.round(clampNumber(options.resolution, 8, Math.min(64, maxResolution), 40));
 
   let resolution = requested;
   for (let attempt = 0; attempt < 6; attempt += 1) {
@@ -456,7 +561,12 @@ export function imageToMesh(dataUrl: string, options: ImageMeshOptions = {}): Im
     const cellSize = size / Math.max(grid.cols, grid.rows);
     const distance = mode === "balloon" ? chamferDistance(grid) : { distance: new Float32Array(grid.solid.length), max: 1 };
     const heights = heightsFor(grid, mode, thickness, cellSize, distance);
-    const mesh = mode === "voxel" || mode === "voxel-stack" ? buildVoxel(grid, heights, cellSize) : buildSurface(grid, heights, cellSize);
+    const mesh =
+      mode === "voxel" || mode === "voxel-stack"
+        ? buildVoxel(grid, heights, cellSize)
+        : mode === "origami"
+          ? buildOrigami(grid, heights, cellSize)
+          : buildSurface(grid, heights, cellSize);
     if (mesh.positions.length / 3 > MAX_POLY_VERTICES || mesh.indices.length / 3 > MAX_POLY_TRIANGLES) {
       resolution = Math.max(8, resolution - 6);
       continue;

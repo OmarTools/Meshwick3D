@@ -196,8 +196,9 @@ marked; the rest is folded into the sections above.
       queued for higher resolutions.
 - [x] `balloonMesh` chamfer distance field and `pow(d, k)` inflation
 - [x] `reliefMesh` bas-relief from luminance
-- [ ] `origamiMesh` jittered grid with alternating diagonal folds, two-sided
-      geometry, and hard faceted normals (the papercraft look)
+- [x] `origamiMesh` jittered grid with alternating diagonal folds, two-sided
+      geometry, and hard faceted normals (shipped as the `kiln_png_3d` origami
+      mode)
 - [x] `distanceTransform` (ported as a chamfer field inside `image-mesh.ts`)
 - [ ] Five image-driven presets, listed under Content above
 

@@ -169,6 +169,41 @@ describe("Kiln image to mesh", () => {
     assert.ok(floor < 0.15, `edges stay shallow (floor ${floor.toFixed(3)})`);
   });
 
+  it("folds origami with two-sided faceted triangles", () => {
+    const result = imageMesh.imageToMesh(gradientPlate(), { mode: "origami", size: 1.5, thickness: 0.3, resolution: 24 });
+    assert.equal(result.ok, true, result.note);
+    const { mesh, cells, tris } = result.result;
+    assert.equal(tris, cells * 4, "four triangles per cell");
+    assert.equal(mesh.indices.length / 3, tris);
+    assert.equal(mesh.positions.length / 3, cells * 12, "vertices are duplicated for hard normals");
+    assert.equal(mesh.colors.length, mesh.positions.length);
+    assert.ok(tris <= 8000 && mesh.positions.length / 3 <= 6000, "stays inside the mesh budget");
+
+    const normals = [];
+    for (let t = 0; t < mesh.indices.length; t += 3) {
+      const ia = mesh.indices[t] * 3;
+      const ib = mesh.indices[t + 1] * 3;
+      const ic = mesh.indices[t + 2] * 3;
+      const ab = [mesh.positions[ib] - mesh.positions[ia], mesh.positions[ib + 1] - mesh.positions[ia + 1], mesh.positions[ib + 2] - mesh.positions[ia + 2]];
+      const ac = [mesh.positions[ic] - mesh.positions[ia], mesh.positions[ic + 1] - mesh.positions[ia + 1], mesh.positions[ic + 2] - mesh.positions[ia + 2]];
+      const ny = ab[2] * ac[0] - ab[0] * ac[2];
+      const length = Math.hypot(ab[1] * ac[2] - ab[2] * ac[1], ny, ab[0] * ac[1] - ab[1] * ac[0]);
+      if (length > 1e-9) normals.push(ny / length);
+    }
+    assert.ok(normals.some((value) => value > 0.5), "front faces point up");
+    assert.ok(normals.some((value) => value < -0.5), "reversed faces make the paper two-sided");
+    const distinct = new Set(normals.map((value) => value.toFixed(2)));
+    assert.ok(distinct.size > 4, `folds produce faceted normals (${distinct.size})`);
+
+    const again = imageMesh.imageToMesh(gradientPlate(), { mode: "origami", size: 1.5, thickness: 0.3, resolution: 24 });
+    assert.equal(again.ok, true);
+    assert.deepEqual(again.result.mesh.positions, mesh.positions, "jitter is deterministic");
+
+    const dense = imageMesh.imageToMesh(gradientPlate(), { mode: "origami", resolution: 64 });
+    assert.equal(dense.ok, true, dense.note);
+    assert.ok(dense.result.mesh.positions.length / 3 <= 6000, "dense sheets step down to fit the budget");
+  });
+
   it("stacks voxels into luminance layers", () => {
     const result = imageMesh.imageToMesh(gradientPlate(), { mode: "voxel-stack", thickness: 0.6, size: 1 });
     assert.equal(result.ok, true, result.note);
