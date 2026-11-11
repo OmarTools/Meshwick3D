@@ -280,6 +280,24 @@ export const TOOLS: ToolSpec[] = [
     },
   },
   {
+    name: "kiln_drape",
+    description:
+      "Simulate a cloth sheet falling onto an existing mesh and add the settled cloth as a new lowpoly node. Use it for tablecloths, tarps over crates, and banners over terrain. Collision is a vertical height field, so the cloth settles over the top surface and hangs to the floor but cannot tuck underneath an overhang. size is the sheet width in metres (defaults to 1.8x the target footprint).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "string", description: "Target mesh node id to drape over." },
+        size: { type: "number", description: "Sheet width in metres, 0.1 to 20. Defaults to the target footprint plus a margin." },
+        resolution: { type: "number", description: "Grid segments per side, 4 to 40. Default 20." },
+        steps: { type: "number", description: "Simulation steps, 10 to 600. Default 150." },
+        stiffness: { type: "number", description: "Constraint stiffness, 0.1 to 1. Default 0.7." },
+        thickness: { type: "number", description: "Collision offset in metres, 0.001 to 0.2. Default 0.012." },
+        seed: { type: "number", description: "Seed for the tiny grid jitter that breaks symmetry." },
+      },
+      required: ["id"],
+    },
+  },
+  {
     name: "kiln_merge",
     description:
       "Weld two or more lowpoly or character meshes into one. Each node's position, rotation, and scale is baked into its vertices, and vertex colours are carried over (the first material's colour fills any mesh without colours). The source nodes are replaced by a single mesh at the origin, so an exploded diagram can be reassembled.",
@@ -715,7 +733,7 @@ export const SERVER_INSTRUCTIONS = [
   "kiln_add_character builds a finished procedural humanoid - helmet, goggles, chest rig, pouches, pack, boots, slung rifle - as one vertex-coloured skinned mesh with an 11-bone armature, ready to pose and animate. Use it instead of stacking boxes when the brief asks for a person, soldier, guard, or other humanoid.",
   "kiln_png_3d turns a PNG data URL into a vertex-coloured mesh: relief, flat, balloon, voxel, and voxel-stack modes, with alpha cutting, erosion, resolution, size, and thickness. It decodes PNG itself, so pass a data URL (data:image/png;base64,...) rather than a file path.",
   "kiln_displace applies a PNG height field to an existing mesh along its normals or up Y (planar XZ projection, amount in metres), and kiln_palette snaps vertex colours to a hex palette with optional dithering. Both keep vertex order, so rigs and painted weights survive.",
-  "kiln_path_array repeats meshes evenly along a polyline, optionally smoothed with Catmull-Rom, aligned to the tangent, and tapered toward the end. kiln_scatter places seeded copies of one or more meshes across a disc, with jittered yaw and scale, for forests, rubble fields, and crowds. kiln_gear builds toothed gears (spur, bevel, rack) with an optional bore, and kiln_rope sweeps a tube between two points with sag and twist. Both return one seated mesh, ready to place and duplicate.",
+  "kiln_drape simulates a mass-spring cloth sheet falling onto a target mesh and adds the settled cloth as a new node; collision is a vertical height field, so it drapes over tops but not under overhangs. kiln_path_array repeats meshes evenly along a polyline, optionally smoothed with Catmull-Rom, aligned to the tangent, and tapered toward the end. kiln_scatter places seeded copies of one or more meshes across a disc, with jittered yaw and scale, for forests, rubble fields, and crowds. kiln_gear builds toothed gears (spur, bevel, rack) with an optional bore, and kiln_rope sweeps a tube between two points with sag and twist. Both return one seated mesh, ready to place and duplicate.",
   "kiln_explode splits one mesh into loose pieces by connected islands or by individual faces, with a repeatable outward distance. kiln_merge welds two or more meshes back into one, baking their transforms, so an exploded diagram can be reassembled without rebuilding it.",
   "kiln_sculpt reshapes an existing lowpoly or character mesh in place: subdivide, smooth, inflate or deflate, bend, taper, twist, spherify, and crumple. Rigs survive every op, but subdivide resets painted weights to automatic, so paint after subdividing.",
   "kiln_cut slices one mesh into two capped pieces along a plane, and kiln_shatter breaks it into 2-12 shards with radial, slab, or voronoi cells; spread and spin throw and turn the shards so a break reads as debris. Both replace the source node with transformed copies that keep its material, rotation, scale, and vertex colours; pass dropRig to fracture a rigged character, which discards its rig.",

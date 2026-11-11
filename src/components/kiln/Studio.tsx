@@ -1891,6 +1891,12 @@ function Inspector({ node }: { node: SceneNode }) {
           Drop
         </button>
         <button type="button" className="btn" onClick={() => {
+          const result = applyTool(useKiln.getState().scene, "kiln_drape", { id: node.id });
+          useKiln.getState().commit(result.scene, result.ok === false ? node.id : result.scene.nodes.at(-1)?.id ?? node.id);
+        }}>
+          Drape
+        </button>
+        <button type="button" className="btn" onClick={() => {
           const result = applyTool(useKiln.getState().scene, "kiln_duplicate", { id: node.id });
           useKiln.getState().commit(result.scene, result.scene.nodes.at(-1)?.id ?? null);
         }}>

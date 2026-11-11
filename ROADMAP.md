@@ -43,6 +43,8 @@ queued items are the remaining planned slices.
       repeatable seed, jittered yaw and scale, and a node-cap guard
 - [x] **Path array** — `kiln_path_array` spaces copies evenly along a polyline,
       smoothing corners and turning each copy to face the tangent
+- [x] **Cloth drape** — `kiln_drape` drops a mass-spring sheet onto a target and
+      settles it over the surface and down to the floor
 - [x] **Material library** — carbon fibre, brushed metal, sci-fi plating, and
       weathered metal procedural textures (alongside the existing 13)
 - [x] **Primitives** — ring (flat annulus with `inner`) and dodecahedron
@@ -126,7 +128,8 @@ relief, voxel, voxel-stack, contour, lowpoly, times flags.
 - [x] `kiln_gear` — spur, bevel, and rack from teeth, radius, thickness, and
       bore; the chain variant is still open
 - [x] `kiln_rope` — swept tube between two points with parabolic sag and twist
-- [ ] `kiln_drape` — cloth settling over a node
+- [x] `kiln_drape` — mass-spring cloth over a target with height-field
+      collision, floor pooling, seeded jitter, and a triangle-budget cap
 - [ ] `kiln_erode` — thermal and hydraulic terrain erosion
 - [x] `kiln_scatter` — seeded population of one or more meshes over a disc
       with yaw and scale jitter

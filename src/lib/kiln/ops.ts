@@ -7,6 +7,7 @@ import { imageToMesh, isImageMode } from "./image-mesh";
 import { displaceMesh, paletteMesh } from "./image-ops";
 import { explodeMesh, isExplodeMode, mergeMeshes } from "./explode";
 import { gearMesh, isGearStyle, ropeMesh } from "./generators";
+import { drapeMesh } from "./cloth";
 import { isSculptOp, sculptMesh } from "./sculpt";
 import { buildRecipe } from "./recipes";
 import { KIT_MATERIAL } from "./kits";
@@ -799,6 +800,28 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
         scene: { ...scene, nodes: [...scene.nodes, ...added] },
         note: `arrayed ${total} copies along a ${points.length}-point path`,
       };
+    }
+    case "kiln_drape": {
+      const targetId = typeof args.id === "string" ? args.id : "";
+      const target = scene.nodes.find((node) => node.id === targetId && node.mesh);
+      if (!target || !target.mesh) return { scene, note: "kiln_drape needs a target mesh id", ok: false };
+      if (scene.nodes.length >= NODE_CAP) return { scene, note: `node cap reached (${NODE_CAP})`, ok: false };
+      const built = drapeMesh(target.mesh, {
+        size: typeof args.size === "number" ? args.size : undefined,
+        resolution: typeof args.resolution === "number" ? args.resolution : undefined,
+        steps: typeof args.steps === "number" ? args.steps : undefined,
+        stiffness: typeof args.stiffness === "number" ? args.stiffness : undefined,
+        thickness: typeof args.thickness === "number" ? args.thickness : undefined,
+        seed: typeof args.seed === "number" ? args.seed : undefined,
+      });
+      if (built.error || !built.mesh) return { scene, note: built.error ?? "drape failed", ok: false };
+      const node: SceneNode = {
+        ...makeNode("lowpoly", "custom", "Cloth", args, material({ color: "#cbb79b", roughness: 0.96, metalness: 0.01 }), {}, [0, 0, 0]),
+        mesh: built.mesh,
+      };
+      const added = addNode(scene, node);
+      if (added.ok === false) return added;
+      return { scene: added.scene, note: `${node.name}: draped over ${target.name}, ${built.mesh.indices.length / 3} tris` };
     }
     case "kiln_merge": {
       const ids = Array.isArray(args.ids) ? args.ids.filter((value): value is string => typeof value === "string") : [];
