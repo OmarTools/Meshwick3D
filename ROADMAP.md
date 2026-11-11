@@ -207,7 +207,8 @@ marked; the rest is folded into the sections above.
 - [x] Ring and dodecahedron primitives
 - [x] Carbon fibre, brushed metal, sci-fi plating, and weathered metal textures
 - [ ] Circuit texture
-- [ ] Emission and opacity on the material schema
+- [x] Emission and opacity on the material schema (emissive colour and
+      intensity plus opacity, with Inspector sliders and GLB export)
 - Note: `create_primitive`, `modify_mesh`, `create_material`, and
       `apply_texture` map onto Kiln's existing tools, so no port is needed.
 

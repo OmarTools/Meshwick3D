@@ -557,7 +557,7 @@ export const TOOLS: ToolSpec[] = [
   {
     name: "kiln_set_material",
     description:
-      "Patch PBR, procedural texture, or shader on a node. Imported models expose material slots; pass slot id or index to override one, or omit slot to override all. Untouched slots keep their original materials.",
+      "Patch PBR, procedural texture, or shader on a node. emissive (#rrggbb) and emissiveIntensity (0-5) make a surface glow, and opacity (0.15-1) makes it transparent; both render in Kiln and export to GLB. Imported models expose material slots; pass slot id or index to override one, or omit slot to override all. Untouched slots keep their original materials.",
     inputSchema: {
       type: "object",
       properties: {

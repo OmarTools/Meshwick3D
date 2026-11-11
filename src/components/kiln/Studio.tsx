@@ -1905,6 +1905,34 @@ function Inspector({ node }: { node: SceneNode }) {
               if (prev && JSON.stringify(prev) !== JSON.stringify(useKiln.getState().scene)) useKiln.getState().pushPast(prev);
             }}
           />
+          <Slider
+            label="Opacity"
+            value={node.material.opacity}
+            onStart={() => { base.current = useKiln.getState().scene; }}
+            onChange={(value) => useKiln.getState().patchNode(node.id, (current) => ({ ...current, material: { ...current.material, opacity: Math.max(0.15, value) } }), false)}
+            onEnd={() => {
+              const prev = base.current;
+              if (prev && JSON.stringify(prev) !== JSON.stringify(useKiln.getState().scene)) useKiln.getState().pushPast(prev);
+            }}
+          />
+          <label className="field">
+            Glow colour
+            <input
+              type="color"
+              value={node.material.emissive}
+              onChange={(event) => useKiln.getState().patchNode(node.id, (current) => ({ ...current, material: mergeMaterial(current.material, { emissive: event.target.value }) }), true)}
+            />
+          </label>
+          <Slider
+            label="Glow intensity"
+            value={node.material.emissiveIntensity / 5}
+            onStart={() => { base.current = useKiln.getState().scene; }}
+            onChange={(value) => useKiln.getState().patchNode(node.id, (current) => ({ ...current, material: { ...current.material, emissiveIntensity: value * 5 } }), false)}
+            onEnd={() => {
+              const prev = base.current;
+              if (prev && JSON.stringify(prev) !== JSON.stringify(useKiln.getState().scene)) useKiln.getState().pushPast(prev);
+            }}
+          />
         </>
       )}
       <div className="row-actions">
