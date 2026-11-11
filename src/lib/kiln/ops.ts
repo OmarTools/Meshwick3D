@@ -12,6 +12,7 @@ import { erodeMesh, isErodeMode } from "./erode";
 import { attachToBone } from "./attach";
 import { booleanMeshes, isBooleanOp, worldMesh } from "./boolean";
 import { meshStats, validateMesh } from "./diagnostics";
+import { collisionMesh, isCollisionShape } from "./collision";
 import { isSculptOp, sculptMesh } from "./sculpt";
 import { buildRecipe } from "./recipes";
 import { KIT_MATERIAL } from "./kits";
@@ -845,6 +846,30 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
       return {
         scene,
         note: JSON.stringify({ checked: targets.length, clean: issues.length === 0, issues }),
+      };
+    }
+    case "kiln_collision": {
+      const id = typeof args.id === "string" ? args.id : "";
+      const source = scene.nodes.find((node) => node.id === id && node.mesh);
+      if (!source || !source.mesh) return { scene, note: "kiln_collision needs a mesh id", ok: false };
+      if (!isCollisionShape(args.shape)) return { scene, note: "kiln_collision shape must be box, hull, or capsule", ok: false };
+      if (scene.nodes.length >= NODE_CAP) return { scene, note: `node cap reached (${NODE_CAP})`, ok: false };
+      const built = collisionMesh(source, args.shape, {
+        detail: typeof args.detail === "number" ? args.detail : undefined,
+        sides: typeof args.sides === "number" ? args.sides : undefined,
+        rings: typeof args.rings === "number" ? args.rings : undefined,
+      });
+      if (built.error || !built.mesh) return { scene, note: built.error ?? "collision build failed", ok: false };
+      const fallback = args.shape === "box" ? "Box proxy" : args.shape === "capsule" ? "Capsule proxy" : "Hull proxy";
+      const node: SceneNode = {
+        ...makeNode("lowpoly", "custom", fallback, args, material({ color: "#5bc0eb", opacity: 0.35, roughness: 0.95, metalness: 0 }), {}, [0, 0, 0]),
+        mesh: built.mesh,
+      };
+      const added = addNode(scene, node);
+      if (added.ok === false) return added;
+      return {
+        scene: added.scene,
+        note: `${node.name}: ${args.shape} proxy for ${source.name}, ${built.mesh.indices.length / 3} tris`,
       };
     }
     case "kiln_boolean": {

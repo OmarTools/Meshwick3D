@@ -1927,6 +1927,12 @@ function Inspector({ node }: { node: SceneNode }) {
           Erode
         </button>
         <button type="button" className="btn" onClick={() => {
+          const result = applyTool(useKiln.getState().scene, "kiln_collision", { id: node.id, shape: "hull" });
+          useKiln.getState().commit(result.scene, result.ok === false ? node.id : result.scene.nodes.at(-1)?.id ?? node.id);
+        }}>
+          Proxy
+        </button>
+        <button type="button" className="btn" onClick={() => {
           const result = applyTool(useKiln.getState().scene, "kiln_duplicate", { id: node.id });
           useKiln.getState().commit(result.scene, result.scene.nodes.at(-1)?.id ?? null);
         }}>

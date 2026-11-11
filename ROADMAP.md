@@ -51,6 +51,8 @@ queued items are the remaining planned slices.
       pose, with a bone-local offset and extra rotation
 - [x] **Boolean CSG** — `kiln_boolean` unites, cuts, and intersects two meshes in
       world space and replaces them with one result
+- [x] **Collision proxies** — `kiln_collision` derives a box, convex hull, or
+      capsule from a mesh without touching the source
 - [x] **Material library** — carbon fibre, brushed metal, sci-fi plating, and
       weathered metal procedural textures (alongside the existing 13)
 - [x] **Primitives** — ring (flat annulus with `inner`) and dodecahedron
@@ -156,7 +158,8 @@ relief, voxel, voxel-stack, contour, lowpoly, times flags.
 - [ ] `kiln_joint_fill` — generate joint caps to hide the gaps rigid weights
       leave on characters
 - [ ] `kiln_paint_rule` — colour by height, slope, noise, or seeded variation
-- [ ] `kiln_collision` — box, hull, and capsule proxies
+- [x] `kiln_collision` — world-space box, incremental convex hull, and capsule
+      proxies
 - [ ] `kiln_bake_impostor` — 8-view billboard for game-ready output
 
 ### Content
