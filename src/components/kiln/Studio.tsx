@@ -1491,6 +1491,32 @@ function ModelMaterialSlots({ node }: { node: SceneNode }) {
                   onChange={(value) => patch(slot.id, { roughness: value }, false)}
                   onEnd={endSlider}
                 />
+                <Slider
+                  label="Opacity"
+                  value={spec.opacity}
+                  onStart={() => {
+                    base.current = useKiln.getState().scene;
+                  }}
+                  onChange={(value) => patch(slot.id, { opacity: Math.max(0.15, value) }, false)}
+                  onEnd={endSlider}
+                />
+                <label className="field">
+                  Glow colour
+                  <input
+                    type="color"
+                    value={spec.emissive}
+                    onChange={(event) => patch(slot.id, { emissive: event.target.value })}
+                  />
+                </label>
+                <Slider
+                  label="Glow intensity"
+                  value={spec.emissiveIntensity / 5}
+                  onStart={() => {
+                    base.current = useKiln.getState().scene;
+                  }}
+                  onChange={(value) => patch(slot.id, { emissiveIntensity: value * 5 }, false)}
+                  onEnd={endSlider}
+                />
               </>
             )}
           </div>
