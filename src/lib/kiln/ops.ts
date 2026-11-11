@@ -11,6 +11,7 @@ import { drapeMesh } from "./cloth";
 import { erodeMesh, isErodeMode } from "./erode";
 import { attachToBone } from "./attach";
 import { booleanMeshes, isBooleanOp, worldMesh } from "./boolean";
+import { meshStats, validateMesh } from "./diagnostics";
 import { isSculptOp, sculptMesh } from "./sculpt";
 import { buildRecipe } from "./recipes";
 import { KIT_MATERIAL } from "./kits";
@@ -802,6 +803,48 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
       return {
         scene: { ...scene, nodes: [...scene.nodes, ...added] },
         note: `arrayed ${total} copies along a ${points.length}-point path`,
+      };
+    }
+    case "kiln_stats": {
+      const id = typeof args.id === "string" ? args.id : "";
+      if (id) {
+        const node = scene.nodes.find((item) => item.id === id);
+        if (!node || !node.mesh) return { scene, note: "kiln_stats needs a mesh id", ok: false };
+        const stats = meshStats(node.mesh);
+        return { scene, note: JSON.stringify({ id: node.id, name: node.name, ...stats }) };
+      }
+      const meshes = scene.nodes.filter((node) => node.mesh);
+      const summary = meshes.map((node) => {
+        const stats = meshStats(node.mesh!);
+        return { id: node.id, name: node.name, vertices: stats.vertices, triangles: stats.triangles, watertight: stats.watertight };
+      });
+      return {
+        scene,
+        note: JSON.stringify({
+          nodes: scene.nodes.length,
+          meshes: meshes.length,
+          vertices: summary.reduce((sum, item) => sum + item.vertices, 0),
+          triangles: summary.reduce((sum, item) => sum + item.triangles, 0),
+          items: summary,
+        }),
+      };
+    }
+    case "kiln_validate": {
+      const id = typeof args.id === "string" ? args.id : "";
+      let targets;
+      if (id) {
+        const node = scene.nodes.find((item) => item.id === id);
+        if (!node || !node.mesh) return { scene, note: "kiln_validate needs a mesh id", ok: false };
+        targets = [node];
+      } else {
+        targets = scene.nodes.filter((node) => node.mesh);
+      }
+      const issues = targets.flatMap((node) =>
+        validateMesh(node.mesh!).map((issue) => ({ id: node.id, name: node.name, ...issue })),
+      );
+      return {
+        scene,
+        note: JSON.stringify({ checked: targets.length, clean: issues.length === 0, issues }),
       };
     }
     case "kiln_boolean": {

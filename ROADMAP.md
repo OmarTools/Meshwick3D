@@ -147,6 +147,10 @@ relief, voxel, voxel-stack, contour, lowpoly, times flags.
 
 ### Diagnostics and finish
 
+- [x] `kiln_stats` — vertex, triangle, edge, and bound counts plus volume,
+      area, and watertightness for one mesh or the whole scene
+- [x] `kiln_validate` — report open edges, non-manifold edges, degenerate
+      faces, duplicate or unreferenced vertices, and non-finite coordinates
 - [ ] `kiln_silhouette` — render at 0/45/90 degrees, report the width profile,
       and flag parts that read as primitives. Targets the AI-slop look directly.
 - [ ] `kiln_joint_fill` — generate joint caps to hide the gaps rigid weights
