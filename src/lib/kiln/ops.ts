@@ -9,6 +9,7 @@ import { explodeMesh, isExplodeMode, mergeMeshes } from "./explode";
 import { gearMesh, isGearStyle, ropeMesh } from "./generators";
 import { drapeMesh } from "./cloth";
 import { erodeMesh, isErodeMode } from "./erode";
+import { attachToBone } from "./attach";
 import { isSculptOp, sculptMesh } from "./sculpt";
 import { buildRecipe } from "./recipes";
 import { KIT_MATERIAL } from "./kits";
@@ -800,6 +801,29 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
       return {
         scene: { ...scene, nodes: [...scene.nodes, ...added] },
         note: `arrayed ${total} copies along a ${points.length}-point path`,
+      };
+    }
+    case "kiln_attach": {
+      const propId = typeof args.id === "string" ? args.id : "";
+      const prop = scene.nodes.find((node) => node.id === propId);
+      if (!prop) return { scene, note: "kiln_attach needs a prop id", ok: false };
+      const rigRef = typeof args.rig === "string" ? args.rig : "";
+      const rig = scene.rigs.find((item) => item.id === rigRef) ?? scene.rigs.find((item) => item.nodeId === rigRef);
+      if (!rig) return { scene, note: "kiln_attach needs a rig id or rigged node id", ok: false };
+      const rigNode = scene.nodes.find((node) => node.id === rig.nodeId);
+      if (!rigNode) return { scene, note: "that rig has no mesh node in the scene", ok: false };
+      const placed = attachToBone(prop, rig, rigNode, {
+        bone: typeof args.bone === "string" ? args.bone : undefined,
+        time: typeof args.time === "number" ? args.time : undefined,
+        offset: args.offset,
+        rotation: args.rotation,
+      });
+      if (placed.error || !placed.node) return { scene, note: placed.error ?? "attach failed", ok: false };
+      if (rigNode.id === prop.id) return { scene, note: "kiln_attach cannot socket a rig into itself", ok: false };
+      const nodes = scene.nodes.map((node) => (node.id === prop.id ? placed.node! : node));
+      return {
+        scene: { ...scene, nodes },
+        note: `${prop.name} socketed to ${rig.name}:${placed.bone?.name ?? "bone"}`,
       };
     }
     case "kiln_erode": {

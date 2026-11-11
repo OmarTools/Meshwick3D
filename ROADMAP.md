@@ -47,6 +47,8 @@ queued items are the remaining planned slices.
       settles it over the surface and down to the floor
 - [x] **Erosion** — `kiln_erode` weathers terrain in place with talus relaxation
       and flow-accumulation channels
+- [x] **Socket attach** — `kiln_attach` bakes a prop into a rig bone at a sampled
+      pose, with a bone-local offset and extra rotation
 - [x] **Material library** — carbon fibre, brushed metal, sci-fi plating, and
       weathered metal procedural textures (alongside the existing 13)
 - [x] **Primitives** — ring (flat annulus with `inner`) and dodecahedron
@@ -138,7 +140,8 @@ relief, voxel, voxel-stack, contour, lowpoly, times flags.
       with yaw and scale jitter
 - [x] `kiln_path_array` — even arc-length array along a polyline, with
       Catmull-Rom smoothing, tangent alignment, and end taper
-- [ ] `kiln_attach` — socket gear to `hand.R`, back, or head on a rig
+- [x] `kiln_attach` — bake a prop into a named bone socket at a sampled pose,
+      with bone-local offset and extra rotation
 
 ### Diagnostics and finish
 

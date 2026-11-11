@@ -1279,6 +1279,8 @@ function MultiInspector({ ids, onNote }: { ids: string[]; onNote: (text: string)
   const lodMembership = scene.lods.find((lod) => lod.levels.some((level) => selected.has(level.nodeId)));
   const containing = deepestGroupForNodes(scene.groups, ids);
   const containingIds = containing ? groupNodeIds(scene.groups, containing.id) : [];
+  const rigged = ids.map((id) => scene.rigs.find((item) => item.nodeId === id)).find(Boolean);
+  const socketProp = ids.find((id) => id !== rigged?.nodeId);
   const run = (tool: string, args: Record<string, unknown>, clear: boolean) => {
     const result = applyTool(useKiln.getState().scene, tool, args);
     onNote(result.note);
@@ -1347,6 +1349,17 @@ function MultiInspector({ ids, onNote }: { ids: string[]; onNote: (text: string)
           }
         >
           Array
+        </button>
+        <button
+          type="button"
+          className="btn"
+          disabled={!rigged || !socketProp}
+          title={rigged ? `Socket the other selection into ${rigged.name}` : "Select a rigged mesh and a prop"}
+          onClick={() => {
+            if (rigged && socketProp) run("kiln_attach", { id: socketProp, rig: rigged.id, bone: "hand" }, false);
+          }}
+        >
+          Socket
         </button>
         <button type="button" className="btn danger" onClick={() => run("kiln_delete", { ids }, true)}>
           <Trash2 /> Delete
