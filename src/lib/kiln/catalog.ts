@@ -259,6 +259,27 @@ export const TOOLS: ToolSpec[] = [
     },
   },
   {
+    name: "kiln_path_array",
+    description:
+      "Repeat one or more meshes along a path, evenly spaced by arc length, which suits fence posts, railings, lamps, and trails of debris. points is a polyline of [x, y, z] anchors; raise smooth to round the corners with a Catmull-Rom curve. align turns each copy to face along the path, and scaleEnd tapers the array from full size at the start to that multiple at the end.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        ids: { type: "array", items: { type: "string" }, description: "One or more source mesh ids." },
+        points: {
+          type: "array",
+          items: { type: "array", items: { type: "number" } },
+          description: "Path anchors as [x, y, z]; at least two, up to 24.",
+        },
+        count: { type: "number", description: "Copies per source mesh, 2 to 48. Default 6." },
+        align: { type: "boolean", description: "Turn each copy to face along the path. Default true." },
+        smooth: { type: "number", description: "Catmull-Rom subdivisions per segment, 0 to 8. Default 0 (straight segments)." },
+        scaleEnd: { type: "number", description: "Scale multiplier at the end of the path, 0.05 to 4. Default 1." },
+      },
+      required: ["ids", "points"],
+    },
+  },
+  {
     name: "kiln_merge",
     description:
       "Weld two or more lowpoly or character meshes into one. Each node's position, rotation, and scale is baked into its vertices, and vertex colours are carried over (the first material's colour fills any mesh without colours). The source nodes are replaced by a single mesh at the origin, so an exploded diagram can be reassembled.",
@@ -694,7 +715,7 @@ export const SERVER_INSTRUCTIONS = [
   "kiln_add_character builds a finished procedural humanoid - helmet, goggles, chest rig, pouches, pack, boots, slung rifle - as one vertex-coloured skinned mesh with an 11-bone armature, ready to pose and animate. Use it instead of stacking boxes when the brief asks for a person, soldier, guard, or other humanoid.",
   "kiln_png_3d turns a PNG data URL into a vertex-coloured mesh: relief, flat, balloon, voxel, and voxel-stack modes, with alpha cutting, erosion, resolution, size, and thickness. It decodes PNG itself, so pass a data URL (data:image/png;base64,...) rather than a file path.",
   "kiln_displace applies a PNG height field to an existing mesh along its normals or up Y (planar XZ projection, amount in metres), and kiln_palette snaps vertex colours to a hex palette with optional dithering. Both keep vertex order, so rigs and painted weights survive.",
-  "kiln_scatter places seeded copies of one or more meshes across a disc, with jittered yaw and scale, for forests, rubble fields, and crowds. kiln_gear builds toothed gears (spur, bevel, rack) with an optional bore, and kiln_rope sweeps a tube between two points with sag and twist. Both return one seated mesh, ready to place and duplicate.",
+  "kiln_path_array repeats meshes evenly along a polyline, optionally smoothed with Catmull-Rom, aligned to the tangent, and tapered toward the end. kiln_scatter places seeded copies of one or more meshes across a disc, with jittered yaw and scale, for forests, rubble fields, and crowds. kiln_gear builds toothed gears (spur, bevel, rack) with an optional bore, and kiln_rope sweeps a tube between two points with sag and twist. Both return one seated mesh, ready to place and duplicate.",
   "kiln_explode splits one mesh into loose pieces by connected islands or by individual faces, with a repeatable outward distance. kiln_merge welds two or more meshes back into one, baking their transforms, so an exploded diagram can be reassembled without rebuilding it.",
   "kiln_sculpt reshapes an existing lowpoly or character mesh in place: subdivide, smooth, inflate or deflate, bend, taper, twist, spherify, and crumple. Rigs survive every op, but subdivide resets painted weights to automatic, so paint after subdividing.",
   "kiln_cut slices one mesh into two capped pieces along a plane, and kiln_shatter breaks it into 2-12 shards with radial, slab, or voronoi cells; spread and spin throw and turn the shards so a break reads as debris. Both replace the source node with transformed copies that keep its material, rotation, scale, and vertex colours; pass dropRig to fracture a rigged character, which discards its rig.",

@@ -1339,6 +1339,15 @@ function MultiInspector({ ids, onNote }: { ids: string[]; onNote: (text: string)
         <button type="button" className="btn" onClick={() => run("kiln_scatter", { ids, count: 8, radius: 2.5 }, false)}>
           Scatter
         </button>
+        <button
+          type="button"
+          className="btn"
+          onClick={() =>
+            run("kiln_path_array", { ids, points: [[-2.5, 0, 0], [0, 0, 0], [2.5, 0, 0]], count: 5, smooth: 2 }, false)
+          }
+        >
+          Array
+        </button>
         <button type="button" className="btn danger" onClick={() => run("kiln_delete", { ids }, true)}>
           <Trash2 /> Delete
         </button>

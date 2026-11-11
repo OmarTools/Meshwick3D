@@ -41,6 +41,8 @@ queued items are the remaining planned slices.
       (sagging, twisted swept tube)
 - [x] **Scatter** — `kiln_scatter` copies selected meshes across a disc with a
       repeatable seed, jittered yaw and scale, and a node-cap guard
+- [x] **Path array** — `kiln_path_array` spaces copies evenly along a polyline,
+      smoothing corners and turning each copy to face the tangent
 - [x] **Material library** — carbon fibre, brushed metal, sci-fi plating, and
       weathered metal procedural textures (alongside the existing 13)
 - [x] **Primitives** — ring (flat annulus with `inner`) and dodecahedron
@@ -128,7 +130,8 @@ relief, voxel, voxel-stack, contour, lowpoly, times flags.
 - [ ] `kiln_erode` — thermal and hydraulic terrain erosion
 - [x] `kiln_scatter` — seeded population of one or more meshes over a disc
       with yaw and scale jitter
-- [ ] `kiln_path_array` — array along a path
+- [x] `kiln_path_array` — even arc-length array along a polyline, with
+      Catmull-Rom smoothing, tangent alignment, and end taper
 - [ ] `kiln_attach` — socket gear to `hand.R`, back, or head on a rig
 
 ### Diagnostics and finish

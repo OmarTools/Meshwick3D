@@ -713,6 +713,93 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
         note: `scattered ${total} copies of ${sources.length} mesh${sources.length === 1 ? "" : "es"} within ${radius} m`,
       };
     }
+    case "kiln_path_array": {
+      const ids = Array.isArray(args.ids) ? args.ids.filter((value): value is string => typeof value === "string") : [];
+      const sources = scene.nodes.filter((node) => ids.includes(node.id) && node.mesh);
+      if (!sources.length) return { scene, note: "kiln_path_array needs one or more mesh ids", ok: false };
+      const rawPoints = Array.isArray(args.points) ? args.points : [];
+      const points: Vec3[] = [];
+      for (const raw of rawPoints) {
+        if (!Array.isArray(raw) || raw.length !== 3) continue;
+        if (!raw.every((value) => typeof value === "number" && Number.isFinite(value))) continue;
+        points.push([raw[0], raw[1], raw[2]]);
+      }
+      if (points.length < 2) return { scene, note: "kiln_path_array needs at least two path points", ok: false };
+      const count = Math.round(clamp(args.count, 2, 48, 6));
+      const align = args.align !== false;
+      const smooth = Math.round(clamp(args.smooth, 0, 8, 0));
+      const scaleEnd = clamp(args.scaleEnd, 0.05, 4, 1);
+      const total = count * sources.length;
+      if (scene.nodes.length + total > NODE_CAP) {
+        return { scene, note: `arraying ${total} copies would exceed the node cap (${NODE_CAP})`, ok: false };
+      }
+      const distance = (a: Vec3, b: Vec3) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+      const dense: Vec3[] = [];
+      if (smooth > 0) {
+        const steps = smooth + 1;
+        for (let i = 0; i < points.length - 1; i += 1) {
+          const p0 = points[Math.max(0, i - 1)];
+          const p1 = points[i];
+          const p2 = points[i + 1];
+          const p3 = points[Math.min(points.length - 1, i + 2)];
+          for (let step = 0; step < steps; step += 1) {
+            const t = step / steps;
+            const t2 = t * t;
+            const t3 = t2 * t;
+            dense.push([
+              0.5 * (2 * p1[0] + (-p0[0] + p2[0]) * t + (2 * p0[0] - 5 * p1[0] + 4 * p2[0] - p3[0]) * t2 + (-p0[0] + 3 * p1[0] - 3 * p2[0] + p3[0]) * t3),
+              0.5 * (2 * p1[1] + (-p0[1] + p2[1]) * t + (2 * p0[1] - 5 * p1[1] + 4 * p2[1] - p3[1]) * t2 + (-p0[1] + 3 * p1[1] - 3 * p2[1] + p3[1]) * t3),
+              0.5 * (2 * p1[2] + (-p0[2] + p2[2]) * t + (2 * p0[2] - 5 * p1[2] + 4 * p2[2] - p3[2]) * t2 + (-p0[2] + 3 * p1[2] - 3 * p2[2] + p3[2]) * t3),
+            ]);
+          }
+        }
+        dense.push(points[points.length - 1]);
+      } else {
+        dense.push(...points);
+      }
+      const lengths: number[] = [0];
+      for (let i = 1; i < dense.length; i += 1) lengths.push(lengths[i - 1] + distance(dense[i - 1], dense[i]));
+      const span = lengths[lengths.length - 1];
+      if (span < 1e-6) return { scene, note: "kiln_path_array path has no length", ok: false };
+      const sampleAt = (t: number) => {
+        const target = Math.min(span, Math.max(0, t * span));
+        let segment = 1;
+        while (segment < lengths.length - 1 && lengths[segment] < target) segment += 1;
+        const from = dense[segment - 1];
+        const to = dense[segment];
+        const run = lengths[segment] - lengths[segment - 1];
+        const local = run < 1e-9 ? 0 : (target - lengths[segment - 1]) / run;
+        const point: Vec3 = [
+          from[0] + (to[0] - from[0]) * local,
+          from[1] + (to[1] - from[1]) * local,
+          from[2] + (to[2] - from[2]) * local,
+        ];
+        const tangent: Vec3 = [to[0] - from[0], to[1] - from[1], to[2] - from[2]];
+        const length = Math.hypot(tangent[0], tangent[1], tangent[2]) || 1;
+        return { point, tangent: [tangent[0] / length, tangent[1] / length, tangent[2] / length] };
+      };
+      const added: SceneNode[] = [];
+      for (let copy = 0; copy < count; copy += 1) {
+        const t = count === 1 ? 0 : copy / (count - 1);
+        const { point, tangent } = sampleAt(t);
+        const factor = 1 + (scaleEnd - 1) * t;
+        const yaw = align ? (Math.atan2(tangent[0], tangent[2]) * 180) / Math.PI : 0;
+        for (const source of sources) {
+          added.push({
+            ...source,
+            id: nid(),
+            name: `${source.name} ${copy + 1}`.slice(0, 48),
+            position: point,
+            rotation: [source.rotation[0], source.rotation[1] + yaw, source.rotation[2]],
+            scale: [source.scale[0] * factor, source.scale[1] * factor, source.scale[2] * factor],
+          });
+        }
+      }
+      return {
+        scene: { ...scene, nodes: [...scene.nodes, ...added] },
+        note: `arrayed ${total} copies along a ${points.length}-point path`,
+      };
+    }
     case "kiln_merge": {
       const ids = Array.isArray(args.ids) ? args.ids.filter((value): value is string => typeof value === "string") : [];
       const targets = scene.nodes.filter((node) => ids.includes(node.id) && node.mesh);
