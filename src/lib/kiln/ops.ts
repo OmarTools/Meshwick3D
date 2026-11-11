@@ -14,6 +14,7 @@ import { booleanMeshes, isBooleanOp, worldMesh } from "./boolean";
 import { meshStats, validateMesh } from "./diagnostics";
 import { collisionMesh, isCollisionShape } from "./collision";
 import { isPaintRule, paintMesh } from "./paint";
+import { analyzeSilhouette } from "./silhouette";
 import { isSculptOp, sculptMesh } from "./sculpt";
 import { buildRecipe } from "./recipes";
 import { KIT_MATERIAL } from "./kits";
@@ -848,6 +849,15 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
         scene,
         note: JSON.stringify({ checked: targets.length, clean: issues.length === 0, issues }),
       };
+    }
+    case "kiln_silhouette": {
+      const id = typeof args.id === "string" ? args.id : "";
+      const node = scene.nodes.find((item) => item.id === id && item.mesh);
+      if (!node || !node.mesh) return { scene, note: "kiln_silhouette needs a mesh id", ok: false };
+      const bins = Math.round(clamp(args.bins, 8, 64, 16));
+      const built = analyzeSilhouette(node, bins);
+      if (built.error || !built.report) return { scene, note: built.error ?? "silhouette failed", ok: false };
+      return { scene, note: JSON.stringify(built.report) };
     }
     case "kiln_paint_rule": {
       const id = typeof args.id === "string" ? args.id : "";

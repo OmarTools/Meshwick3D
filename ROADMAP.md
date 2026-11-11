@@ -55,6 +55,8 @@ queued items are the remaining planned slices.
       capsule from a mesh without touching the source
 - [x] **Rule painting** — `kiln_paint_rule` writes vertex colours from height,
       slope, noise, or seeded variation
+- [x] **Silhouette check** — `kiln_silhouette` scores width profiles at three
+      angles and flags primitive-looking shapes
 - [x] **Material library** — carbon fibre, brushed metal, sci-fi plating, and
       weathered metal procedural textures (alongside the existing 13)
 - [x] **Primitives** — ring (flat annulus with `inner`) and dodecahedron
@@ -155,8 +157,8 @@ relief, voxel, voxel-stack, contour, lowpoly, times flags.
       area, and watertightness for one mesh or the whole scene
 - [x] `kiln_validate` — report open edges, non-manifold edges, degenerate
       faces, duplicate or unreferenced vertices, and non-finite coordinates
-- [ ] `kiln_silhouette` — render at 0/45/90 degrees, report the width profile,
-      and flag parts that read as primitives. Targets the AI-slop look directly.
+- [x] `kiln_silhouette` — project at 0/45/90 degrees, report width-by-height
+      profiles, and flag box, disc, cone, jagged, or asymmetric silhouettes
 - [ ] `kiln_joint_fill` — generate joint caps to hide the gaps rigid weights
       leave on characters
 - [x] `kiln_paint_rule` — paint vertex colours by world height, slope, seeded
