@@ -16,6 +16,7 @@ import { collisionMesh, isCollisionShape } from "./collision";
 import { isPaintRule, paintMesh } from "./paint";
 import { analyzeSilhouette } from "./silhouette";
 import { fillJoints } from "./joint";
+import { bakeImpostor } from "./impostor";
 import { findRigForNode } from "./types";
 import { isSculptOp, sculptMesh } from "./sculpt";
 import { buildRecipe } from "./recipes";
@@ -850,6 +851,29 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
       return {
         scene,
         note: JSON.stringify({ checked: targets.length, clean: issues.length === 0, issues }),
+      };
+    }
+    case "kiln_bake_impostor": {
+      const id = typeof args.id === "string" ? args.id : "";
+      const node = scene.nodes.find((item) => item.id === id && item.mesh);
+      if (!node || !node.mesh) return { scene, note: "kiln_bake_impostor needs a mesh id", ok: false };
+      const built = bakeImpostor(node, {
+        size: typeof args.size === "number" ? args.size : undefined,
+        elevation: typeof args.elevation === "number" ? args.elevation : undefined,
+      });
+      if (built.error || !built.image) return { scene, note: built.error ?? "impostor bake failed", ok: false };
+      return {
+        scene,
+        note: JSON.stringify({
+          id: node.id,
+          name: node.name,
+          views: built.views,
+          viewSize: built.viewSize,
+          width: built.width,
+          height: built.height,
+          bytes: built.bytes,
+          image: built.image,
+        }),
       };
     }
     case "kiln_joint_fill": {

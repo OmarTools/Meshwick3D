@@ -59,6 +59,8 @@ queued items are the remaining planned slices.
       angles and flags primitive-looking shapes
 - [x] **Joint fill** — `kiln_joint_fill` appends bone-pinned spheres at joints so
       rigid-weight gaps stay hidden through a pose
+- [x] **Impostor bake** — `kiln_bake_impostor` renders eight yaw views into a
+      4x2 RGBA sprite sheet PNG, no viewport required
 - [x] **Material library** — carbon fibre, brushed metal, sci-fi plating, and
       weathered metal procedural textures (alongside the existing 13)
 - [x] **Primitives** — ring (flat annulus with `inner`) and dodecahedron
@@ -167,7 +169,8 @@ relief, voxel, voxel-stack, contour, lowpoly, times flags.
       noise, or per-vertex variation
 - [x] `kiln_collision` — world-space box, incremental convex hull, and capsule
       proxies
-- [ ] `kiln_bake_impostor` — 8-view billboard for game-ready output
+- [x] `kiln_bake_impostor` — software-rendered 8-view sprite sheet returned as
+      a PNG data URL
 
 ### Content
 
