@@ -245,6 +245,78 @@ export function drawTexture(kind: string, ctx: CanvasRenderingContext2D, w = 256
     }
     return;
   }
+  if (kind === "circuit") {
+    fill(ctx, "#0f1f19", w, h);
+    const step = 16;
+    ctx.strokeStyle = "rgba(90, 160, 120, 0.10)";
+    ctx.lineWidth = 1;
+    for (let x = 0; x <= w; x += step) {
+      ctx.beginPath();
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, h);
+      ctx.stroke();
+    }
+    for (let y = 0; y <= h; y += step) {
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(w, y);
+      ctx.stroke();
+    }
+    const pads: Array<[number, number]> = [];
+    for (let i = 0; i < 24; i += 1) {
+      let x = Math.round(rand() * (w / step - 1)) * step + step / 2;
+      let y = Math.round(rand() * (h / step - 1)) * step + step / 2;
+      const gold = i % 3 === 0;
+      ctx.strokeStyle = gold ? "#d8a24a" : "#3f8f6a";
+      ctx.lineWidth = gold ? 3 : 2;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      const segments = 3 + Math.floor(rand() * 4);
+      for (let s = 0; s < segments; s += 1) {
+        const delta = step * (1 + Math.floor(rand() * 3)) * (rand() < 0.5 ? -1 : 1);
+        if ((s + i) % 2 === 0) x = Math.max(step / 2, Math.min(w - step / 2, x + delta));
+        else y = Math.max(step / 2, Math.min(h - step / 2, y + delta));
+        ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+      pads.push([x, y]);
+    }
+    for (const [x, y] of pads) {
+      ctx.fillStyle = "#d8a24a";
+      ctx.beginPath();
+      ctx.arc(x, y, 4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#0b1512";
+      ctx.beginPath();
+      ctx.arc(x, y, 1.6, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    for (let i = 0; i < 5; i += 1) {
+      const cw = 30 + Math.floor(rand() * 30);
+      const ch = 18 + Math.floor(rand() * 20);
+      const x = Math.round((rand() * (w - cw)) / step) * step + 4;
+      const y = Math.round((rand() * (h - ch)) / step) * step + 4;
+      ctx.fillStyle = "#161b1d";
+      ctx.fillRect(x, y, cw, ch);
+      ctx.strokeStyle = "rgba(120, 200, 160, 0.35)";
+      ctx.lineWidth = 1;
+      ctx.strokeRect(x + 2, y + 2, cw - 4, ch - 4);
+      ctx.fillStyle = "#c9973a";
+      for (let p = 6; p < cw - 4; p += 8) {
+        ctx.fillRect(x + p, y - 2, 3, 3);
+        ctx.fillRect(x + p, y + ch - 1, 3, 3);
+      }
+      ctx.fillStyle = "rgba(215, 225, 220, 0.5)";
+      ctx.fillRect(x + 6, y + ch / 2 - 1, cw * 0.45, 2);
+    }
+    ctx.strokeStyle = "rgba(215, 230, 220, 0.35)";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(8, 8, 20, 20);
+    ctx.beginPath();
+    ctx.arc(18, 18, 4, 0, Math.PI * 2);
+    ctx.stroke();
+    return;
+  }
   fill(ctx, "#1c1915", w, h);
   ctx.fillStyle = "#e07a3d";
   for (let i = -h; i < w + h; i += 28) {

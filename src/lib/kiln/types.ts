@@ -64,6 +64,7 @@ export const TEXTURES = [
   "brushed_metal",
   "scifi_plating",
   "weathered_metal",
+  "circuit",
 ] as const;
 export type TextureKind = (typeof TEXTURES)[number];
 

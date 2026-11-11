@@ -206,7 +206,8 @@ marked; the rest is folded into the sections above.
 
 - [x] Ring and dodecahedron primitives
 - [x] Carbon fibre, brushed metal, sci-fi plating, and weathered metal textures
-- [ ] Circuit texture
+- [x] Circuit texture (procedural `circuit`: seeded traces, pads, vias, and
+      chips)
 - [x] Emission and opacity on the material schema (emissive colour and
       intensity plus opacity, with Inspector sliders and GLB export)
 - Note: `create_primitive`, `modify_mesh`, `create_material`, and
