@@ -57,6 +57,8 @@ queued items are the remaining planned slices.
       slope, noise, or seeded variation
 - [x] **Silhouette check** — `kiln_silhouette` scores width profiles at three
       angles and flags primitive-looking shapes
+- [x] **Joint fill** — `kiln_joint_fill` appends bone-pinned spheres at joints so
+      rigid-weight gaps stay hidden through a pose
 - [x] **Material library** — carbon fibre, brushed metal, sci-fi plating, and
       weathered metal procedural textures (alongside the existing 13)
 - [x] **Primitives** — ring (flat annulus with `inner`) and dodecahedron
@@ -159,8 +161,8 @@ relief, voxel, voxel-stack, contour, lowpoly, times flags.
       faces, duplicate or unreferenced vertices, and non-finite coordinates
 - [x] `kiln_silhouette` — project at 0/45/90 degrees, report width-by-height
       profiles, and flag box, disc, cone, jagged, or asymmetric silhouettes
-- [ ] `kiln_joint_fill` — generate joint caps to hide the gaps rigid weights
-      leave on characters
+- [x] `kiln_joint_fill` — append bone-pinned spheres at joints to hide the
+      gaps rigid weights leave on characters
 - [x] `kiln_paint_rule` — paint vertex colours by world height, slope, seeded
       noise, or per-vertex variation
 - [x] `kiln_collision` — world-space box, incremental convex hull, and capsule

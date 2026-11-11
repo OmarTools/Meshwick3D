@@ -15,6 +15,8 @@ import { meshStats, validateMesh } from "./diagnostics";
 import { collisionMesh, isCollisionShape } from "./collision";
 import { isPaintRule, paintMesh } from "./paint";
 import { analyzeSilhouette } from "./silhouette";
+import { fillJoints } from "./joint";
+import { findRigForNode } from "./types";
 import { isSculptOp, sculptMesh } from "./sculpt";
 import { buildRecipe } from "./recipes";
 import { KIT_MATERIAL } from "./kits";
@@ -848,6 +850,28 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
       return {
         scene,
         note: JSON.stringify({ checked: targets.length, clean: issues.length === 0, issues }),
+      };
+    }
+    case "kiln_joint_fill": {
+      const id = typeof args.id === "string" ? args.id : "";
+      const node = scene.nodes.find((item) => item.id === id && item.mesh);
+      if (!node || !node.mesh) return { scene, note: "kiln_joint_fill needs a rigged mesh id", ok: false };
+      const rig = findRigForNode(scene.rigs, node.id);
+      if (!rig) return { scene, note: "kiln_joint_fill needs a node with a rig", ok: false };
+      const built = fillJoints(node, rig, {
+        bone: typeof args.bone === "string" ? args.bone : undefined,
+        scale: typeof args.scale === "number" ? args.scale : undefined,
+        sides: typeof args.sides === "number" ? args.sides : undefined,
+        rings: typeof args.rings === "number" ? args.rings : undefined,
+      });
+      if (built.error || !built.mesh || !built.weightOverrides) return { scene, note: built.error ?? "joint fill failed", ok: false };
+      const nodes = scene.nodes.map((item) => (item.id === node.id ? { ...item, mesh: built.mesh! } : item));
+      const rigs = scene.rigs.map((item) =>
+        item.id === rig.id ? { ...item, weightOverrides: built.weightOverrides } : item,
+      );
+      return {
+        scene: { ...scene, nodes, rigs },
+        note: `${node.name}: ${built.caps} joint cap${built.caps === 1 ? "" : "s"}, ${built.mesh.indices.length / 3} tris total`,
       };
     }
     case "kiln_silhouette": {
