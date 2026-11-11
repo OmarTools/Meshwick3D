@@ -8,6 +8,7 @@ import { displaceMesh, paletteMesh } from "./image-ops";
 import { explodeMesh, isExplodeMode, mergeMeshes } from "./explode";
 import { gearMesh, isGearStyle, ropeMesh } from "./generators";
 import { drapeMesh } from "./cloth";
+import { erodeMesh, isErodeMode } from "./erode";
 import { isSculptOp, sculptMesh } from "./sculpt";
 import { buildRecipe } from "./recipes";
 import { KIT_MATERIAL } from "./kits";
@@ -799,6 +800,29 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
       return {
         scene: { ...scene, nodes: [...scene.nodes, ...added] },
         note: `arrayed ${total} copies along a ${points.length}-point path`,
+      };
+    }
+    case "kiln_erode": {
+      const targetId = typeof args.id === "string" ? args.id : "";
+      const target = scene.nodes.find((node) => node.id === targetId && node.mesh);
+      if (!target || !target.mesh) return { scene, note: "kiln_erode needs a mesh id", ok: false };
+      if (typeof args.mode === "string" && !isErodeMode(args.mode)) {
+        return { scene, note: "kiln_erode mode must be thermal, hydraulic, or both", ok: false };
+      }
+      const built = erodeMesh(target.mesh, {
+        mode: isErodeMode(args.mode) ? args.mode : undefined,
+        iterations: typeof args.iterations === "number" ? args.iterations : undefined,
+        talus: typeof args.talus === "number" ? args.talus : undefined,
+        strength: typeof args.strength === "number" ? args.strength : undefined,
+        flow: typeof args.flow === "number" ? args.flow : undefined,
+        smooth: typeof args.smooth === "number" ? args.smooth : undefined,
+      });
+      if (built.error || !built.mesh) return { scene, note: built.error ?? "erosion failed", ok: false };
+      const mesh = built.mesh;
+      const nodes = scene.nodes.map((node) => (node.id === target.id ? { ...node, mesh } : node));
+      return {
+        scene: { ...scene, nodes },
+        note: `${target.name}: ${isErodeMode(args.mode) ? args.mode : "both"} erosion, y only`,
       };
     }
     case "kiln_drape": {

@@ -45,6 +45,8 @@ queued items are the remaining planned slices.
       smoothing corners and turning each copy to face the tangent
 - [x] **Cloth drape** — `kiln_drape` drops a mass-spring sheet onto a target and
       settles it over the surface and down to the floor
+- [x] **Erosion** — `kiln_erode` weathers terrain in place with talus relaxation
+      and flow-accumulation channels
 - [x] **Material library** — carbon fibre, brushed metal, sci-fi plating, and
       weathered metal procedural textures (alongside the existing 13)
 - [x] **Primitives** — ring (flat annulus with `inner`) and dodecahedron
@@ -130,7 +132,8 @@ relief, voxel, voxel-stack, contour, lowpoly, times flags.
 - [x] `kiln_rope` — swept tube between two points with parabolic sag and twist
 - [x] `kiln_drape` — mass-spring cloth over a target with height-field
       collision, floor pooling, seeded jitter, and a triangle-budget cap
-- [ ] `kiln_erode` — thermal and hydraulic terrain erosion
+- [x] `kiln_erode` — thermal talus relaxation plus hydraulic carving from
+      flow accumulation, changing heights only
 - [x] `kiln_scatter` — seeded population of one or more meshes over a disc
       with yaw and scale jitter
 - [x] `kiln_path_array` — even arc-length array along a polyline, with

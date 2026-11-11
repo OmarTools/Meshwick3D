@@ -1,6 +1,7 @@
 import { ANIMATION_PROPERTIES, ENVIRONMENTS, EXTRUDES, KITS, LATHES, MAX_LODS, MAX_LOD_LEVELS, MAX_RIG_BONES, MAX_RIGS, NODE_CAP, PRIMITIVES, RECIPES, TEXTURES } from "./types";
 import { IMAGE_MODES } from "./image-mesh";
 import { EXPLODE_MODES } from "./explode";
+import { ERODE_MODES } from "./erode";
 import { GEAR_STYLES } from "./generators";
 import { LOWPOLY, MAX_POLY_TRIANGLES, MAX_POLY_VERTICES } from "./lowpoly";
 import { SCULPT_OPS } from "./sculpt";
@@ -293,6 +294,24 @@ export const TOOLS: ToolSpec[] = [
         stiffness: { type: "number", description: "Constraint stiffness, 0.1 to 1. Default 0.7." },
         thickness: { type: "number", description: "Collision offset in metres, 0.001 to 0.2. Default 0.012." },
         seed: { type: "number", description: "Seed for the tiny grid jitter that breaks symmetry." },
+      },
+      required: ["id"],
+    },
+  },
+  {
+    name: "kiln_erode",
+    description:
+      "Erode an existing mesh in place to weather terrain. thermal relaxes slopes steeper than the talus angle by moving height downhill; hydraulic routes rainfall to the steepest descent, carves channels where flow and slope are high, and drops a little sediment downstream. Only Y changes, so topology, XZ layout, materials, and uv/colour data are preserved. Use smooth to soften the resulting facets.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "string", description: "Target mesh node id." },
+        mode: { type: "string", enum: [...ERODE_MODES], description: "Defaults to both." },
+        iterations: { type: "number", description: "Thermal relax passes, 1 to 12. Default 3." },
+        talus: { type: "number", description: "Talus angle in degrees, 5 to 60. Default 32." },
+        strength: { type: "number", description: "How much material each thermal pass moves, 0.05 to 1. Default 0.35." },
+        flow: { type: "number", description: "Deepest hydraulic channel as a fraction of the mesh relief, 0 to 0.3. Default 0.08." },
+        smooth: { type: "number", description: "Post-erosion smoothing passes, 0 to 5. Default 1." },
       },
       required: ["id"],
     },
@@ -733,7 +752,7 @@ export const SERVER_INSTRUCTIONS = [
   "kiln_add_character builds a finished procedural humanoid - helmet, goggles, chest rig, pouches, pack, boots, slung rifle - as one vertex-coloured skinned mesh with an 11-bone armature, ready to pose and animate. Use it instead of stacking boxes when the brief asks for a person, soldier, guard, or other humanoid.",
   "kiln_png_3d turns a PNG data URL into a vertex-coloured mesh: relief, flat, balloon, voxel, and voxel-stack modes, with alpha cutting, erosion, resolution, size, and thickness. It decodes PNG itself, so pass a data URL (data:image/png;base64,...) rather than a file path.",
   "kiln_displace applies a PNG height field to an existing mesh along its normals or up Y (planar XZ projection, amount in metres), and kiln_palette snaps vertex colours to a hex palette with optional dithering. Both keep vertex order, so rigs and painted weights survive.",
-  "kiln_drape simulates a mass-spring cloth sheet falling onto a target mesh and adds the settled cloth as a new node; collision is a vertical height field, so it drapes over tops but not under overhangs. kiln_path_array repeats meshes evenly along a polyline, optionally smoothed with Catmull-Rom, aligned to the tangent, and tapered toward the end. kiln_scatter places seeded copies of one or more meshes across a disc, with jittered yaw and scale, for forests, rubble fields, and crowds. kiln_gear builds toothed gears (spur, bevel, rack) with an optional bore, and kiln_rope sweeps a tube between two points with sag and twist. Both return one seated mesh, ready to place and duplicate.",
+  "kiln_erode weathers a terrain mesh in place with talus relaxation and flow-accumulation channel carving; it only moves heights, so topology and XZ layout are untouched. kiln_drape simulates a mass-spring cloth sheet falling onto a target mesh and adds the settled cloth as a new node; collision is a vertical height field, so it drapes over tops but not under overhangs. kiln_path_array repeats meshes evenly along a polyline, optionally smoothed with Catmull-Rom, aligned to the tangent, and tapered toward the end. kiln_scatter places seeded copies of one or more meshes across a disc, with jittered yaw and scale, for forests, rubble fields, and crowds. kiln_gear builds toothed gears (spur, bevel, rack) with an optional bore, and kiln_rope sweeps a tube between two points with sag and twist. Both return one seated mesh, ready to place and duplicate.",
   "kiln_explode splits one mesh into loose pieces by connected islands or by individual faces, with a repeatable outward distance. kiln_merge welds two or more meshes back into one, baking their transforms, so an exploded diagram can be reassembled without rebuilding it.",
   "kiln_sculpt reshapes an existing lowpoly or character mesh in place: subdivide, smooth, inflate or deflate, bend, taper, twist, spherify, and crumple. Rigs survive every op, but subdivide resets painted weights to automatic, so paint after subdividing.",
   "kiln_cut slices one mesh into two capped pieces along a plane, and kiln_shatter breaks it into 2-12 shards with radial, slab, or voronoi cells; spread and spin throw and turn the shards so a break reads as debris. Both replace the source node with transformed copies that keep its material, rotation, scale, and vertex colours; pass dropRig to fracture a rigged character, which discards its rig.",
