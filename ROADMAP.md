@@ -75,7 +75,7 @@ queued items are the remaining planned slices.
 
 Ordered roughly by quality gained per unit of work. Sub-items are the details
 worth remembering; source archives for the image work sit in
-`~/Downloads/tools` (aethersculpt-3d, polyforge-3d, polycraft-3d).
+`~/Downloads/tools` (aethersculpt-3d, polyforge-3d).
 
 ### Image to model — `meshwick_png_3d`
 
@@ -98,22 +98,20 @@ relief, voxel, voxel-stack, contour, lowpoly, times flags.
 - [x] `meshwick_displace` — apply that height field to an existing node along
       normals or Y (texture detail on a character beats generating a new blob)
 - [x] `meshwick_palette` — snap vertex colours to N colours with optional dither
-- [ ] Mask-aware displacement: crop the height field to the mesh silhouette so
-      background pixels do not raise empty space
 - [ ] `meshwick_image_mask` — reuse the alpha mask for sculpt pinning (only move the
       pixels that are opaque)
 - [ ] Greedy-mesh voxel output so higher resolutions stay under the triangle cap
-- [ ] Origami mesh style from the aethersculpt archive (jittered grid,
+- [x] Origami mesh style from the aethersculpt archive (jittered grid,
       alternating diagonal folds, hard faceted normals)
 
 ### Material and library gaps
 
-- [ ] `circuit` procedural texture — the one surface in the polyforge archive
-      that Meshwick still lacks (designs already ship as a shader)
+- [x] `circuit` procedural texture — ported from the polyforge archive; the
+      design also ships as a shader
 - [ ] Balloon seam crinkles and membrane weld from the aethersculpt
       `balloonMesh` (a seam ring along the silhouette with noise along it)
-- [ ] Optional emission and opacity fields on the material schema, which
-      polyforge exposes but Meshwick only reaches through shaders
+- [x] Optional emission and opacity fields on the material schema — ported
+      from polyforge's material model
 
 ### Sculpt verbs still missing
 
@@ -183,9 +181,6 @@ relief, voxel, voxel-stack, contour, lowpoly, times flags.
 
 ### Content
 
-- [ ] Port the polycraft beach character as a third rigged character preset
-      (it ships as a static hand-authored mesh, so it needs weights added)
-- [ ] Polycraft's tutorial drawer as an optional guided build panel
 - [ ] Aethersculpt's five image-driven presets (Cyber AstroBot, Kawaii Dino,
       Retro 8-Bit Knight, Imperial Phoenix Medallion, Mylar Star Balloon) as
       `meshwick_png_3d` templates once the contour and bevel modes land
@@ -219,13 +214,6 @@ marked; the rest is folded into the sections above.
       intensity plus opacity, with Inspector sliders and GLB export)
 - Note: `create_primitive`, `modify_mesh`, `create_material`, and
       `apply_texture` map onto Meshwick's existing tools, so no port is needed.
-
-**polycraft-3d** — low-poly studio and tutorial:
-
-- [ ] 31 KB hand-authored beach character mesh as a character preset
-- [ ] Tutorial drawer as a guided build panel
-- Reference only: `modelMath` helpers and `proceduralTextures` are simpler
-  duplicates of Meshwick's existing bounds math and texture switch.
 
 ## Asset library acceptance notes
 
