@@ -100,7 +100,7 @@ relief, voxel, voxel-stack, contour, lowpoly, times flags.
 - [x] `meshwick_palette` — snap vertex colours to N colours with optional dither
 - [ ] `meshwick_image_mask` — reuse the alpha mask for sculpt pinning (only move the
       pixels that are opaque)
-- [ ] Greedy-mesh voxel output so higher resolutions stay under the triangle cap
+- [x] Greedy-mesh voxel output so higher resolutions stay under the triangle cap
 - [x] Origami mesh style from the aethersculpt archive (jittered grid,
       alternating diagonal folds, hard faceted normals)
 

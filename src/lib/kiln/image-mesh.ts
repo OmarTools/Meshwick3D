@@ -359,6 +359,46 @@ function buildVoxel(grid: Grid, heights: Float32Array, cellSize: number): PolyMe
   const positions: number[] = [];
   const colors: number[] = [];
   const indices: number[] = [];
+  const cellCount = cols * rows;
+
+  const sameColor = (a: number, bCell: number) => r[a] === r[bCell] && g[a] === g[bCell] && b[a] === b[bCell];
+  const sameHeight = (a: number, bCell: number) => Math.abs(heights[a] - heights[bCell]) < 1e-6;
+
+  /** Greedy rectangles over cells that share a height (or just a colour for the flat base). */
+  const rectangles = (match: (a: number, bCell: number) => boolean): { col: number; row: number; w: number; h: number; cell: number }[] => {
+    const seen = new Uint8Array(cellCount);
+    const result: { col: number; row: number; w: number; h: number; cell: number }[] = [];
+    for (let row = 0; row < rows; row += 1) {
+      for (let col = 0; col < cols; col += 1) {
+        const cell = row * cols + col;
+        if (!solid[cell] || seen[cell]) continue;
+        let w = 1;
+        while (col + w < cols) {
+          const next = cell + w;
+          if (!solid[next] || seen[next] || !match(cell, next)) break;
+          w += 1;
+        }
+        let h = 1;
+        while (row + h < rows) {
+          let ok = true;
+          for (let x = 0; x < w; x += 1) {
+            const next = cell + h * cols + x;
+            if (!solid[next] || seen[next] || !match(cell, next)) {
+              ok = false;
+              break;
+            }
+          }
+          if (!ok) break;
+          h += 1;
+        }
+        for (let z = 0; z < h; z += 1) {
+          for (let x = 0; x < w; x += 1) seen[cell + z * cols + x] = 1;
+        }
+        result.push({ col, row, w, h, cell });
+      }
+    }
+    return result;
+  };
 
   const vert = (x: number, y: number, z: number, cell: number) => {
     const index = positions.length / 3;
@@ -367,52 +407,95 @@ function buildVoxel(grid: Grid, heights: Float32Array, cellSize: number): PolyMe
     return index;
   };
 
-  for (let row = 0; row < rows; row += 1) {
-    for (let col = 0; col < cols; col += 1) {
-      const cell = row * cols + col;
-      if (!solid[cell]) continue;
-      const x0 = -((cols * cellSize) / 2) + col * cellSize;
-      const x1 = x0 + cellSize;
-      const z0 = -((rows * cellSize) / 2) + row * cellSize;
-      const z1 = z0 + cellSize;
-      const y1 = heights[cell];
+  const quad = (points: [number, number, number][], cell: number) => {
+    const [a, bIdx, c, d] = points.map((point) => vert(point[0], point[1], point[2], cell));
+    indices.push(a, bIdx, c, a, c, d);
+  };
 
-      // Top and bottom of the cell block.
-      const a = vert(x0, y1, z0, cell);
-      const bIdx = vert(x1, y1, z0, cell);
-      const c = vert(x1, y1, z1, cell);
-      const d = vert(x0, y1, z1, cell);
-      indices.push(a, d, c, a, c, bIdx);
-      const ba = vert(x0, 0, z0, cell);
-      const bb = vert(x1, 0, z0, cell);
-      const bc = vert(x1, 0, z1, cell);
-      const bd = vert(x0, 0, z1, cell);
-      indices.push(ba, bb, bc, ba, bc, bd);
-
-      const sides = (dir: 1 | 2 | 3 | 4, neighbour: number, missing: boolean) => {
-        if (!missing && heights[neighbour] >= y1) return;
-        const bottom = missing ? 0 : heights[neighbour];
-        const p0 = dir === 1 ? [x0, bottom, z0] : dir === 2 ? [x1, bottom, z0] : dir === 3 ? [x0, bottom, z0] : [x0, bottom, z1];
-        const p1 = dir === 1 ? [x0, bottom, z1] : dir === 2 ? [x1, y1, z0] : dir === 3 ? [x0, y1, z0] : [x1, bottom, z1];
-        const p2 = dir === 1 ? [x0, y1, z1] : dir === 2 ? [x1, y1, z1] : dir === 3 ? [x1, y1, z0] : [x1, y1, z1];
-        const p3 = dir === 1 ? [x0, y1, z0] : dir === 2 ? [x1, bottom, z1] : dir === 3 ? [x1, bottom, z0] : [x0, y1, z1];
-        const v0 = vert(p0[0], p0[1], p0[2], cell);
-        const v1 = vert(p1[0], p1[1], p1[2], cell);
-        const v2 = vert(p2[0], p2[1], p2[2], cell);
-        const v3 = vert(p3[0], p3[1], p3[2], cell);
-        indices.push(v0, v1, v2, v0, v2, v3);
-      };
-
-      const left = col === 0 || !solid[cell - 1];
-      const right = col === cols - 1 || !solid[cell + 1];
-      const front = row === 0 || !solid[cell - cols];
-      const back = row === rows - 1 || !solid[cell + cols];
-      sides(1, cell - 1, left);
-      sides(2, cell + 1, right);
-      sides(3, cell - cols, front);
-      sides(4, cell + cols, back);
-    }
+  // One rectangle per flat, same-colour top or bottom region instead of one quad per cell.
+  for (const rect of rectangles((a, bCell) => sameHeight(a, bCell) && sameColor(a, bCell))) {
+    const x0 = -((cols * cellSize) / 2) + rect.col * cellSize;
+    const x1 = x0 + rect.w * cellSize;
+    const z0 = -((rows * cellSize) / 2) + rect.row * cellSize;
+    const z1 = z0 + rect.h * cellSize;
+    const y = heights[rect.cell];
+    quad([[x0, y, z0], [x0, y, z1], [x1, y, z1], [x1, y, z0]], rect.cell);
   }
+  for (const rect of rectangles((a, bCell) => sameColor(a, bCell))) {
+    const x0 = -((cols * cellSize) / 2) + rect.col * cellSize;
+    const x1 = x0 + rect.w * cellSize;
+    const z0 = -((rows * cellSize) / 2) + rect.row * cellSize;
+    const z1 = z0 + rect.h * cellSize;
+    quad([[x0, 0, z0], [x1, 0, z0], [x1, 0, z1], [x0, 0, z1]], rect.cell);
+  }
+
+  type Wall = { bottom: number; top: number; cell: number };
+  const wallAt = (col: number, row: number, dx: number, dz: number): Wall | null => {
+    const cell = row * cols + col;
+    if (!solid[cell]) return null;
+    const nextCol = col + dx;
+    const nextRow = row + dz;
+    const inside = nextCol >= 0 && nextCol < cols && nextRow >= 0 && nextRow < rows;
+    const neighbour = inside ? nextRow * cols + nextCol : -1;
+    const top = heights[cell];
+    if (neighbour >= 0 && solid[neighbour] && heights[neighbour] >= top) return null;
+    return { bottom: neighbour >= 0 && solid[neighbour] ? heights[neighbour] : 0, top, cell };
+  };
+  const sameWall = (a: Wall, bWall: Wall) =>
+    Math.abs(a.bottom - bWall.bottom) < 1e-6 && Math.abs(a.top - bWall.top) < 1e-6 && sameColor(a.cell, bWall.cell);
+
+  // Merge collinear exposed walls into runs. Left/right walls run along Z;
+  // front/back walls run along X.
+  const flush = (dir: 1 | 2 | 3 | 4, line: number, start: number, end: number, wall: Wall) => {
+    const baseX = -((cols * cellSize) / 2);
+    const baseZ = -((rows * cellSize) / 2);
+    const run0 = start * cellSize;
+    const run1 = (end + 1) * cellSize;
+    if (dir === 1 || dir === 2) {
+      const x = baseX + (line + (dir === 2 ? 1 : 0)) * cellSize;
+      const z0 = baseZ + run0;
+      const z1 = baseZ + run1;
+      if (dir === 1) {
+        quad([[x, wall.bottom, z0], [x, wall.bottom, z1], [x, wall.top, z1], [x, wall.top, z0]], wall.cell);
+      } else {
+        quad([[x, wall.bottom, z0], [x, wall.top, z0], [x, wall.top, z1], [x, wall.bottom, z1]], wall.cell);
+      }
+      return;
+    }
+    const z = baseZ + (line + (dir === 4 ? 1 : 0)) * cellSize;
+    const x0 = baseX + run0;
+    const x1 = baseX + run1;
+    if (dir === 3) {
+      quad([[x0, wall.bottom, z], [x0, wall.top, z], [x1, wall.top, z], [x1, wall.bottom, z]], wall.cell);
+    } else {
+      quad([[x0, wall.bottom, z], [x1, wall.bottom, z], [x1, wall.top, z], [x0, wall.top, z]], wall.cell);
+    }
+  };
+
+  const scan = (dir: 1 | 2 | 3 | 4, lines: number, steps: number, dx: number, dz: number) => {
+    for (let line = 0; line < lines; line += 1) {
+      let run: { start: number; end: number; wall: Wall } | null = null;
+      const endRun = () => {
+        if (run) flush(dir, line, run.start, run.end, run.wall);
+        run = null;
+      };
+      for (let step = 0; step < steps; step += 1) {
+        const wall = dir === 1 || dir === 2 ? wallAt(line, step, dx, dz) : wallAt(step, line, dx, dz);
+        if (wall && run && sameWall(run.wall, wall)) {
+          run.end = step;
+        } else {
+          endRun();
+          if (wall) run = { start: step, end: step, wall };
+        }
+      }
+      endRun();
+    }
+  };
+
+  scan(1, cols, rows, -1, 0);
+  scan(2, cols, rows, 1, 0);
+  scan(3, rows, cols, 0, -1);
+  scan(4, rows, cols, 0, 1);
 
   return { positions, indices, colors };
 }
@@ -552,8 +635,10 @@ export function imageToMesh(dataUrl: string, options: ImageMeshOptions = {}): Im
     const filled = grid.solid.reduce((total, value) => total + (value ? 1 : 0), 0);
     if (!filled) return { ok: false, note: "no opaque pixels at this alpha threshold" };
 
-    const budget = estimate(grid, mode);
-    if (budget.verts > MAX_POLY_VERTICES * 0.92 || budget.tris > MAX_POLY_TRIANGLES * 0.92) {
+    // Voxel runs are measured after greedy meshing; the exact caps are checked
+    // below, so a dense grid is not rejected for its pre-merge cell count.
+    const budget = mode === "voxel" || mode === "voxel-stack" ? null : estimate(grid, mode);
+    if (budget && (budget.verts > MAX_POLY_VERTICES * 0.92 || budget.tris > MAX_POLY_TRIANGLES * 0.92)) {
       resolution = Math.max(8, resolution - 6);
       continue;
     }

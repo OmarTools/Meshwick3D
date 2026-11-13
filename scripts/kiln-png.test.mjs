@@ -60,6 +60,10 @@ function gradientPlate(size = 24) {
   });
 }
 
+function solidPlate(size = 16, color = [200, 120, 80, 255]) {
+  return plate(size, size, () => color);
+}
+
 function halfPlate(size = 24) {
   return plate(size, size, (x) => (x < size / 2 ? [240, 60, 60, 255] : [0, 0, 0, 0]));
 }
@@ -210,6 +214,43 @@ describe("Meshwick image to mesh", () => {
     const levels = new Set(frontHeights(result.result.mesh).map((value) => value.toFixed(3)));
     assert.ok(levels.size >= 2, "gradient produces stepped layers");
     assert.ok(result.result.tris <= 8000);
+    assert.ok(result.result.tris < result.result.cells * 4, "greedy runs beat one quad per cell");
+  });
+
+  it("greedily merges a flat voxel plate into a handful of quads", () => {
+    const result = imageMesh.imageToMesh(solidPlate(), {
+      mode: "voxel",
+      size: 1,
+      thickness: 0.25,
+      resolution: 16,
+    });
+    assert.equal(result.ok, true, result.note);
+    assert.equal(result.result.cells, 256);
+    assert.equal(result.result.tris, 12, "one top, one bottom, and four wall runs");
+    assert.ok(Math.abs(result.result.width - 1) < 1e-6);
+    const heights = frontHeights(result.result.mesh);
+    assert.ok(heights.length > 0);
+    for (const height of heights) assert.ok(Math.abs(height - 0.25) < 1e-6);
+    const xs = result.result.mesh.positions.filter((_, index) => index % 3 === 0);
+    const ys = result.result.mesh.positions.filter((_, index) => index % 3 === 1);
+    const zs = result.result.mesh.positions.filter((_, index) => index % 3 === 2);
+    assert.ok(Math.abs(Math.min(...xs) + 0.5) < 1e-6 && Math.abs(Math.max(...xs) - 0.5) < 1e-6);
+    assert.ok(Math.abs(Math.min(...zs) + 0.5) < 1e-6 && Math.abs(Math.max(...zs) - 0.5) < 1e-6);
+    assert.equal(Math.min(...ys), 0, "the base stays on the ground");
+    assert.ok(Math.abs(Math.max(...ys) - 0.25) < 1e-6);
+  });
+
+  it("keeps dense voxel grids inside the mesh budget after merging", () => {
+    const result = imageMesh.imageToMesh(solidPlate(32), {
+      mode: "voxel",
+      size: 2,
+      thickness: 0.4,
+      resolution: 64,
+    });
+    assert.equal(result.ok, true, result.note);
+    assert.equal(result.result.cols, 64, "the requested resolution is not stepped down");
+    assert.ok(result.result.tris <= 8000);
+    assert.ok(result.result.mesh.positions.length / 3 <= 6000);
   });
 
   it("erodes the silhouette on request", () => {
