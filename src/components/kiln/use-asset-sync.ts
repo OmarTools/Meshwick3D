@@ -35,7 +35,7 @@ export function useAssetLibrarySync(session: SessionRef, onStatus: (text: string
       }
     };
     const waitForSession = async () => {
-      for (let i = 0; i < 40 && session.current === "kiln_local"; i += 1) {
+      for (let i = 0; i < 40 && session.current === "meshwick_local"; i += 1) {
         await new Promise((resolve) => window.setTimeout(resolve, 50));
       }
       return session.current;

@@ -212,7 +212,7 @@ function withShader(plan: LocalPlan, text: string): LocalPlan {
   const operations = plan.operations.length
     ? plan.operations
     : [spawn("prim:sphere", [0, 0, 0])];
-  return { ...plan, title: plan.title === "Empty" ? shader : plan.title, operations: [...operations, { tool: "kiln_set_shader", arguments: { shader } }] };
+  return { ...plan, title: plan.title === "Empty" ? shader : plan.title, operations: [...operations, { tool: "meshwick_set_shader", arguments: { shader } }] };
 }
 function environmentFrom(text: string): EnvironmentId | undefined {
   if (/night|moonlit/.test(text)) return "night";
@@ -224,11 +224,11 @@ function environmentFrom(text: string): EnvironmentId | undefined {
 function spawn(key: string, at: Vec3, mat?: Partial<MaterialSpec>): ToolCall {
   const material = mat ? { ...mat } : undefined;
   const [kind, shape] = key.split(":");
-  if (kind === "low") return { tool: "kiln_add_lowpoly", arguments: { preset: shape, position: at, material } };
-  if (kind === "kit") return { tool: "kiln_add_kit", arguments: { kit: shape, position: at, material } };
-  if (kind === "lathe") return { tool: "kiln_add_lathe", arguments: { preset: shape, position: at, material } };
-  if (kind === "extrude") return { tool: "kiln_add_extrude", arguments: { preset: shape, position: at, material } };
-  return { tool: "kiln_add_primitive", arguments: { shape, position: at, material } };
+  if (kind === "low") return { tool: "meshwick_add_lowpoly", arguments: { preset: shape, position: at, material } };
+  if (kind === "kit") return { tool: "meshwick_add_kit", arguments: { kit: shape, position: at, material } };
+  if (kind === "lathe") return { tool: "meshwick_add_lathe", arguments: { preset: shape, position: at, material } };
+  if (kind === "extrude") return { tool: "meshwick_add_extrude", arguments: { preset: shape, position: at, material } };
+  return { tool: "meshwick_add_primitive", arguments: { shape, position: at, material } };
 }
 
 export function localPlan(prompt: string): LocalPlan {
@@ -239,7 +239,7 @@ export function localPlan(prompt: string): LocalPlan {
       return withShader({
         title: recipe.replaceAll("_", " "),
         environment,
-        operations: [{ tool: "kiln_recipe", arguments: { recipe, ...(environment ? { environment } : {}) } }],
+        operations: [{ tool: "meshwick_recipe", arguments: { recipe, ...(environment ? { environment } : {}) } }],
       }, text);
     }
   }

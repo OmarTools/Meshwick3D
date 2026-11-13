@@ -68,10 +68,10 @@ after(async () => {
   await server?.close();
 });
 
-describe("Kiln joint fill", () => {
+describe("Meshwick joint fill", () => {
   it("appends a bone-pinned sphere at every joint", () => {
     const scene = sceneWith([node()]);
-    const result = applyTool(scene, "kiln_joint_fill", { id: "body" });
+    const result = applyTool(scene, "meshwick_joint_fill", { id: "body" });
     assert.notEqual(result.ok, false, result.note);
     const filled = result.scene.nodes[0];
     assert.equal(result.scene.nodes.length, 1, "caps are appended, not added as nodes");
@@ -93,13 +93,13 @@ describe("Kiln joint fill", () => {
 
   it("caps one named bone and scales the radius", () => {
     const scene = sceneWith([node()]);
-    const single = applyTool(scene, "kiln_joint_fill", { id: "body", bone: "Spine" });
+    const single = applyTool(scene, "meshwick_joint_fill", { id: "body", bone: "Spine" });
     assert.notEqual(single.ok, false, single.note);
     assert.equal(single.scene.nodes[0].mesh.positions.length / 3, 8 + 26);
     assert.equal(single.scene.rigs[0].weightOverrides.length, 26);
     assert.ok(single.scene.rigs[0].weightOverrides.every((override) => override.boneIds[0] === "b1"));
 
-    const bigger = applyTool(scene, "kiln_joint_fill", { id: "body", bone: "Spine", scale: 2 });
+    const bigger = applyTool(scene, "meshwick_joint_fill", { id: "body", bone: "Spine", scale: 2 });
     assert.notEqual(bigger.ok, false, bigger.note);
     const capTop = bigger.scene.nodes[0].mesh.positions[8 * 3 + 1];
     // Spine head is at y=0.5 and a doubled cap is 0.4 m, so its top is 0.9.
@@ -110,7 +110,7 @@ describe("Kiln joint fill", () => {
   it("keeps vertex colours aligned and preserves the rig", () => {
     const coloured = { ...CUBE, colors: CUBE.positions.map(() => 0.5) };
     const scene = sceneWith([node("body", coloured)]);
-    const result = applyTool(scene, "kiln_joint_fill", { id: "body", sides: 6, rings: 3 });
+    const result = applyTool(scene, "meshwick_joint_fill", { id: "body", sides: 6, rings: 3 });
     assert.notEqual(result.ok, false, result.note);
     const mesh = result.scene.nodes[0].mesh;
     assert.equal(mesh.colors.length, mesh.positions.length);
@@ -120,13 +120,13 @@ describe("Kiln joint fill", () => {
 
   it("refuses unrigged nodes, unknown bones, and unknown ids", () => {
     const scene = sceneWith([node(), { ...node("loose"), id: "loose", name: "loose" }], [rig()]);
-    const unrigged = applyTool(scene, "kiln_joint_fill", { id: "loose" });
+    const unrigged = applyTool(scene, "meshwick_joint_fill", { id: "loose" });
     assert.equal(unrigged.ok, false);
     assert.match(unrigged.note, /with a rig/);
-    const bone = applyTool(scene, "kiln_joint_fill", { id: "body", bone: "Tail" });
+    const bone = applyTool(scene, "meshwick_joint_fill", { id: "body", bone: "Tail" });
     assert.equal(bone.ok, false);
     assert.match(bone.note, /no bone "Tail"/);
-    const missing = applyTool(scene, "kiln_joint_fill", { id: "nope" });
+    const missing = applyTool(scene, "meshwick_joint_fill", { id: "nope" });
     assert.equal(missing.ok, false);
     assert.match(missing.note, /rigged mesh id/);
   });

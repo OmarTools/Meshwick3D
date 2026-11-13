@@ -86,11 +86,11 @@ after(async () => {
   await server?.close();
 });
 
-describe("Kiln erode", () => {
+describe("Meshwick erode", () => {
   it("relaxes a pyramid apex without losing material", () => {
     const mesh = pyramidMesh();
     const scene = sceneWith([node("peak", mesh)]);
-    const result = applyTool(scene, "kiln_erode", { id: "peak", mode: "thermal", smooth: 0, iterations: 3 });
+    const result = applyTool(scene, "meshwick_erode", { id: "peak", mode: "thermal", smooth: 0, iterations: 3 });
     assert.notEqual(result.ok, false, result.note);
     const eroded = result.scene.nodes[0].mesh;
     assert.equal(result.scene.nodes.length, 1, "erosion edits the target in place");
@@ -110,7 +110,7 @@ describe("Kiln erode", () => {
   it("carves deeper channels where flow accumulates", () => {
     const mesh = gridMesh(5, 3, (x) => x * 0.4);
     const scene = sceneWith([node("ramp", mesh)]);
-    const result = applyTool(scene, "kiln_erode", { id: "ramp", mode: "hydraulic", smooth: 0 });
+    const result = applyTool(scene, "meshwick_erode", { id: "ramp", mode: "hydraulic", smooth: 0 });
     assert.notEqual(result.ok, false, result.note);
     const eroded = result.scene.nodes[0].mesh;
     const dropAt = (x) => {
@@ -131,7 +131,7 @@ describe("Kiln erode", () => {
   it("combines both modes and smooths the result", () => {
     const mesh = gridMesh(6, 6, (x, z) => Math.sin(x * 0.8) * 0.6 + Math.cos(z * 0.7) * 0.4);
     const scene = sceneWith([node("hills", mesh)]);
-    const result = applyTool(scene, "kiln_erode", { id: "hills", mode: "both", smooth: 2, iterations: 4 });
+    const result = applyTool(scene, "meshwick_erode", { id: "hills", mode: "both", smooth: 2, iterations: 4 });
     assert.notEqual(result.ok, false, result.note);
     const eroded = result.scene.nodes[0].mesh;
     const heights = eroded.positions.filter((_, i) => i % 3 === 1);
@@ -145,16 +145,16 @@ describe("Kiln erode", () => {
       node("flat", gridMesh(3, 3, () => 1)),
       node("tiny", { positions: [0, 0, 0, 1, 0, 0, 0, 0, 1], indices: [0, 1, 2] }),
     ]);
-    const flat = applyTool(scene, "kiln_erode", { id: "flat" });
+    const flat = applyTool(scene, "meshwick_erode", { id: "flat" });
     assert.equal(flat.ok, false);
     assert.match(flat.note, /height relief/);
-    const tiny = applyTool(scene, "kiln_erode", { id: "tiny" });
+    const tiny = applyTool(scene, "meshwick_erode", { id: "tiny" });
     assert.equal(tiny.ok, false);
     assert.match(tiny.note, /four vertices/);
-    const missing = applyTool(scene, "kiln_erode", { id: "nope" });
+    const missing = applyTool(scene, "meshwick_erode", { id: "nope" });
     assert.equal(missing.ok, false);
     assert.match(missing.note, /mesh id/);
-    const badMode = applyTool(scene, "kiln_erode", { id: "flat", mode: "wind" });
+    const badMode = applyTool(scene, "meshwick_erode", { id: "flat", mode: "wind" });
     assert.equal(badMode.ok, false);
     assert.match(badMode.note, /thermal, hydraulic, or both/);
   });

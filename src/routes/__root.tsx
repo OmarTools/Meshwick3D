@@ -8,10 +8,10 @@ export const Route = createRootRoute({
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { title: "Kiln" },
+      { title: "Meshwick" },
       {
         name: "description",
-        content: "Kiln is a 3D asset studio. Agents drive the same mesh, material, and texture tools through MCP.",
+        content: "Meshwick is a 3D asset studio. Agents drive the same mesh, material, and texture tools through MCP.",
       },
       { name: "theme-color", content: "#14120f" },
     ],

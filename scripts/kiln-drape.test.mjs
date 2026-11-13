@@ -94,10 +94,10 @@ after(async () => {
   await server?.close();
 });
 
-describe("Kiln drape", () => {
+describe("Meshwick drape", () => {
   it("settles a cloth sheet over a box and onto the floor", () => {
     const scene = sceneWith([node("box", boxMesh(0.5))]);
-    const result = applyTool(scene, "kiln_drape", { id: "box", size: 3, resolution: 12, steps: 220, seed: 1 });
+    const result = applyTool(scene, "meshwick_drape", { id: "box", size: 3, resolution: 12, steps: 220, seed: 1 });
     assert.notEqual(result.ok, false, result.note);
     const cloth = result.scene.nodes.at(-1);
     assert.equal(cloth.kind, "lowpoly");
@@ -121,7 +121,7 @@ describe("Kiln drape", () => {
 
   it("lies flat on a plane", () => {
     const scene = sceneWith([node("floor", planeMesh(0.5))]);
-    const result = applyTool(scene, "kiln_drape", { id: "floor", size: 2, resolution: 8, steps: 160, seed: 2 });
+    const result = applyTool(scene, "meshwick_drape", { id: "floor", size: 2, resolution: 8, steps: 160, seed: 2 });
     assert.notEqual(result.ok, false, result.note);
     const ys = heights(result.scene.nodes.at(-1).mesh);
     const low = Math.min(...ys);
@@ -133,9 +133,9 @@ describe("Kiln drape", () => {
   it("repeats with the same seed and moves with another", () => {
     const scene = sceneWith([node("box", boxMesh())]);
     const options = { id: "box", size: 2, resolution: 8, steps: 90 };
-    const first = applyTool(scene, "kiln_drape", { ...options, seed: 3 });
-    const again = applyTool(scene, "kiln_drape", { ...options, seed: 3 });
-    const other = applyTool(scene, "kiln_drape", { ...options, seed: 4 });
+    const first = applyTool(scene, "meshwick_drape", { ...options, seed: 3 });
+    const again = applyTool(scene, "meshwick_drape", { ...options, seed: 3 });
+    const other = applyTool(scene, "meshwick_drape", { ...options, seed: 4 });
     assert.notEqual(first.ok, false, first.note);
     assert.notEqual(again.ok, false, again.note);
     assert.notEqual(other.ok, false, other.note);
@@ -145,7 +145,7 @@ describe("Kiln drape", () => {
 
   it("clamps a wild resolution to the triangle budget", () => {
     const scene = sceneWith([node("box", boxMesh())]);
-    const result = applyTool(scene, "kiln_drape", { id: "box", resolution: 200, steps: 20, size: 3 });
+    const result = applyTool(scene, "meshwick_drape", { id: "box", resolution: 200, steps: 20, size: 3 });
     assert.notEqual(result.ok, false, result.note);
     const cloth = result.scene.nodes.at(-1);
     assert.equal(cloth.mesh.positions.length / 3, 41 * 41);
@@ -154,10 +154,10 @@ describe("Kiln drape", () => {
 
   it("refuses unknown targets and empty meshes", () => {
     const scene = sceneWith([node("box", boxMesh()), node("empty", { positions: [], indices: [] })]);
-    const missing = applyTool(scene, "kiln_drape", { id: "nope" });
+    const missing = applyTool(scene, "meshwick_drape", { id: "nope" });
     assert.equal(missing.ok, false);
     assert.match(missing.note, /target mesh id/);
-    const empty = applyTool(scene, "kiln_drape", { id: "empty" });
+    const empty = applyTool(scene, "meshwick_drape", { id: "empty" });
     assert.equal(empty.ok, false);
     assert.match(empty.note, /with faces/);
   });

@@ -177,7 +177,7 @@ export function Studio() {
   const [assetName, setAssetName] = useState("");
   const [projectId, setProjectId] = useState<string | null>(null);
   const [projectBusy, setProjectBusy] = useState(false);
-  const sid = useRef("kiln_local");
+  const sid = useRef("meshwick_local");
   const pushed = useRef("");
   const rev = useRef<number | null>(null);
   const autoSaveTimer = useRef<number | null>(null);
@@ -195,9 +195,9 @@ export function Studio() {
     const apply = () => setWide(media.matches);
     apply();
     media.addEventListener("change", apply);
-    const existing = sessionStorage.getItem("kiln.sid");
-    const id = existing && /^[a-zA-Z0-9_-]{8,64}$/.test(existing) ? existing : `kiln_${Math.random().toString(36).slice(2, 12)}`;
-    sessionStorage.setItem("kiln.sid", id);
+    const existing = sessionStorage.getItem("meshwick.sid");
+    const id = existing && /^[a-zA-Z0-9_-]{8,64}$/.test(existing) ? existing : `meshwick_${Math.random().toString(36).slice(2, 12)}`;
+    sessionStorage.setItem("meshwick.sid", id);
     sid.current = id;
     setCaptureSession(id);
     const unwatch = watchShots(setShotUrl);
@@ -208,7 +208,7 @@ export function Studio() {
       if (!ready) return;
       if (state.scene !== prev.scene) {
         try {
-          localStorage.setItem("kiln.scene.v1", JSON.stringify(state.scene));
+          localStorage.setItem("meshwick.scene.v1", JSON.stringify(state.scene));
         } catch {
           // Embedded imports can exceed the browser quota; the server autosave still has them.
         }
@@ -241,7 +241,7 @@ export function Studio() {
       }
     });
     try {
-      const raw = localStorage.getItem("kiln.scene.v1");
+      const raw = localStorage.getItem("meshwick.scene.v1");
       if (raw) {
         const loaded = sanitizeScene(JSON.parse(raw));
         if (loaded.nodes.length) {
@@ -283,7 +283,7 @@ export function Studio() {
           const response = await fetch("/api/mcp", {
             method: "POST",
             headers: { "content-type": "application/json", accept: "application/json", "mcp-session-id": id },
-            body: JSON.stringify({ jsonrpc: "2.0", id: Date.now(), method: "kiln/pull", params }),
+            body: JSON.stringify({ jsonrpc: "2.0", id: Date.now(), method: "meshwick/pull", params }),
           });
           const data = await response.json();
           const payload = data?.result as {
@@ -317,7 +317,7 @@ export function Studio() {
             headers: { "content-type": "application/json", accept: "application/json", "mcp-session-id": id },
             body: JSON.stringify({
               jsonrpc: "2.0",
-              method: "notifications/kiln_reel",
+              method: "notifications/meshwick_reel",
               params: { token: payload.token, step: payload.step, image: shot.data, width: shot.width, height: shot.height },
             }),
           });
@@ -345,7 +345,7 @@ export function Studio() {
         const ids = useKiln.getState().selectedIds;
         if (!ids.length) return;
         event.preventDefault();
-        const result = applyTool(useKiln.getState().scene, "kiln_delete", { ids });
+        const result = applyTool(useKiln.getState().scene, "meshwick_delete", { ids });
         useKiln.getState().commit(result.scene, null);
       } else if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "g") {
         event.preventDefault();
@@ -353,14 +353,14 @@ export function Studio() {
         if (event.shiftKey) {
           const group = deepestGroupForNodes(state.scene.groups, state.selectedIds);
           if (group && groupNodeIds(state.scene.groups, group.id).length === state.selectedIds.length) {
-            const result = applyTool(state.scene, "kiln_ungroup", { id: group.id });
+            const result = applyTool(state.scene, "meshwick_ungroup", { id: group.id });
             state.commit(result.scene);
             setStatus(result.note);
           } else {
             setStatus("Select the whole group to ungroup it.");
           }
         } else if (state.selectedIds.length > 1) {
-          const result = applyTool(state.scene, "kiln_group", { ids: state.selectedIds, name: "Assembly" });
+          const result = applyTool(state.scene, "meshwick_group", { ids: state.selectedIds, name: "Assembly" });
           state.commit(result.scene);
           setStatus(result.note);
         }
@@ -386,7 +386,7 @@ export function Studio() {
   async function execute(calls: ToolCall[], options: { replace?: boolean; name?: string; environment?: EnvironmentId; select?: "last" | "none" }) {
     const current = useKiln.getState().scene;
     const operations = [
-      ...(options.environment ? [{ tool: "kiln_set_environment", arguments: { environment: options.environment } }] : []),
+      ...(options.environment ? [{ tool: "meshwick_set_environment", arguments: { environment: options.environment } }] : []),
       ...calls,
     ];
     const payload = {
@@ -394,7 +394,7 @@ export function Studio() {
       id: Date.now(),
       method: "tools/call",
       params: {
-        name: "kiln_compose",
+        name: "meshwick_compose",
         arguments: { scene: current, replace: Boolean(options.replace), name: options.name, operations },
       },
     };
@@ -415,7 +415,7 @@ export function Studio() {
       setWireText(JSON.stringify(stripImage(data), null, 2));
       setStatus(String(data.result.structuredContent.summary || "Scene updated"));
     } catch (error) {
-      const local = applyTool(current, "kiln_compose", {
+      const local = applyTool(current, "meshwick_compose", {
         operations,
         name: options.name,
         replace: Boolean(options.replace),
@@ -448,7 +448,7 @@ export function Studio() {
     });
     if (!dataUrl) return;
     const name = file.name.replace(/\.png$/i, "").slice(0, 40) || "PNG mesh";
-    const result = applyTool(useKiln.getState().scene, "kiln_png_3d", { image: dataUrl, mode: imageMode, name });
+    const result = applyTool(useKiln.getState().scene, "meshwick_png_3d", { image: dataUrl, mode: imageMode, name });
     setStatus(result.note);
     if (result.ok === false) return;
     useKiln.getState().commit(result.scene, result.scene.nodes.at(-1)?.id ?? null);
@@ -655,7 +655,7 @@ export function Studio() {
       const response = await fetch("/api/mcp", {
         method: "POST",
         headers: { "content-type": "application/json", accept: "application/json", "mcp-session-id": sid.current },
-        body: JSON.stringify({ jsonrpc: "2.0", id: Date.now(), method: "tools/call", params: { name: "kiln_screenshot", arguments: { fresh: true } } }),
+        body: JSON.stringify({ jsonrpc: "2.0", id: Date.now(), method: "tools/call", params: { name: "meshwick_screenshot", arguments: { fresh: true } } }),
       });
       const data = await response.json();
       const image = Array.isArray(data?.result?.content) ? data.result.content.find((item: { type?: string; data?: string; mimeType?: string }) => item?.type === "image") : null;
@@ -680,7 +680,7 @@ export function Studio() {
           jsonrpc: "2.0",
           id: Date.now(),
           method: "tools/call",
-          params: { name: "kiln_turntable", arguments: { scene: useKiln.getState().scene, ...(id ? { id } : {}) } },
+          params: { name: "meshwick_turntable", arguments: { scene: useKiln.getState().scene, ...(id ? { id } : {}) } },
         }),
       });
       const data = await response.json();
@@ -700,7 +700,7 @@ export function Studio() {
 
   function paintShader(shader: ShaderId) {
     const id = useKiln.getState().selectedId;
-    const result = applyTool(useKiln.getState().scene, "kiln_set_shader", id ? { id, shader } : { shader });
+    const result = applyTool(useKiln.getState().scene, "meshwick_set_shader", id ? { id, shader } : { shader });
     useKiln.getState().setBrush({ ...useKiln.getState().brush, shader });
     if (result.scene.nodes.length) useKiln.getState().commit(result.scene, id);
     setStatus(result.note);
@@ -726,7 +726,7 @@ export function Studio() {
         <div className="brand">
           <span className="mark" aria-hidden="true" />
           <div>
-            <strong>Kiln</strong>
+            <strong>Meshwick</strong>
             <span>MCP asset studio</span>
           </div>
         </div>
@@ -783,7 +783,7 @@ export function Studio() {
                 <Upload /> Import GLB / OBJ
               </button>
               <button type="button" onClick={() => fileRef.current?.click()}>
-                <Upload /> Import Kiln scene
+                <Upload /> Import Meshwick scene
               </button>
               <p className="muted">Models up to 8 MB are embedded in this project. Pivot is in the Inspector.</p>
               <button type="button" onClick={() => exportGlb(`${slugName(scene.name)}.glb`, null, scene.animation, scene.rigs)}>glTF scene</button>
@@ -828,7 +828,7 @@ export function Studio() {
                 useKiln.getState().commit(loaded, null);
                 setStatus(`Imported ${loaded.nodes.length} nodes`);
               } catch {
-                setStatus("That file is not a Kiln scene.");
+                setStatus("That file is not a Meshwick scene.");
               }
             }}
           />
@@ -892,22 +892,22 @@ export function Studio() {
                 <Shelf
                   title="Primitives"
                   items={PRIMITIVES.map((id) => ({ id, label: id }))}
-                  onPick={(id) => addCall({ tool: "kiln_add_primitive", arguments: { shape: id as Primitive } })}
+                  onPick={(id) => addCall({ tool: "meshwick_add_primitive", arguments: { shape: id as Primitive } })}
                 />
                 <Shelf
                   title="Kits"
                   items={KITS.map((id) => ({ id, label: id }))}
-                  onPick={(id) => addCall({ tool: "kiln_add_kit", arguments: { kit: id as KitId } })}
+                  onPick={(id) => addCall({ tool: "meshwick_add_kit", arguments: { kit: id as KitId } })}
                 />
                 <Shelf
                   title="Lowpoly"
                   items={LOWPOLY.map((id) => ({ id, label: id }))}
-                  onPick={(id) => addCall({ tool: "kiln_add_lowpoly", arguments: { preset: id as LowpolyId } })}
+                  onPick={(id) => addCall({ tool: "meshwick_add_lowpoly", arguments: { preset: id as LowpolyId } })}
                 />
                 <Shelf
                   title="Characters"
                   items={[{ id: "soldier", label: "soldier" }]}
-                  onPick={() => addCall({ tool: "kiln_add_character", arguments: { preset: "soldier" } })}
+                  onPick={() => addCall({ tool: "meshwick_add_character", arguments: { preset: "soldier" } })}
                 />
                 <p className="kicker">Image to 3D</p>
                 <div className="row-actions">
@@ -941,18 +941,18 @@ export function Studio() {
                     { id: "rope", label: "rope" },
                   ]}
                   onPick={(id) =>
-                    addCall({ tool: id === "gear" ? "kiln_gear" : "kiln_rope", arguments: {} })
+                    addCall({ tool: id === "gear" ? "meshwick_gear" : "meshwick_rope", arguments: {} })
                   }
                 />
                 <Shelf
                   title="Turned"
                   items={LATHES.map((id) => ({ id, label: id }))}
-                  onPick={(id) => addCall({ tool: "kiln_add_lathe", arguments: { preset: id } })}
+                  onPick={(id) => addCall({ tool: "meshwick_add_lathe", arguments: { preset: id } })}
                 />
                 <Shelf
                   title="Extruded"
                   items={EXTRUDES.map((id) => ({ id, label: id }))}
-                  onPick={(id) => addCall({ tool: "kiln_add_extrude", arguments: { preset: id } })}
+                  onPick={(id) => addCall({ tool: "meshwick_add_extrude", arguments: { preset: id } })}
                 />
                 <p className="kicker">Brush</p>
                 <div className="swatches">
@@ -1057,17 +1057,17 @@ export function Studio() {
                 <h2>Block out a prop. Hand the same tools to an agent.</h2>
                 <p>Kits, flat-shaded lowpoly meshes, and procedural textures share one scene document with the MCP endpoint.</p>
                 <div className="empty-actions">
-                  <button type="button" className="btn btn-primary" onClick={() => void execute([{ tool: "kiln_recipe", arguments: { recipe: "desert_camp" } }], { replace: true })}>
+                  <button type="button" className="btn btn-primary" onClick={() => void execute([{ tool: "meshwick_recipe", arguments: { recipe: "desert_camp" } }], { replace: true })}>
                     Desert camp
                   </button>
-                  <button type="button" className="btn" onClick={() => void execute([{ tool: "kiln_recipe", arguments: { recipe: "reliquary" } }], { replace: true })}>
+                  <button type="button" className="btn" onClick={() => void execute([{ tool: "meshwick_recipe", arguments: { recipe: "reliquary" } }], { replace: true })}>
                     Reliquary
                   </button>
                   <button type="button" className="btn" onClick={() => void execute([
-                    { tool: "kiln_add_lowpoly", arguments: { preset: "pine", position: [-1.5, 0, 0.2] } },
-                    { tool: "kiln_add_lowpoly", arguments: { preset: "hero", position: [0, 0, 0.15] } },
-                    { tool: "kiln_add_lowpoly", arguments: { preset: "boulder", position: [1.45, 0, 0] } },
-                    { tool: "kiln_add_lowpoly", arguments: { preset: "crystal", position: [0.15, 0, -1.25] } },
+                    { tool: "meshwick_add_lowpoly", arguments: { preset: "pine", position: [-1.5, 0, 0.2] } },
+                    { tool: "meshwick_add_lowpoly", arguments: { preset: "hero", position: [0, 0, 0.15] } },
+                    { tool: "meshwick_add_lowpoly", arguments: { preset: "boulder", position: [1.45, 0, 0] } },
+                    { tool: "meshwick_add_lowpoly", arguments: { preset: "crystal", position: [0.15, 0, -1.25] } },
                   ], { replace: true, name: "Lowpoly" })}>
                     Lowpoly set
                   </button>
@@ -1182,7 +1182,7 @@ export function Studio() {
                     <p className="kicker">Layouts</p>
                     <div className="layout-grid">
                       {LAYOUTS.map((layout) => (
-                        <button key={layout.id} type="button" className="chip" onClick={() => void execute([{ tool: "kiln_recipe", arguments: { recipe: layout.id } }], { replace: true })}>
+                        <button key={layout.id} type="button" className="chip" onClick={() => void execute([{ tool: "meshwick_recipe", arguments: { recipe: layout.id } }], { replace: true })}>
                           {layout.label}
                         </button>
                       ))}
@@ -1312,7 +1312,7 @@ function MultiInspector({ ids, onNote }: { ids: string[]; onNote: (text: string)
           type="button"
           className="btn"
           disabled={Boolean(lodMembership) || ids.length < 2}
-          onClick={() => run("kiln_create_lod", { ids, name: lodName }, false)}
+          onClick={() => run("meshwick_create_lod", { ids, name: lodName }, false)}
         >
           <Layers /> Create LOD
         </button>
@@ -1320,12 +1320,12 @@ function MultiInspector({ ids, onNote }: { ids: string[]; onNote: (text: string)
           type="button"
           className="btn btn-primary"
           disabled={Boolean(group)}
-          onClick={() => run("kiln_group", { ids, name }, false)}
+          onClick={() => run("meshwick_group", { ids, name }, false)}
         >
           <Layers /> Group
         </button>
         {group && (
-          <button type="button" className="btn" onClick={() => run("kiln_ungroup", { id: group.id }, false)}>
+          <button type="button" className="btn" onClick={() => run("meshwick_ungroup", { id: group.id }, false)}>
             Ungroup {group.name}
           </button>
         )}
@@ -1334,25 +1334,25 @@ function MultiInspector({ ids, onNote }: { ids: string[]; onNote: (text: string)
             Select {containing.name} ({containingIds.length})
           </button>
         )}
-        <button type="button" className="btn" onClick={() => run("kiln_ground", { ids }, false)}>
+        <button type="button" className="btn" onClick={() => run("meshwick_ground", { ids }, false)}>
           Ground
         </button>
         <button
           type="button"
           className="btn"
           disabled={ids.length < 2}
-          onClick={() => run("kiln_merge", { ids, name: `${name} merged` }, false)}
+          onClick={() => run("meshwick_merge", { ids, name: `${name} merged` }, false)}
         >
           Merge
         </button>
-        <button type="button" className="btn" onClick={() => run("kiln_scatter", { ids, count: 8, radius: 2.5 }, false)}>
+        <button type="button" className="btn" onClick={() => run("meshwick_scatter", { ids, count: 8, radius: 2.5 }, false)}>
           Scatter
         </button>
         <button
           type="button"
           className="btn"
           onClick={() =>
-            run("kiln_path_array", { ids, points: [[-2.5, 0, 0], [0, 0, 0], [2.5, 0, 0]], count: 5, smooth: 2 }, false)
+            run("meshwick_path_array", { ids, points: [[-2.5, 0, 0], [0, 0, 0], [2.5, 0, 0]], count: 5, smooth: 2 }, false)
           }
         >
           Array
@@ -1363,7 +1363,7 @@ function MultiInspector({ ids, onNote }: { ids: string[]; onNote: (text: string)
           disabled={!rigged || !socketProp}
           title={rigged ? `Socket the other selection into ${rigged.name}` : "Select a rigged mesh and a prop"}
           onClick={() => {
-            if (rigged && socketProp) run("kiln_attach", { id: socketProp, rig: rigged.id, bone: "hand" }, false);
+            if (rigged && socketProp) run("meshwick_attach", { id: socketProp, rig: rigged.id, bone: "hand" }, false);
           }}
         >
           Socket
@@ -1379,14 +1379,14 @@ function MultiInspector({ ids, onNote }: { ids: string[]; onNote: (text: string)
             className="btn"
             disabled={ids.length !== 2}
             onClick={() => {
-              if (exactBoolean) void runExact("kiln_boolean", { a: ids[0], b: ids[1], op }, true);
-              else run("kiln_boolean", { a: ids[0], b: ids[1], op }, true);
+              if (exactBoolean) void runExact("meshwick_boolean", { a: ids[0], b: ids[1], op }, true);
+              else run("meshwick_boolean", { a: ids[0], b: ids[1], op }, true);
             }}
           >
             {op === "union" ? "Union" : op === "subtract" ? "Subtract" : "Intersect"}
           </button>
         ))}
-        <button type="button" className="btn danger" onClick={() => run("kiln_delete", { ids }, true)}>
+        <button type="button" className="btn danger" onClick={() => run("meshwick_delete", { ids }, true)}>
           <Trash2 /> Delete
         </button>
       </div>
@@ -1555,7 +1555,7 @@ function CheckPanel({ node }: { node: SceneNode }) {
   const [report, setReport] = useState<CheckReport | null>(null);
   const [note, setNote] = useState("");
   const run = () => {
-    const result = applyTool(useKiln.getState().scene, "kiln_check", {
+    const result = applyTool(useKiln.getState().scene, "meshwick_check", {
       id: node.id,
       maxTriangles: maxTris > 0 ? maxTris : undefined,
       minWall: minWallMm > 0 ? minWallMm / 1000 : undefined,
@@ -1633,7 +1633,7 @@ function SculptPanel({ node }: { node: SceneNode }) {
   const [note, setNote] = useState("");
   const tris = node.mesh ? node.mesh.indices.length / 3 : 0;
   const run = (op: string, extra: Record<string, unknown> = {}) => {
-    const result = applyTool(useKiln.getState().scene, "kiln_sculpt", { id: node.id, op, ...extra });
+    const result = applyTool(useKiln.getState().scene, "meshwick_sculpt", { id: node.id, op, ...extra });
     if (result.ok !== false) useKiln.getState().commit(result.scene, node.id);
     setNote(result.note);
   };
@@ -1681,9 +1681,9 @@ function SculptPanel({ node }: { node: SceneNode }) {
         <button type="button" className="btn" onClick={() => run("flatten", { amount: 0.6, axis: "y" })}>Flatten</button>
       </div>
       <div className="row-actions">
-        <button type="button" className="btn" onClick={() => fracture("kiln_cut", { axis: "y" })}>Cut Y</button>
-        <button type="button" className="btn" onClick={() => fracture("kiln_shatter", { pieces: 6, style: "radial", spread: 0.08, spin: 18, settle: true })}>Shatter</button>
-        <button type="button" className="btn" onClick={() => fracture("kiln_explode", { mode: "islands", distance: 0.2 })}>Explode</button>
+        <button type="button" className="btn" onClick={() => fracture("meshwick_cut", { axis: "y" })}>Cut Y</button>
+        <button type="button" className="btn" onClick={() => fracture("meshwick_shatter", { pieces: 6, style: "radial", spread: 0.08, spin: 18, settle: true })}>Shatter</button>
+        <button type="button" className="btn" onClick={() => fracture("meshwick_explode", { mode: "islands", distance: 0.2 })}>Explode</button>
       </div>
       <p className="muted">{tris.toLocaleString()} tris · {note || "Edits this mesh in place. Undo restores the previous shape."}</p>
     </>
@@ -2066,43 +2066,43 @@ function Inspector({ node }: { node: SceneNode }) {
       )}
       <div className="row-actions">
         <button type="button" className="btn" onClick={() => {
-          const result = applyTool(useKiln.getState().scene, "kiln_ground", { id: node.id });
+          const result = applyTool(useKiln.getState().scene, "meshwick_ground", { id: node.id });
           useKiln.getState().commit(result.scene, node.id);
         }}>
           Drop
         </button>
         <button type="button" className="btn" onClick={() => {
-          const result = applyTool(useKiln.getState().scene, "kiln_drape", { id: node.id });
+          const result = applyTool(useKiln.getState().scene, "meshwick_drape", { id: node.id });
           useKiln.getState().commit(result.scene, result.ok === false ? node.id : result.scene.nodes.at(-1)?.id ?? node.id);
         }}>
           Drape
         </button>
         <button type="button" className="btn" onClick={() => {
-          const result = applyTool(useKiln.getState().scene, "kiln_erode", { id: node.id });
+          const result = applyTool(useKiln.getState().scene, "meshwick_erode", { id: node.id });
           useKiln.getState().commit(result.scene, node.id);
         }}>
           Erode
         </button>
         <button type="button" className="btn" onClick={() => {
-          const result = applyTool(useKiln.getState().scene, "kiln_collision", { id: node.id, shape: "hull" });
+          const result = applyTool(useKiln.getState().scene, "meshwick_collision", { id: node.id, shape: "hull" });
           useKiln.getState().commit(result.scene, result.ok === false ? node.id : result.scene.nodes.at(-1)?.id ?? node.id);
         }}>
           Proxy
         </button>
         <button type="button" className="btn" onClick={() => {
-          const result = applyTool(useKiln.getState().scene, "kiln_paint_rule", { id: node.id, rule: "height" });
+          const result = applyTool(useKiln.getState().scene, "meshwick_paint_rule", { id: node.id, rule: "height" });
           useKiln.getState().commit(result.scene, node.id);
         }}>
           Paint
         </button>
         <button type="button" className="btn" onClick={() => {
-          const result = applyTool(useKiln.getState().scene, "kiln_duplicate", { id: node.id });
+          const result = applyTool(useKiln.getState().scene, "meshwick_duplicate", { id: node.id });
           useKiln.getState().commit(result.scene, result.scene.nodes.at(-1)?.id ?? null);
         }}>
           <Copy /> Copy
         </button>
         <button type="button" className="btn danger" onClick={() => {
-          const result = applyTool(useKiln.getState().scene, "kiln_delete", { id: node.id });
+          const result = applyTool(useKiln.getState().scene, "meshwick_delete", { id: node.id });
           useKiln.getState().commit(result.scene, null);
         }}>
           <Trash2 /> Delete
@@ -2155,12 +2155,12 @@ function LodPanel({ lod, nodeId }: { lod: SceneLod; nodeId: string }) {
     useKiln.getState().patchLod(lod.id, (current) => ({ ...current, name: name.slice(0, 48) }), false);
   const setDistance = (levelId: string, distance: number) => {
     const levels = lod.levels.map((level) => (level.nodeId === levelId ? { ...level, distance } : level));
-    const result = applyTool(useKiln.getState().scene, "kiln_update_lod", { id: lod.id, levels });
+    const result = applyTool(useKiln.getState().scene, "meshwick_update_lod", { id: lod.id, levels });
     if (result.ok === false) return;
     useKiln.getState().commit(result.scene);
   };
   const unlink = () => {
-    const result = applyTool(useKiln.getState().scene, "kiln_delete_lod", { id: lod.id });
+    const result = applyTool(useKiln.getState().scene, "meshwick_delete_lod", { id: lod.id });
     if (result.ok === false) return;
     useKiln.getState().commit(result.scene);
   };
@@ -2590,7 +2590,7 @@ function AnimationTimeline({ node }: { node: SceneNode | null }) {
               </div>
             ))
           )}
-          <p className="muted">Transform keys export to glTF. Color and opacity preview in Kiln.</p>
+          <p className="muted">Transform keys export to glTF. Color and opacity preview in Meshwick.</p>
         </>
       ) : (
         <p className="muted">Select a mesh to add keyframes.</p>
@@ -2635,7 +2635,7 @@ function WirePane({
   return (
     <div className="wire">
       <p className="muted">
-        Agents call <code>kiln_camera</code>, then <code>kiln_screenshot</code>. The JPEG is the live viewport, so this tab has to stay open. The copied config carries this session, so an agent edits and captures the same live scene.
+        Agents call <code>meshwick_camera</code>, then <code>meshwick_screenshot</code>. The JPEG is the live viewport, so this tab has to stay open. The copied config carries this session, so an agent edits and captures the same live scene.
       </p>
       <p className="mono">session {sid}</p>
       {shotUrl && <img className="shot" src={shotUrl} alt="Latest viewport capture" />}

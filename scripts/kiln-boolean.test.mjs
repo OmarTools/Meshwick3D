@@ -114,10 +114,10 @@ after(async () => {
   await server?.close();
 });
 
-describe("Kiln boolean", () => {
+describe("Meshwick boolean", () => {
   it("unions overlapping cubes into their combined volume", () => {
     const scene = sceneWith([node("a"), node("b", [0.5, 0, 0])]);
-    const result = applyTool(scene, "kiln_boolean", { a: "a", b: "b", op: "union" });
+    const result = applyTool(scene, "meshwick_boolean", { a: "a", b: "b", op: "union" });
     assert.notEqual(result.ok, false, result.note);
     assert.equal(result.scene.nodes.length, 1, "the inputs are replaced");
     const mesh = result.scene.nodes[0].mesh;
@@ -130,14 +130,14 @@ describe("Kiln boolean", () => {
 
   it("intersects and subtracts the overlap", () => {
     const scene = sceneWith([node("a"), node("b", [0.5, 0, 0])]);
-    const intersect = applyTool(scene, "kiln_boolean", { a: "a", b: "b", op: "intersect" });
+    const intersect = applyTool(scene, "meshwick_boolean", { a: "a", b: "b", op: "intersect" });
     assert.notEqual(intersect.ok, false, intersect.note);
     const overlap = intersect.scene.nodes[0].mesh;
     assert.ok(Math.abs(volume(overlap) - 0.5) < 1e-3, `intersection volume ${volume(overlap)}`);
     const [minX, maxX] = bounds(overlap, 0);
     assert.ok(Math.abs(minX) < 1e-4 && Math.abs(maxX - 0.5) < 1e-4, `overlap bounds ${minX}..${maxX}`);
 
-    const subtract = applyTool(scene, "kiln_boolean", { a: "a", b: "b", op: "subtract" });
+    const subtract = applyTool(scene, "meshwick_boolean", { a: "a", b: "b", op: "subtract" });
     assert.notEqual(subtract.ok, false, subtract.note);
     const cut = subtract.scene.nodes[0].mesh;
     assert.ok(Math.abs(volume(cut) - 0.5) < 1e-3, `difference volume ${volume(cut)}`);
@@ -146,14 +146,14 @@ describe("Kiln boolean", () => {
 
   it("bakes node transforms into the result", () => {
     const moved = sceneWith([node("a"), node("b", [2, 0, 0])]);
-    const union = applyTool(moved, "kiln_boolean", { a: "a", b: "b", op: "union" });
+    const union = applyTool(moved, "meshwick_boolean", { a: "a", b: "b", op: "union" });
     assert.notEqual(union.ok, false, union.note);
     const [minX, maxX] = bounds(union.scene.nodes[0].mesh, 0);
     assert.ok(Math.abs(minX + 0.5) < 1e-4 && Math.abs(maxX - 2.5) < 1e-4, `moved bounds ${minX}..${maxX}`);
     assert.ok(Math.abs(volume(union.scene.nodes[0].mesh) - 2) < 1e-3, "two separate cubes");
 
     const turned = sceneWith([node("a"), node("b", [0.5, 0, 0], [0, 45, 0])]);
-    const rotated = applyTool(turned, "kiln_boolean", { a: "a", b: "b", op: "union" });
+    const rotated = applyTool(turned, "meshwick_boolean", { a: "a", b: "b", op: "union" });
     assert.notEqual(rotated.ok, false, rotated.note);
     const [rotMin, rotMax] = bounds(rotated.scene.nodes[0].mesh, 0);
     assert.ok(rotMin <= -0.5 + 1e-6 && rotMax > 1.2, `rotation widens the union (${rotMin}..${rotMax})`);
@@ -161,7 +161,7 @@ describe("Kiln boolean", () => {
 
   it("keeps the inputs when asked and preserves the material", () => {
     const scene = sceneWith([node("a"), node("b", [0.5, 0, 0])]);
-    const result = applyTool(scene, "kiln_boolean", { a: "a", b: "b", op: "union", keepInputs: true, name: "Fused" });
+    const result = applyTool(scene, "meshwick_boolean", { a: "a", b: "b", op: "union", keepInputs: true, name: "Fused" });
     assert.notEqual(result.ok, false, result.note);
     assert.equal(result.scene.nodes.length, 3);
     const fused = result.scene.nodes.at(-1);
@@ -172,13 +172,13 @@ describe("Kiln boolean", () => {
 
   it("refuses bad operands and unknown ops", () => {
     const scene = sceneWith([node("a"), node("b", [0.5, 0, 0])]);
-    const same = applyTool(scene, "kiln_boolean", { a: "a", b: "a", op: "union" });
+    const same = applyTool(scene, "meshwick_boolean", { a: "a", b: "a", op: "union" });
     assert.equal(same.ok, false);
     assert.match(same.note, /two different meshes/);
-    const missing = applyTool(scene, "kiln_boolean", { a: "a", b: "nope", op: "union" });
+    const missing = applyTool(scene, "meshwick_boolean", { a: "a", b: "nope", op: "union" });
     assert.equal(missing.ok, false);
     assert.match(missing.note, /two mesh ids/);
-    const op = applyTool(scene, "kiln_boolean", { a: "a", b: "b", op: "merge" });
+    const op = applyTool(scene, "meshwick_boolean", { a: "a", b: "b", op: "merge" });
     assert.equal(op.ok, false);
     assert.match(op.note, /union, subtract, or intersect/);
   });

@@ -105,7 +105,7 @@ after(async () => {
   await server?.close();
 });
 
-describe("Kiln explode", () => {
+describe("Meshwick explode", () => {
   it("splits disconnected islands and spreads them apart", () => {
     const result = explode.explodeMesh(twoBoxes(), { mode: "islands", distance: 0.5, seed: 2 });
     assert.ok(result.pieces, result.error);
@@ -143,29 +143,29 @@ describe("Kiln explode", () => {
 
   it("replaces the node with pieces and drops the rig on request", () => {
     const scene = { ...defaultScene(), nodes: [nodeWithMesh("pair", twoBoxes(), [0, 0, 0])] };
-    const result = applyTool(scene, "kiln_explode", { id: "pair", distance: 0.3 });
+    const result = applyTool(scene, "meshwick_explode", { id: "pair", distance: 0.3 });
     assert.notEqual(result.ok, false, result.note);
     assert.equal(result.scene.nodes.length, 2);
     assert.match(result.scene.nodes[0].name, /1$/);
 
-    const character = applyTool(defaultScene(), "kiln_add_character", {});
+    const character = applyTool(defaultScene(), "meshwick_add_character", {});
     const id = character.scene.nodes[0].id;
-    const blocked = applyTool(character.scene, "kiln_explode", { id });
+    const blocked = applyTool(character.scene, "meshwick_explode", { id });
     assert.equal(blocked.ok, false);
     assert.match(blocked.note, /dropRig/);
-    const dropped = applyTool(character.scene, "kiln_explode", { id, dropRig: true });
+    const dropped = applyTool(character.scene, "meshwick_explode", { id, dropRig: true });
     assert.notEqual(dropped.ok, false, dropped.note);
     assert.equal(dropped.scene.rigs.length, 0);
   });
 });
 
-describe("Kiln merge", () => {
+describe("Meshwick merge", () => {
   it("bakes node transforms into one mesh", () => {
     const scene = {
       ...defaultScene(),
       nodes: [nodeWithMesh("a", boxMesh(), [0, 0, 0]), nodeWithMesh("b", boxMesh(), [2, 0, 0])],
     };
-    const result = applyTool(scene, "kiln_merge", { ids: ["a", "b"], name: "Wall" });
+    const result = applyTool(scene, "meshwick_merge", { ids: ["a", "b"], name: "Wall" });
     assert.notEqual(result.ok, false, result.note);
     assert.equal(result.scene.nodes.length, 1);
     const merged = result.scene.nodes[0];
@@ -179,9 +179,9 @@ describe("Kiln merge", () => {
 
   it("reassembles an exploded pair", () => {
     const scene = { ...defaultScene(), nodes: [nodeWithMesh("pair", twoBoxes(), [0, 0, 0])] };
-    const exploded = applyTool(scene, "kiln_explode", { id: "pair", distance: 0.4 });
+    const exploded = applyTool(scene, "meshwick_explode", { id: "pair", distance: 0.4 });
     const ids = exploded.scene.nodes.map((node) => node.id);
-    const merged = applyTool(exploded.scene, "kiln_merge", { ids, name: "Rejoined" });
+    const merged = applyTool(exploded.scene, "meshwick_merge", { ids, name: "Rejoined" });
     assert.notEqual(merged.ok, false, merged.note);
     assert.equal(merged.scene.nodes.length, 1);
     assert.equal(merged.scene.nodes[0].mesh.indices.length / 3, 24);
@@ -189,7 +189,7 @@ describe("Kiln merge", () => {
 
   it("refuses a single mesh and a merge past the caps", () => {
     const scene = { ...defaultScene(), nodes: [nodeWithMesh("a", boxMesh(), [0, 0, 0])] };
-    const single = applyTool(scene, "kiln_merge", { ids: ["a"] });
+    const single = applyTool(scene, "meshwick_merge", { ids: ["a"] });
     assert.equal(single.ok, false);
     assert.match(single.note, /two or more/);
   });

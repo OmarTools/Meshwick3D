@@ -91,10 +91,10 @@ after(async () => {
   await server?.close();
 });
 
-describe("Kiln impostor", () => {
+describe("Meshwick impostor", () => {
   it("bakes an eight-view RGBA sprite sheet", () => {
     const scene = sceneWith([node("crate", CUBE)]);
-    const result = applyTool(scene, "kiln_bake_impostor", { id: "crate", size: 64 });
+    const result = applyTool(scene, "meshwick_bake_impostor", { id: "crate", size: 64 });
     assert.notEqual(result.ok, false, result.note);
     assert.equal(result.scene, scene, "baking does not edit the scene");
     const report = JSON.parse(result.note);
@@ -118,28 +118,28 @@ describe("Kiln impostor", () => {
 
   it("is deterministic and reacts to elevation", () => {
     const scene = sceneWith([node("crate", CUBE)]);
-    const first = JSON.parse(applyTool(scene, "kiln_bake_impostor", { id: "crate", size: 64, elevation: 10 }).note);
-    const again = JSON.parse(applyTool(scene, "kiln_bake_impostor", { id: "crate", size: 64, elevation: 10 }).note);
-    const higher = JSON.parse(applyTool(scene, "kiln_bake_impostor", { id: "crate", size: 64, elevation: 35 }).note);
+    const first = JSON.parse(applyTool(scene, "meshwick_bake_impostor", { id: "crate", size: 64, elevation: 10 }).note);
+    const again = JSON.parse(applyTool(scene, "meshwick_bake_impostor", { id: "crate", size: 64, elevation: 10 }).note);
+    const higher = JSON.parse(applyTool(scene, "meshwick_bake_impostor", { id: "crate", size: 64, elevation: 35 }).note);
     assert.equal(first.image, again.image);
     assert.notEqual(first.image, higher.image);
   });
 
   it("clamps the view size and stays under the material image limit", () => {
     const scene = sceneWith([node("crate", CUBE)]);
-    const big = JSON.parse(applyTool(scene, "kiln_bake_impostor", { id: "crate", size: 999 }).note);
+    const big = JSON.parse(applyTool(scene, "meshwick_bake_impostor", { id: "crate", size: 999 }).note);
     assert.equal(big.viewSize, 240);
     assert.equal(big.width, 960);
     assert.equal(big.height, 480);
     assert.ok(big.image.length < 2_800_000, `data URL stays usable (${big.image.length})`);
-    const small = JSON.parse(applyTool(scene, "kiln_bake_impostor", { id: "crate", size: 4 }).note);
+    const small = JSON.parse(applyTool(scene, "meshwick_bake_impostor", { id: "crate", size: 4 }).note);
     assert.equal(small.viewSize, 64);
   });
 
   it("uses vertex colours when the mesh has them", () => {
     const red = { ...CUBE, colors: CUBE.positions.map((_, index) => (index % 3 === 0 ? 1 : 0)) };
     const scene = sceneWith([node("red", red)]);
-    const report = JSON.parse(applyTool(scene, "kiln_bake_impostor", { id: "red", size: 64 }).note);
+    const report = JSON.parse(applyTool(scene, "meshwick_bake_impostor", { id: "red", size: 64 }).note);
     const decoded = decodePng(report.image);
     let redPixels = 0;
     for (let i = 0; i < decoded.pixels.length; i += 4) {
@@ -151,13 +151,13 @@ describe("Kiln impostor", () => {
   it("refuses unknown, non-mesh, and empty ids", () => {
     const light = { ...node("lamp", undefined), kind: "light", mesh: undefined };
     const scene = sceneWith([node("crate", CUBE), light, node("empty", { positions: [], indices: [] })]);
-    const missing = applyTool(scene, "kiln_bake_impostor", { id: "nope" });
+    const missing = applyTool(scene, "meshwick_bake_impostor", { id: "nope" });
     assert.equal(missing.ok, false);
     assert.match(missing.note, /mesh id/);
-    const nonMesh = applyTool(scene, "kiln_bake_impostor", { id: "lamp" });
+    const nonMesh = applyTool(scene, "meshwick_bake_impostor", { id: "lamp" });
     assert.equal(nonMesh.ok, false);
     assert.match(nonMesh.note, /mesh id/);
-    const empty = applyTool(scene, "kiln_bake_impostor", { id: "empty" });
+    const empty = applyTool(scene, "meshwick_bake_impostor", { id: "empty" });
     assert.equal(empty.ok, false);
     assert.match(empty.note, /mesh id|with faces/);
   });

@@ -6,7 +6,7 @@ import type { BooleanOp, BooleanResult } from "./boolean";
  * synchronous default; this path is async because the kernel has to boot.
  *
  * Inputs are welded by position first, because Manifold requires an oriented
- * 2-manifold and Kiln meshes often duplicate vertices at seams.
+ * 2-manifold and Meshwick meshes often duplicate vertices at seams.
  */
 
 type Solid = {
@@ -75,7 +75,7 @@ function weld(mesh: PolyMesh): { positions: number[]; indices: number[] } | { er
     if (a === b || b === c || c === a) continue;
     indices.push(a, b, c);
   }
-  if (!indices.length) return { error: "kiln_boolean needs two meshes with faces" };
+  if (!indices.length) return { error: "meshwick_boolean needs two meshes with faces" };
   return { positions, indices };
 }
 
@@ -88,7 +88,7 @@ function drop(solid: Solid | null | undefined) {
 }
 
 export async function booleanMeshesManifold(a: PolyMesh, b: PolyMesh, op: BooleanOp): Promise<BooleanResult> {
-  if (!a.indices.length || !b.indices.length) return { error: "kiln_boolean needs two meshes with faces" };
+  if (!a.indices.length || !b.indices.length) return { error: "meshwick_boolean needs two meshes with faces" };
   let kernel: Kernel;
   try {
     kernel = await loadManifold();
@@ -116,7 +116,7 @@ export async function booleanMeshesManifold(a: PolyMesh, b: PolyMesh, op: Boolea
     solidA = kernel.Manifold.ofMesh(meshA);
     solidB = kernel.Manifold.ofMesh(meshB);
     if (solidA.isEmpty() || solidB.isEmpty()) {
-      return { error: "kiln_boolean input is empty after welding" };
+      return { error: "meshwick_boolean input is empty after welding" };
     }
     result =
       op === "union"
@@ -125,10 +125,10 @@ export async function booleanMeshesManifold(a: PolyMesh, b: PolyMesh, op: Boolea
           ? kernel.Manifold.difference(solidA, solidB)
           : kernel.Manifold.intersection(solidA, solidB);
     if (result.isEmpty() || result.numTri() === 0) {
-      return { error: "kiln_boolean produced no geometry; the meshes may not overlap" };
+      return { error: "meshwick_boolean produced no geometry; the meshes may not overlap" };
     }
     if (result.numTri() > MAX_POLY_TRIANGLES) {
-      return { error: `kiln_boolean produced ${result.numTri()} triangles, over the lowpoly budget; decimate the inputs first` };
+      return { error: `meshwick_boolean produced ${result.numTri()} triangles, over the lowpoly budget; decimate the inputs first` };
     }
     const mesh = result.getMesh();
     const stride = Math.max(3, mesh.numProp || 3);
@@ -137,7 +137,7 @@ export async function booleanMeshesManifold(a: PolyMesh, b: PolyMesh, op: Boolea
       positions.push(mesh.vertProperties[i], mesh.vertProperties[i + 1], mesh.vertProperties[i + 2]);
     }
     if (positions.length / 3 > MAX_POLY_VERTICES) {
-      return { error: `kiln_boolean produced ${positions.length / 3} vertices, over the lowpoly budget; decimate the inputs first` };
+      return { error: `meshwick_boolean produced ${positions.length / 3} vertices, over the lowpoly budget; decimate the inputs first` };
     }
     return { mesh: { positions, indices: Array.from(mesh.triVerts) } };
   } catch (error) {

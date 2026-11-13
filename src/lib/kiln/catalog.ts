@@ -76,27 +76,27 @@ export function catalogResource() {
 
 export const TOOLS: ToolSpec[] = [
   {
-    name: "kiln_get_scene",
+    name: "meshwick_get_scene",
     description: "Summarize the current scene: names, ids, transforms, materials, shaders, and camera.",
     inputSchema: { type: "object", properties: {} },
   },
   {
-    name: "kiln_load_scene",
+    name: "meshwick_load_scene",
     description: "Replace the working scene with a full scene document.",
     inputSchema: { type: "object", properties: { scene: { type: "object" } }, required: ["scene"] },
   },
   {
-    name: "kiln_clear",
+    name: "meshwick_clear",
     description: "Remove every node and point light. Keeps the environment and camera.",
     inputSchema: { type: "object", properties: {} },
   },
   {
-    name: "kiln_set_environment",
+    name: "meshwick_set_environment",
     description: "Set the viewport mood.",
     inputSchema: { type: "object", properties: { environment: { type: "string", enum: [...ENVIRONMENTS] } }, required: ["environment"] },
   },
   {
-    name: "kiln_add_primitive",
+    name: "meshwick_add_primitive",
     description: `Add a mesh primitive: ${PRIMITIVES.join(", ")}.`,
     inputSchema: {
       type: "object",
@@ -105,22 +105,22 @@ export const TOOLS: ToolSpec[] = [
     },
   },
   {
-    name: "kiln_add_kit",
+    name: "meshwick_add_kit",
     description: `Add a authored prop kit: ${KITS.join(", ")}. Prefer kits over piles of boxes.`,
     inputSchema: { type: "object", properties: { kit: { enum: [...KITS] }, ...place }, required: ["kit"] },
   },
   {
-    name: "kiln_add_lathe",
+    name: "meshwick_add_lathe",
     description: `Add a turned profile: ${LATHES.join(", ")}.`,
     inputSchema: { type: "object", properties: { preset: { enum: [...LATHES] }, ...place }, required: ["preset"] },
   },
   {
-    name: "kiln_add_extrude",
+    name: "meshwick_add_extrude",
     description: `Extrude a preset silhouette: ${EXTRUDES.join(", ")}.`,
     inputSchema: { type: "object", properties: { preset: { enum: [...EXTRUDES] }, ...place }, required: ["preset"] },
   },
   {
-    name: "kiln_add_lowpoly",      description: `Add a flat-shaded lowpoly model. Presets: ${LOWPOLY.join(", ")}. Or author one with vertices ([[x,y,z], ...], max ${MAX_POLY_VERTICES}) and faces (triangles, max ${MAX_POLY_TRIANGLES}). The mesh is dropped so its lowest point sits on y=0.`,
+    name: "meshwick_add_lowpoly",      description: `Add a flat-shaded lowpoly model. Presets: ${LOWPOLY.join(", ")}. Or author one with vertices ([[x,y,z], ...], max ${MAX_POLY_VERTICES}) and faces (triangles, max ${MAX_POLY_TRIANGLES}). The mesh is dropped so its lowest point sits on y=0.`,
     inputSchema: {
       type: "object",
       properties: {
@@ -132,9 +132,9 @@ export const TOOLS: ToolSpec[] = [
     },
   },
   {
-    name: "kiln_add_character",
+    name: "meshwick_add_character",
     description:
-      "Add a rigged lowpoly humanoid as one skinned, vertex-coloured mesh with an 11-bone armature (Hips, Spine, Head, two arms, two forearms, two thighs, two shins). Presets: soldier. height is metres from sole to helmet crown (1.2-2.4, default 1.8); build scales the body sideways (0.7-1.4, default 1). Gear is pre-weighted, so kiln_pose bends the head, arms and legs cleanly and the weight brush can repaint any vertex.",
+      "Add a rigged lowpoly humanoid as one skinned, vertex-coloured mesh with an 11-bone armature (Hips, Spine, Head, two arms, two forearms, two thighs, two shins). Presets: soldier. height is metres from sole to helmet crown (1.2-2.4, default 1.8); build scales the body sideways (0.7-1.4, default 1). Gear is pre-weighted, so meshwick_pose bends the head, arms and legs cleanly and the weight brush can repaint any vertex.",
     inputSchema: {
       type: "object",
       properties: {
@@ -146,7 +146,7 @@ export const TOOLS: ToolSpec[] = [
     },
   },
   {
-    name: "kiln_gear",
+    name: "meshwick_gear",
     description:
       "Generate a toothed gear as one mesh seated on y=0. styles: spur (straight teeth), bevel (deeper, pointier teeth), rack (a straight bar with teeth along it). teeth 6-48, radius 0.1-2 m, thickness 0.02-0.6 m, bore is the hole radius as a fraction of radius (0-0.65, default 0.25).",
     inputSchema: {
@@ -162,7 +162,7 @@ export const TOOLS: ToolSpec[] = [
     },
   },
   {
-    name: "kiln_rope",
+    name: "meshwick_rope",
     description:
       "Generate a swept tube between two points with a parabolic sag and optional twist, which suits cables, ropes, chains, and hanging vines. from and to are [x, y, z] in scene space; radius is the tube radius in metres, sag bends the middle downward, and twist turns the cross-section along the length.",
     inputSchema: {
@@ -179,7 +179,7 @@ export const TOOLS: ToolSpec[] = [
     },
   },
   {
-    name: "kiln_png_3d",
+    name: "meshwick_png_3d",
     description:
       "Turn a PNG silhouette into a vertex-coloured lowpoly mesh. image is a data URL (data:image/png;base64,...). modes: relief (luminance drives height), flat (uniform slab), balloon (inflated by distance to the silhouette edge), voxel (blocky uniform slab), voxel-stack (blocky stepped height), origami (jittered folded paper with two-sided faceted triangles; its grid is capped lower to fit the vertex budget). Alpha below threshold is cut away; erosion trims one pixel ring per pass. size is the longest side in metres (default 2), thickness the extrusion depth (default 0.35), resolution the grid detail (8-64).",
     inputSchema: {
@@ -198,7 +198,7 @@ export const TOOLS: ToolSpec[] = [
     },
   },
   {
-    name: "kiln_displace",
+    name: "meshwick_displace",
     description:
       "Push an existing mesh along its normals or up Y using a PNG height field. image is a data URL (data:image/png;base64,...). The mapping is a planar projection over the mesh's XZ bounds, so it suits rocks, terrain, plates, and character fronts. amount is metres at full white, -2 to 2 (default 0.12); negative carves inward. channel reads luminance or alpha. Transparent pixels stay unmoved by default, so a cut-out silhouette crops the displacement instead of raising its background; pass mask false for the old full-rectangle mapping. Vertex count, vertex colours, and any rig stay unchanged.",
     inputSchema: {
@@ -215,9 +215,9 @@ export const TOOLS: ToolSpec[] = [
     },
   },
   {
-    name: "kiln_palette",
+    name: "meshwick_palette",
     description:
-      "Snap a mesh's vertex colours to a fixed palette. colors is an array of hex strings (up to 16). dither mixes the two nearest swatches with a stable hash, so a smooth gradient reads as texture instead of banding. The mesh must already have vertex colours, which lowpoly, character, and kiln_png_3d meshes do.",
+      "Snap a mesh's vertex colours to a fixed palette. colors is an array of hex strings (up to 16). dither mixes the two nearest swatches with a stable hash, so a smooth gradient reads as texture instead of banding. The mesh must already have vertex colours, which lowpoly, character, and meshwick_png_3d meshes do.",
     inputSchema: {
       type: "object",
       properties: {
@@ -229,7 +229,7 @@ export const TOOLS: ToolSpec[] = [
     },
   },
   {
-    name: "kiln_explode",
+    name: "meshwick_explode",
     description:
       "Split a mesh into loose pieces without breaking the geometry apart physically. islands separates disconnected vertex graphs (real seams), while faces detaches every triangle, which suits exploded technical views of a single shell. distance pushes each piece away from the mesh centre in metres; keep it at 0 to separate the pieces in place. Pass dropRig to explode a rigged character, which discards the rig.",
     inputSchema: {
@@ -246,7 +246,7 @@ export const TOOLS: ToolSpec[] = [
     },
   },
   {
-    name: "kiln_scatter",
+    name: "meshwick_scatter",
     description:
       "Populate an area with seeded copies of one or more meshes, which is how you fill a forest, a rubble field, or a crowd without placing each one. Copies are uniform-random over a disc, keep the source material and mesh, and get a jittered yaw and scale. center is the disc centre in scene space and radius its size in metres.",
     inputSchema: {
@@ -264,7 +264,7 @@ export const TOOLS: ToolSpec[] = [
     },
   },
   {
-    name: "kiln_path_array",
+    name: "meshwick_path_array",
     description:
       "Repeat one or more meshes along a path, evenly spaced by arc length, which suits fence posts, railings, lamps, and trails of debris. points is a polyline of [x, y, z] anchors; raise smooth to round the corners with a Catmull-Rom curve. align turns each copy to face along the path, and scaleEnd tapers the array from full size at the start to that multiple at the end.",
     inputSchema: {
@@ -285,7 +285,7 @@ export const TOOLS: ToolSpec[] = [
     },
   },
   {
-    name: "kiln_drape",
+    name: "meshwick_drape",
     description:
       "Simulate a cloth sheet falling onto an existing mesh and add the settled cloth as a new lowpoly node. Use it for tablecloths, tarps over crates, and banners over terrain. Collision is a vertical height field, so the cloth settles over the top surface and hangs to the floor but cannot tuck underneath an overhang. size is the sheet width in metres (defaults to 1.8x the target footprint).",
     inputSchema: {
@@ -303,7 +303,7 @@ export const TOOLS: ToolSpec[] = [
     },
   },
   {
-    name: "kiln_erode",
+    name: "meshwick_erode",
     description:
       "Erode an existing mesh in place to weather terrain. thermal relaxes slopes steeper than the talus angle by moving height downhill; hydraulic routes rainfall to the steepest descent, carves channels where flow and slope are high, and drops a little sediment downstream. Only Y changes, so topology, XZ layout, materials, and uv/colour data are preserved. Use smooth to soften the resulting facets.",
     inputSchema: {
@@ -321,7 +321,7 @@ export const TOOLS: ToolSpec[] = [
     },
   },
   {
-    name: "kiln_attach",
+    name: "meshwick_attach",
     description:
       "Bake a prop into a rig bone socket so a sword sits in the hand or a pack rides the spine. The bone pose is sampled at time, then the prop's position and rotation are set to the bone's world transform with an optional bone-local offset and extra rotation. Bones match by id or by name, ignoring case and punctuation, so hand.R and Hand both work. The result is static placement, not a live parent link.",
     inputSchema: {
@@ -338,7 +338,7 @@ export const TOOLS: ToolSpec[] = [
     },
   },
   {
-    name: "kiln_stats",
+    name: "meshwick_stats",
     description:
       "Report read-only mesh statistics as JSON. Pass id for one mesh and get vertices, triangles, unique edges, boundary and non-manifold edges, degenerate faces, duplicate and unreferenced vertices, bounds, volume, surface area, connected components, genus, and watertightness. Omit id for a scene summary with per-mesh counts.",
     inputSchema: {
@@ -349,7 +349,7 @@ export const TOOLS: ToolSpec[] = [
     },
   },
   {
-    name: "kiln_validate",
+    name: "meshwick_validate",
     description:
       "Check one mesh or the whole scene for topology problems and return JSON: open edges, non-manifold edges, degenerate faces, duplicate vertices, unreferenced vertices, and non-finite coordinates. Read-only; it reports issues and never edits the scene.",
     inputSchema: {
@@ -360,7 +360,7 @@ export const TOOLS: ToolSpec[] = [
     },
   },
   {
-    name: "kiln_check",
+    name: "meshwick_check",
     description:
       "Run an engineering contract on one mesh and return JSON with pass/fail checks. Checks topology, optional watertightness, maxTriangles, ground contact at Y=0, overall size against an expected size and tolerance in meters, and minimum wall thickness measured with a 4x4 axis-aligned ray grid. Also reports genus, components, volume, and the measured wall. Read-only; a failed contract is a report, not a tool error.",
     inputSchema: {
@@ -378,7 +378,7 @@ export const TOOLS: ToolSpec[] = [
     },
   },
   {
-    name: "kiln_collision",
+    name: "meshwick_collision",
     description:
       "Generate a translucent collision proxy from a mesh and add it as a new node. box is the world-space AABB, hull is a convex hull of the sampled vertices (detail caps how many points are used), and capsule wraps the longest axis with a cylinder and hemispherical caps (sides and rings control density). The source node stays in place.",
     inputSchema: {
@@ -395,7 +395,7 @@ export const TOOLS: ToolSpec[] = [
     },
   },
   {
-    name: "kiln_bake_impostor",
+    name: "meshwick_bake_impostor",
     description:
       "Bake an eight-view impostor sprite sheet without a renderer: rasterize the mesh with a z-buffered orthographic software renderer at 0/45/90/135/180/225/270/315 degrees and return a 4x2 RGBA PNG data URL in the note. size is the pixels per view (64 to 240, default 128) and elevation tilts the camera 0 to 45 degrees. Read-only; the caller saves or applies the image.",
     inputSchema: {
@@ -409,7 +409,7 @@ export const TOOLS: ToolSpec[] = [
     },
   },
   {
-    name: "kiln_joint_fill",
+    name: "meshwick_joint_fill",
     description:
       "Add low-poly spheres at rig bone heads and pin them 100% to their bone with weight overrides, hiding the gaps rigid skin weights open when a joint turns. Caps are appended to the rigged mesh in bind space, so they follow the pose. Cap every bone, or pass one bone to fill a single joint. scale sizes the caps relative to bone length.",
     inputSchema: {
@@ -425,7 +425,7 @@ export const TOOLS: ToolSpec[] = [
     },
   },
   {
-    name: "kiln_silhouette",
+    name: "meshwick_silhouette",
     description:
       "Analyse a mesh silhouette without rendering: project world-space vertices at 0, 45, and 90 degrees, measure the width of each height band, and flag profiles that read as a box, disc, cone, jagged shape, or asymmetric form. Returns JSON with the per-angle width profiles, fill ratios, flags, a 0-1 primitive score, and a verdict. Read-only.",
     inputSchema: {
@@ -438,7 +438,7 @@ export const TOOLS: ToolSpec[] = [
     },
   },
   {
-    name: "kiln_paint_rule",
+    name: "meshwick_paint_rule",
     description:
       "Paint vertex colours in place from a rule, blending from one hex colour to another. height maps world Y across the mesh bounds, slope maps how far the average normal tips away from vertical, noise is seeded smooth value noise at scale cycles per metre, and variation gives each vertex a seeded random tone. Rules read world space, so a rotated or moved node paints by what is visible.",
     inputSchema: {
@@ -455,7 +455,7 @@ export const TOOLS: ToolSpec[] = [
     },
   },
   {
-    name: "kiln_boolean",
+    name: "meshwick_boolean",
     description:
       "Combine two meshes with CSG: union fuses them, subtract cuts b out of a, and intersect keeps only the overlap. Both nodes are baked into world space and replaced by one result node unless keepInputs is true. Closed, manifold meshes work best; open shells and exactly coplanar faces can leave seams. engine auto uses the exact Manifold WASM kernel first and falls back to BSP when an input is not closed; bsp forces the old path. Results over the lowpoly triangle budget are refused, so decimate first.",
     inputSchema: {
@@ -472,7 +472,7 @@ export const TOOLS: ToolSpec[] = [
     },
   },
   {
-    name: "kiln_merge",
+    name: "meshwick_merge",
     description:
       "Weld two or more lowpoly or character meshes into one. Each node's position, rotation, and scale is baked into its vertices, and vertex colours are carried over (the first material's colour fills any mesh without colours). The source nodes are replaced by a single mesh at the origin, so an exploded diagram can be reassembled.",
     inputSchema: {
@@ -485,7 +485,7 @@ export const TOOLS: ToolSpec[] = [
     },
   },
   {
-    name: "kiln_sculpt",
+    name: "meshwick_sculpt",
     description:
       "Reshape an existing lowpoly or character mesh in place. ops: subdivide (4x triangles, optional smoothing), smooth (volume-preserving Taubin relaxation), inflate (offset along normals; a negative amount deflates), bend, taper, twist, spherify, crumple (seeded dents), melt (sag proportional to height plus uneven drips at the base), hammer (a localised dent at at/radius with a raised rim), decimate (quadric edge collapse to ratio or target triangles, which keeps the silhouette and drops painted weights), solidify (a closed shell of the given thickness, with rims on open edges), flatten (squash toward a plane along the axis by amount 0..1, positioned with offset). amount is metres for inflate, crumple, melt, hammer, and solidify, degrees for bend and twist, -1..1 for taper, 0..1 for spherify and flatten. A rig survives every op; subdivide, decimate, and solidify change the vertex order, so painted weights reset to automatic.",
     inputSchema: {
@@ -510,7 +510,7 @@ export const TOOLS: ToolSpec[] = [
     },
   },
   {
-    name: "kiln_cut",
+    name: "meshwick_cut",
     description:
       "Slice a lowpoly or character mesh along a flat plane into two closed pieces that keep the node's transform, material and vertex colours. axis is the plane normal (x, y or z, default y), offset shifts it in metres from the mesh centre, and cap closes the cut face. The source node is replaced by '<name> A' and '<name> B'. Rigged meshes need dropRig.",
     inputSchema: {
@@ -526,7 +526,7 @@ export const TOOLS: ToolSpec[] = [
     },
   },
   {
-    name: "kiln_shatter",
+    name: "meshwick_shatter",
     description:
       "Break a lowpoly or character mesh into 2-12 closed shards that keep the node's material and vertex colours. styles: radial (wedges around the centre, like a hammer blow), slab (parallel slices along axis), voronoi (seeded cells). spread throws the shards outward in metres, spin rotates each one by up to that many degrees, and settle tips each shard onto the ground so a break reads as rubble; seed repeats the layout. The source node is replaced by numbered pieces. Rigged meshes need dropRig.",
     inputSchema: {
@@ -548,14 +548,14 @@ export const TOOLS: ToolSpec[] = [
     },
   },
   {
-    name: "kiln_set_transform",
+    name: "meshwick_set_transform",
     description: "Move, rotate (degrees), or scale a node by id.",
     inputSchema: { type: "object", properties: { id: { type: "string" }, position: vec, rotation: vec, scale: vec }, required: ["id"] },
   },
   {
-    name: "kiln_animate",
+    name: "meshwick_animate",
     description:
-      "Set a keyframe on a node at a time in seconds. Transform properties are position, rotation (degrees), and scale; color and opacity animate the material. The value defaults to the node's current value. Transform tracks export to glTF; color and opacity preview in Kiln. Set duration to change the clip length.",
+      "Set a keyframe on a node at a time in seconds. Transform properties are position, rotation (degrees), and scale; color and opacity animate the material. The value defaults to the node's current value. Transform tracks export to glTF; color and opacity preview in Meshwick. Set duration to change the clip length.",
     inputSchema: {
       type: "object",
       properties: {
@@ -569,14 +569,14 @@ export const TOOLS: ToolSpec[] = [
     },
   },
   {
-    name: "kiln_set_pivot",
+    name: "meshwick_set_pivot",
     description: "Move the local point that rotation and scale happen around, without moving the mesh. Pivot is an offset from the node's base centre in meters. Center a door hinge, a chest lid, or a turntable this way.",
     inputSchema: { type: "object", properties: { id: { type: "string" }, pivot: vec }, required: ["id", "pivot"] },
   },
   {
-    name: "kiln_set_material",
+    name: "meshwick_set_material",
     description:
-      "Patch PBR, procedural texture, or shader on a node. emissive (#rrggbb) and emissiveIntensity (0-5) make a surface glow, and opacity (0.15-1) makes it transparent; both render in Kiln and export to GLB. Imported models expose material slots; pass slot id or index to override one, or omit slot to override all. Untouched slots keep their original materials.",
+      "Patch PBR, procedural texture, or shader on a node. emissive (#rrggbb) and emissiveIntensity (0-5) make a surface glow, and opacity (0.15-1) makes it transparent; both render in Meshwick and export to GLB. Imported models expose material slots; pass slot id or index to override one, or omit slot to override all. Untouched slots keep their original materials.",
     inputSchema: {
       type: "object",
       properties: {
@@ -588,7 +588,7 @@ export const TOOLS: ToolSpec[] = [
     },
   },
   {
-    name: "kiln_set_shader",
+    name: "meshwick_set_shader",
     description: `Apply a game shader: ${SHADER_IDS.join(", ")}. Omit id to paint every mesh. For an imported model, this applies to all of its material slots. lit restores PBR.`,
     inputSchema: {
       type: "object",
@@ -601,9 +601,9 @@ export const TOOLS: ToolSpec[] = [
     },
   },
   {
-    name: "kiln_camera",
+    name: "meshwick_camera",
     description:
-      "Aim or zoom the viewport. distance is meters from target. zoom is a closeness multiplier (2 = twice as close). frame is iso, front, back, left, right, top, fit, or node (pass id). Then call kiln_screenshot as its own request — not inside the same compose — to receive the JPEG.",
+      "Aim or zoom the viewport. distance is meters from target. zoom is a closeness multiplier (2 = twice as close). frame is iso, front, back, left, right, top, fit, or node (pass id). Then call meshwick_screenshot as its own request — not inside the same compose — to receive the JPEG.",
     inputSchema: {
       type: "object",
       properties: {
@@ -618,13 +618,13 @@ export const TOOLS: ToolSpec[] = [
     },
   },
   {
-    name: "kiln_screenshot",
+    name: "meshwick_screenshot",
     description:
-      "Return a JPEG of the live viewport. The Kiln tab must be open. Waits briefly for a frame newer than the last edit or kiln_camera. Image bytes are in content[], not in the scene document.",
+      "Return a JPEG of the live viewport. The Meshwick tab must be open. Waits briefly for a frame newer than the last edit or meshwick_camera. Image bytes are in content[], not in the scene document.",
     inputSchema: { type: "object", properties: { fresh: { type: "boolean" } } },
   },
   {
-    name: "kiln_budget",
+    name: "meshwick_budget",
     description:
       "Check a prop or the whole scene against a triangle budget. Reports size in meters and warns when a game shader will export as flat base color. Pass id to measure one node, or group to measure a group subtree. maxTriangles defaults to 2000 for one mesh and 8000 for a scene.",
     inputSchema: {
@@ -633,18 +633,18 @@ export const TOOLS: ToolSpec[] = [
     },
   },
   {
-    name: "kiln_turntable",
+    name: "meshwick_turntable",
     description:
-      "Photograph the live viewport from the front, right, back, and top. The Kiln tab must be open. Call it on its own, not inside kiln_compose. Pass id to frame one node. Four JPEGs come back in content[].",
+      "Photograph the live viewport from the front, right, back, and top. The Meshwick tab must be open. Call it on its own, not inside meshwick_compose. Pass id to frame one node. Four JPEGs come back in content[].",
     inputSchema: { type: "object", properties: { id: { type: "string" } } },
   },
   {
-    name: "kiln_rename",
+    name: "meshwick_rename",
     description: "Rename a node.",
     inputSchema: { type: "object", properties: { id: { type: "string" }, name: { type: "string" } }, required: ["id", "name"] },
   },
   {
-    name: "kiln_delete",
+    name: "meshwick_delete",
     description: "Delete nodes by id, ids, or a group id. Deleting a group removes its whole subtree, including nested child groups, and cleans up empty assemblies.",
     inputSchema: {
       type: "object",
@@ -656,7 +656,7 @@ export const TOOLS: ToolSpec[] = [
     },
   },
   {
-    name: "kiln_group",
+    name: "meshwick_group",
     description:
       "Group two or more nodes or groups into a named assembly. Pass parent to nest under an existing group; a subset selected inside a group is inferred as its child. Cycles, depth 8, and 24 groups are enforced. Returns the group id.",
     inputSchema: {
@@ -670,14 +670,14 @@ export const TOOLS: ToolSpec[] = [
     },
   },
   {
-    name: "kiln_ungroup",
+    name: "meshwick_ungroup",
     description: "Dissolve one group without deleting its meshes. Child groups and direct meshes move up to its parent.",
     inputSchema: { type: "object", properties: { id: { type: "string" }, group: { type: "string" } } },
   },
   {
-    name: "kiln_create_lod",
+    name: "meshwick_create_lod",
     description:
-      "Combine two or more existing meshes into a named LOD set. The first node is Highest; later nodes switch in at increasing camera distances. Kiln previews one level at a time and GLB export uses an MSFT_lod chain. Nodes stay editable and keep their own materials.",
+      "Combine two or more existing meshes into a named LOD set. The first node is Highest; later nodes switch in at increasing camera distances. Meshwick previews one level at a time and GLB export uses an MSFT_lod chain. Nodes stay editable and keep their own materials.",
     inputSchema: {
       type: "object",
       properties: {
@@ -690,7 +690,7 @@ export const TOOLS: ToolSpec[] = [
     },
   },
   {
-    name: "kiln_update_lod",
+    name: "meshwick_update_lod",
     description: "Rename an LOD set or update the name and start distance of its levels. Pass nodeId for each level in levels.",
     inputSchema: {
       type: "object",
@@ -710,14 +710,14 @@ export const TOOLS: ToolSpec[] = [
     },
   },
   {
-    name: "kiln_delete_lod",
+    name: "meshwick_delete_lod",
     description: "Unlink an LOD set without deleting its meshes. Every level becomes an ordinary mesh again.",
     inputSchema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
   },
   {
-    name: "kiln_rig",
+    name: "meshwick_rig",
     description:
-      "Create or replace an armature on one built-in mesh node, or remove it with remove:true. Kiln builds a vertical chain with automatic nearest-bone weights; 2-12 bones, default 3. Imported models, multi-part kits, and planes cannot be bound. Use kiln_pose to rotate bones and key poses.",
+      "Create or replace an armature on one built-in mesh node, or remove it with remove:true. Meshwick builds a vertical chain with automatic nearest-bone weights; 2-12 bones, default 3. Imported models, multi-part kits, and planes cannot be bound. Use meshwick_pose to rotate bones and key poses.",
     inputSchema: {
       type: "object",
       properties: {
@@ -730,7 +730,7 @@ export const TOOLS: ToolSpec[] = [
     },
   },
   {
-    name: "kiln_pose",
+    name: "meshwick_pose",
     description:
       "Rotate one rig bone in local Euler degrees. Pass time to upsert a pose key at that second and create bone animation in the GLB; omit time to set the rest rotation. Bone accepts its id, name, or zero-based index.",
     inputSchema: {
@@ -746,7 +746,7 @@ export const TOOLS: ToolSpec[] = [
     },
   },
   {
-    name: "kiln_transform_nodes",
+    name: "meshwick_transform_nodes",
     description:
       "Move, rotate around Y, or scale a selection or an entire group subtree as one unit. Deltas apply around the selection pivot, which defaults to the average member position.",
     inputSchema: {
@@ -763,12 +763,12 @@ export const TOOLS: ToolSpec[] = [
     },
   },
   {
-    name: "kiln_duplicate",
+    name: "meshwick_duplicate",
     description: "Duplicate a node. Optional offset [x,y,z].",
     inputSchema: { type: "object", properties: { id: { type: "string" }, offset: vec }, required: ["id"] },
   },
   {
-    name: "kiln_repeat",
+    name: "meshwick_repeat",
     description:
       "Clone a node into a line, grid, or ring. Good for fences, crate stacks, colonnades, and tree rings. Copies inherit material, params, and mesh data.",
     inputSchema: {
@@ -787,7 +787,7 @@ export const TOOLS: ToolSpec[] = [
     },
   },
   {
-    name: "kiln_ground",
+    name: "meshwick_ground",
     description: "Drop nodes so their base sits at y=0 (or a given y). Omit id and ids to settle every visible mesh.",
     inputSchema: {
       type: "object",
@@ -799,7 +799,7 @@ export const TOOLS: ToolSpec[] = [
     },
   },
   {
-    name: "kiln_add_light",
+    name: "meshwick_add_light",
     description: "Add a point light. Keep intensity modest (4-12) and distance under 10.",
     inputSchema: {
       type: "object",
@@ -807,7 +807,7 @@ export const TOOLS: ToolSpec[] = [
     },
   },
   {
-    name: "kiln_recipe",
+    name: "meshwick_recipe",
     description: `Drop a full layout: ${RECIPES.join(", ")}.`,
     inputSchema: {
       type: "object",
@@ -821,7 +821,7 @@ export const TOOLS: ToolSpec[] = [
     },
   },
   {
-    name: "kiln_compose",
+    name: "meshwick_compose",
     description: "Apply up to 24 tool calls in order. Pass scene to stay stateless. Set replace true to clear first. Do not put screenshots or project save/load inside compose.",
     inputSchema: {
       type: "object",
@@ -835,7 +835,7 @@ export const TOOLS: ToolSpec[] = [
     },
   },
   {
-    name: "kiln_save_project",
+    name: "meshwick_save_project",
     description: "Save the current scene to server storage. Pass id to overwrite a project, or omit it to create one.",
     inputSchema: {
       type: "object",
@@ -843,28 +843,28 @@ export const TOOLS: ToolSpec[] = [
     },
   },
   {
-    name: "kiln_list_projects",
+    name: "meshwick_list_projects",
     description: "List saved server projects with node counts and update times.",
     inputSchema: { type: "object", properties: {} },
   },
   {
-    name: "kiln_load_project",
+    name: "meshwick_load_project",
     description: "Load a saved project into the session and the open studio by id.",
     inputSchema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
   },
   {
-    name: "kiln_delete_project",
+    name: "meshwick_delete_project",
     description: "Delete a saved project by id.",
     inputSchema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
   },
   {
-    name: "kiln_list_assets",
-    description: "List the user's browser-local prefab library. Requires the Kiln tab to be open so it can sync. Optionally filter by tag.",
+    name: "meshwick_list_assets",
+    description: "List the user's browser-local prefab library. Requires the Meshwick tab to be open so it can sync. Optionally filter by tag.",
     inputSchema: { type: "object", properties: { tag: { type: "string" } } },
   },
   {
-    name: "kiln_save_asset",
-    description: "Save selected meshes, a group subtree, or the whole scene as a reusable prefab in the user's local library. Omit ids and group to save the whole scene. Returns an asset id for kiln_add_asset. Requires the Kiln tab to be open.",
+    name: "meshwick_save_asset",
+    description: "Save selected meshes, a group subtree, or the whole scene as a reusable prefab in the user's local library. Omit ids and group to save the whole scene. Returns an asset id for meshwick_add_asset. Requires the Meshwick tab to be open.",
     inputSchema: {
       type: "object",
       properties: {
@@ -879,8 +879,8 @@ export const TOOLS: ToolSpec[] = [
     },
   },
   {
-    name: "kiln_add_asset",
-    description: "Place a prefab from the user's local library. Position is the placed asset's base center; it defaults to the origin. Requires the Kiln tab to be open.",
+    name: "meshwick_add_asset",
+    description: "Place a prefab from the user's local library. Position is the placed asset's base center; it defaults to the origin. Requires the Meshwick tab to be open.",
     inputSchema: {
       type: "object",
       properties: {
@@ -891,29 +891,29 @@ export const TOOLS: ToolSpec[] = [
     },
   },
   {
-    name: "kiln_delete_asset",
-    description: "Delete a prefab from the user's local library by id. Requires the Kiln tab to be open.",
+    name: "meshwick_delete_asset",
+    description: "Delete a prefab from the user's local library by id. Requires the Meshwick tab to be open.",
     inputSchema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
   },
 ];
 
 export const SERVER_INSTRUCTIONS = [
-  "Kiln is a browser 3D blockout studio. Tools build a scene document of kits, lowpoly meshes, primitives, lathes, extrudes, PBR materials, procedural textures, and game shaders.",
+  "Meshwick is a browser 3D blockout studio. Tools build a scene document of kits, lowpoly meshes, primitives, lathes, extrudes, PBR materials, procedural textures, and game shaders.",
   "Y is up. Units are meters. Node position is the base center on the ground (y=0). Keep layouts inside x/z -6..6 and prefer yaw-only rotation.",
-  "Prefer kiln_add_lowpoly when the brief asks for lowpoly or faceted models, kiln_add_kit for quick props, and kiln_recipe for a whole layout. Use kiln_repeat for rows, grids, and rings and kiln_ground to settle a blockout on y=0. Groups are nested logical assemblies: kiln_group makes one, optionally under a parent, and a selected subset inside a group becomes a child assembly; kiln_transform_nodes moves, rotates, or scales a whole subtree as a unit, and kiln_ungroup dissolves one group while promoting its children. Mutations update the session; when the URL carries ?session=<id> from the Kiln Wire pane, edits appear in the open studio live. Otherwise pass arguments.scene on every mutating call so it is stateless; structuredContent.scene is the next document.",
+  "Prefer meshwick_add_lowpoly when the brief asks for lowpoly or faceted models, meshwick_add_kit for quick props, and meshwick_recipe for a whole layout. Use meshwick_repeat for rows, grids, and rings and meshwick_ground to settle a blockout on y=0. Groups are nested logical assemblies: meshwick_group makes one, optionally under a parent, and a selected subset inside a group becomes a child assembly; meshwick_transform_nodes moves, rotates, or scales a whole subtree as a unit, and meshwick_ungroup dissolves one group while promoting its children. Mutations update the session; when the URL carries ?session=<id> from the Meshwick Wire pane, edits appear in the open studio live. Otherwise pass arguments.scene on every mutating call so it is stateless; structuredContent.scene is the next document.",
   "Textures are procedural ids (wood, planks, stone, brick, metal, rust, cloth, clay, hex, sand, moss, lava, stripes), not image files.",
-  "Imported GLB/OBJ nodes expose materialSlots with id, name, color, and an optional override. Pass slot to kiln_set_material to replace one imported material; untouched slots keep the source material. Slot overrides export as separate glTF materials.",
-  "LOD sets combine existing meshes into distance-switched detail levels: kiln_create_lod takes ids ordered highest to lowest and optional distances in meters. Kiln renders one active level, selecting a level previews it, and GLB export writes an MSFT_lod chain. kiln_update_lod tunes names/distances; kiln_delete_lod unlinks without deleting meshes.",
-  "kiln_add_character builds a finished procedural humanoid - helmet, goggles, chest rig, pouches, pack, boots, slung rifle - as one vertex-coloured skinned mesh with an 11-bone armature, ready to pose and animate. Use it instead of stacking boxes when the brief asks for a person, soldier, guard, or other humanoid.",
-  "kiln_png_3d turns a PNG data URL into a vertex-coloured mesh: relief, flat, balloon, voxel, voxel-stack, and origami modes, with alpha cutting, erosion, resolution, size, and thickness. It decodes PNG itself, so pass a data URL (data:image/png;base64,...) rather than a file path.",
-  "kiln_displace applies a PNG height field to an existing mesh along its normals or up Y (planar XZ projection, amount in metres); alpha masks the height by default so a cut-out PNG leaves its background flat, and mask false restores full-rectangle displacement. kiln_palette snaps vertex colours to a hex palette with optional dithering. Both keep vertex order, so rigs and painted weights survive.",
-  "kiln_bake_impostor rasterizes eight yaw views into a 4x2 RGBA sprite sheet and returns a PNG data URL, with vertex colours and flat shading, without needing the viewport. kiln_joint_fill appends bone-pinned spheres at rig joints to hide rigid-weight gaps; caps are skinned to their bone so they follow the pose and can target all bones or one. kiln_silhouette projects a mesh at 0/45/90 degrees, reports its width-by-height profile, and flags primitive-looking box, disc, cone, jagged, or asymmetric silhouettes as JSON without rendering. kiln_paint_rule writes vertex colours in place from height, slope, seeded noise, or per-vertex variation, blending two hex colours, and sets the material tint to white so the paint shows true. kiln_collision derives a translucent box, convex hull, or capsule proxy from a mesh and keeps the source node; proxies are for physics and occlusion, not rendering. kiln_stats reports counts, bounds, volume, area, watertightness, genus, and connected components, while kiln_validate lists open edges, non-manifold edges, degenerate faces, duplicate or unreferenced vertices, and NaN positions; both are read-only and return JSON. kiln_check runs a contract on one mesh (max triangles, watertightness, ground contact, size tolerance, min wall) and returns pass/fail checks with the measured minimum wall. kiln_boolean performs CSG union, subtract, and intersect on two world-space meshes and replaces them with one node (keepInputs keeps the sources); engine auto uses the exact Manifold kernel first and falls back to BSP, while bsp forces the old path. kiln_attach bakes a prop into a rig bone socket at a sampled pose, with bone-local offset and rotation; it is static placement that keeps export and undo simple, not a live parent link. kiln_erode weathers a terrain mesh in place with talus relaxation and flow-accumulation channel carving; it only moves heights, so topology and XZ layout are untouched. kiln_drape simulates a mass-spring cloth sheet falling onto a target mesh and adds the settled cloth as a new node; collision is a vertical height field, so it drapes over tops but not under overhangs. kiln_path_array repeats meshes evenly along a polyline, optionally smoothed with Catmull-Rom, aligned to the tangent, and tapered toward the end. kiln_scatter places seeded copies of one or more meshes across a disc, with jittered yaw and scale, for forests, rubble fields, and crowds. kiln_gear builds toothed gears (spur, bevel, rack) with an optional bore, and kiln_rope sweeps a tube between two points with sag and twist. Both return one seated mesh, ready to place and duplicate.",
-  "kiln_explode splits one mesh into loose pieces by connected islands or by individual faces, with a repeatable outward distance. kiln_merge welds two or more meshes back into one, baking their transforms, so an exploded diagram can be reassembled without rebuilding it.",
-  "kiln_sculpt reshapes an existing lowpoly or character mesh in place: subdivide, smooth, inflate or deflate, bend, taper, twist, spherify, and crumple. Rigs survive every op, but subdivide resets painted weights to automatic, so paint after subdividing.",
-  "kiln_cut slices one mesh into two capped pieces along a plane, and kiln_shatter breaks it into 2-12 shards with radial, slab, or voronoi cells; spread and spin throw and turn the shards so a break reads as debris. Both replace the source node with transformed copies that keep its material, rotation, scale, and vertex colours; pass dropRig to fracture a rigged character, which discards its rig.",
-  "Rigging binds one built-in mesh node to an automatic vertical bone chain: kiln_rig chooses 2-12 bones. Imported models, kits, and planes are not riggable. kiln_pose rotates a bone by id/name/index; pass time to create a pose key and bone animation, or omit time for a rest pose. GLB export carries the skinned mesh, skeleton, vertex colours, and quaternion bone tracks.",
-  "kiln_animate keys node transforms and material color or opacity at a time in seconds. Add at least two keys at different times for motion. Transform tracks export in the glTF; material tracks preview in Kiln. The timeline in the Inspector plays and scrubs the clip.",
-  `Game shaders (material.shader or kiln_set_shader): ${SHADER_IDS.filter((id) => id !== "lit").join(", ")}. lit is ordinary PBR.`,
-  "kiln_budget reports triangles, meter size, and whether a shader will survive glTF. kiln_turntable returns four JPEGs (front, right, back, top) while the Kiln tab is open. Call kiln_screenshot or kiln_turntable on their own, not inside kiln_compose. Failures come back with isError true and a plain reason. Persist work with kiln_save_project and restore it with kiln_load_project; kiln_list_projects shows saved ids.",
-  "The user's local prefab library is available through kiln_list_assets, kiln_save_asset, kiln_add_asset, and kiln_delete_asset. Save a selection or the whole scene as a reusable asset, then place copies with kiln_add_asset. Assets live in the open Kiln tab IndexedDB and sync to this session; keep the tab open. kiln://assets returns the current library summaries.",
+  "Imported GLB/OBJ nodes expose materialSlots with id, name, color, and an optional override. Pass slot to meshwick_set_material to replace one imported material; untouched slots keep the source material. Slot overrides export as separate glTF materials.",
+  "LOD sets combine existing meshes into distance-switched detail levels: meshwick_create_lod takes ids ordered highest to lowest and optional distances in meters. Meshwick renders one active level, selecting a level previews it, and GLB export writes an MSFT_lod chain. meshwick_update_lod tunes names/distances; meshwick_delete_lod unlinks without deleting meshes.",
+  "meshwick_add_character builds a finished procedural humanoid - helmet, goggles, chest rig, pouches, pack, boots, slung rifle - as one vertex-coloured skinned mesh with an 11-bone armature, ready to pose and animate. Use it instead of stacking boxes when the brief asks for a person, soldier, guard, or other humanoid.",
+  "meshwick_png_3d turns a PNG data URL into a vertex-coloured mesh: relief, flat, balloon, voxel, voxel-stack, and origami modes, with alpha cutting, erosion, resolution, size, and thickness. It decodes PNG itself, so pass a data URL (data:image/png;base64,...) rather than a file path.",
+  "meshwick_displace applies a PNG height field to an existing mesh along its normals or up Y (planar XZ projection, amount in metres); alpha masks the height by default so a cut-out PNG leaves its background flat, and mask false restores full-rectangle displacement. meshwick_palette snaps vertex colours to a hex palette with optional dithering. Both keep vertex order, so rigs and painted weights survive.",
+  "meshwick_bake_impostor rasterizes eight yaw views into a 4x2 RGBA sprite sheet and returns a PNG data URL, with vertex colours and flat shading, without needing the viewport. meshwick_joint_fill appends bone-pinned spheres at rig joints to hide rigid-weight gaps; caps are skinned to their bone so they follow the pose and can target all bones or one. meshwick_silhouette projects a mesh at 0/45/90 degrees, reports its width-by-height profile, and flags primitive-looking box, disc, cone, jagged, or asymmetric silhouettes as JSON without rendering. meshwick_paint_rule writes vertex colours in place from height, slope, seeded noise, or per-vertex variation, blending two hex colours, and sets the material tint to white so the paint shows true. meshwick_collision derives a translucent box, convex hull, or capsule proxy from a mesh and keeps the source node; proxies are for physics and occlusion, not rendering. meshwick_stats reports counts, bounds, volume, area, watertightness, genus, and connected components, while meshwick_validate lists open edges, non-manifold edges, degenerate faces, duplicate or unreferenced vertices, and NaN positions; both are read-only and return JSON. meshwick_check runs a contract on one mesh (max triangles, watertightness, ground contact, size tolerance, min wall) and returns pass/fail checks with the measured minimum wall. meshwick_boolean performs CSG union, subtract, and intersect on two world-space meshes and replaces them with one node (keepInputs keeps the sources); engine auto uses the exact Manifold kernel first and falls back to BSP, while bsp forces the old path. meshwick_attach bakes a prop into a rig bone socket at a sampled pose, with bone-local offset and rotation; it is static placement that keeps export and undo simple, not a live parent link. meshwick_erode weathers a terrain mesh in place with talus relaxation and flow-accumulation channel carving; it only moves heights, so topology and XZ layout are untouched. meshwick_drape simulates a mass-spring cloth sheet falling onto a target mesh and adds the settled cloth as a new node; collision is a vertical height field, so it drapes over tops but not under overhangs. meshwick_path_array repeats meshes evenly along a polyline, optionally smoothed with Catmull-Rom, aligned to the tangent, and tapered toward the end. meshwick_scatter places seeded copies of one or more meshes across a disc, with jittered yaw and scale, for forests, rubble fields, and crowds. meshwick_gear builds toothed gears (spur, bevel, rack) with an optional bore, and meshwick_rope sweeps a tube between two points with sag and twist. Both return one seated mesh, ready to place and duplicate.",
+  "meshwick_explode splits one mesh into loose pieces by connected islands or by individual faces, with a repeatable outward distance. meshwick_merge welds two or more meshes back into one, baking their transforms, so an exploded diagram can be reassembled without rebuilding it.",
+  "meshwick_sculpt reshapes an existing lowpoly or character mesh in place: subdivide, smooth, inflate or deflate, bend, taper, twist, spherify, and crumple. Rigs survive every op, but subdivide resets painted weights to automatic, so paint after subdividing.",
+  "meshwick_cut slices one mesh into two capped pieces along a plane, and meshwick_shatter breaks it into 2-12 shards with radial, slab, or voronoi cells; spread and spin throw and turn the shards so a break reads as debris. Both replace the source node with transformed copies that keep its material, rotation, scale, and vertex colours; pass dropRig to fracture a rigged character, which discards its rig.",
+  "Rigging binds one built-in mesh node to an automatic vertical bone chain: meshwick_rig chooses 2-12 bones. Imported models, kits, and planes are not riggable. meshwick_pose rotates a bone by id/name/index; pass time to create a pose key and bone animation, or omit time for a rest pose. GLB export carries the skinned mesh, skeleton, vertex colours, and quaternion bone tracks.",
+  "meshwick_animate keys node transforms and material color or opacity at a time in seconds. Add at least two keys at different times for motion. Transform tracks export in the glTF; material tracks preview in Meshwick. The timeline in the Inspector plays and scrubs the clip.",
+  `Game shaders (material.shader or meshwick_set_shader): ${SHADER_IDS.filter((id) => id !== "lit").join(", ")}. lit is ordinary PBR.`,
+  "meshwick_budget reports triangles, meter size, and whether a shader will survive glTF. meshwick_turntable returns four JPEGs (front, right, back, top) while the Meshwick tab is open. Call meshwick_screenshot or meshwick_turntable on their own, not inside meshwick_compose. Failures come back with isError true and a plain reason. Persist work with meshwick_save_project and restore it with meshwick_load_project; meshwick_list_projects shows saved ids.",
+  "The user's local prefab library is available through meshwick_list_assets, meshwick_save_asset, meshwick_add_asset, and meshwick_delete_asset. Save a selection or the whole scene as a reusable asset, then place copies with meshwick_add_asset. Assets live in the open Meshwick tab IndexedDB and sync to this session; keep the tab open. meshwick://assets returns the current library summaries.",
 ].join(" ");

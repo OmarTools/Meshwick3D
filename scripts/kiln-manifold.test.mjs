@@ -58,7 +58,7 @@ after(async () => {
   await server?.close();
 });
 
-describe("Kiln exact Manifold boolean", () => {
+describe("Meshwick exact Manifold boolean", () => {
   it("unions overlapping cubes into one watertight solid", async () => {
     const built = await manifoldModule.booleanMeshesManifold(cube(1), cube(1, [0.5, 0, 0]), "union");
     assert.ok(!built.error, built.error);
@@ -130,7 +130,7 @@ describe("Kiln exact Manifold boolean", () => {
         jsonrpc: "2.0",
         id: 7,
         method: "tools/call",
-        params: { name: "kiln_boolean", arguments: { scene, a: "a", b: "b", op: "union", engine: "manifold" } },
+        params: { name: "meshwick_boolean", arguments: { scene, a: "a", b: "b", op: "union", engine: "manifold" } },
       }),
     });
     const response = await handleMcp(request);

@@ -196,9 +196,9 @@ function analyseProfile(profile: SilhouetteProfile): { flags: SilhouetteFlag[]; 
 }
 
 export function analyzeSilhouette(node: SceneNode, bins = 16): SilhouetteResult {
-  if (!node.mesh || !node.mesh.indices.length) return { error: "kiln_silhouette needs a mesh with faces" };
+  if (!node.mesh || !node.mesh.indices.length) return { error: "meshwick_silhouette needs a mesh with faces" };
   const world = worldMesh(node);
-  if (!world) return { error: "kiln_silhouette needs a mesh with faces" };
+  if (!world) return { error: "meshwick_silhouette needs a mesh with faces" };
   const points: Vec3[] = [];
   for (let i = 0; i < world.positions.length; i += 3) {
     points.push([world.positions[i], world.positions[i + 1], world.positions[i + 2]]);
@@ -208,7 +208,7 @@ export function analyzeSilhouette(node: SceneNode, bins = 16): SilhouetteResult 
     const profile = profileAt(points, angle, bins);
     if (profile) profiles.push(profile);
   }
-  if (!profiles.length) return { error: "kiln_silhouette needs a mesh with height relief" };
+  if (!profiles.length) return { error: "meshwick_silhouette needs a mesh with height relief" };
   const flags: SilhouetteFlag[] = [];
   let bestScore = 0;
   let bestLabel = "";

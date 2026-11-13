@@ -252,9 +252,9 @@ function encodePng(width: number, height: number, rgba: Uint8ClampedArray): Uint
 }
 
 export function bakeImpostor(node: SceneNode, options: ImpostorOptions = {}): ImpostorResult {
-  if (!node.mesh || !node.mesh.indices.length) return { error: "kiln_bake_impostor needs a mesh with faces" };
+  if (!node.mesh || !node.mesh.indices.length) return { error: "meshwick_bake_impostor needs a mesh with faces" };
   const world = worldMesh(node);
-  if (!world || !world.indices.length) return { error: "kiln_bake_impostor needs a mesh with faces" };
+  if (!world || !world.indices.length) return { error: "meshwick_bake_impostor needs a mesh with faces" };
   const size = Math.round(clampNumber(options.size, MIN_VIEW_SIZE, MAX_VIEW_SIZE, 128));
   const elevation = clampNumber(options.elevation, 0, 45, 12);
   const min: Vec3 = [Infinity, Infinity, Infinity];
@@ -273,7 +273,7 @@ export function bakeImpostor(node: SceneNode, options: ImpostorOptions = {}): Im
       Math.hypot(world.positions[i] - centre[0], world.positions[i + 1] - centre[1], world.positions[i + 2] - centre[2]),
     );
   }
-  if (!(radius > 1e-6)) return { error: "kiln_bake_impostor needs a mesh with size" };
+  if (!(radius > 1e-6)) return { error: "meshwick_bake_impostor needs a mesh with size" };
   const base = hexToRgb(node.material.color);
   const sheetWidth = size * VIEW_COLUMNS;
   const sheetHeight = size * VIEW_ROWS;

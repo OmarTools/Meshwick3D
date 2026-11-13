@@ -59,10 +59,10 @@ after(async () => {
   await server?.close();
 });
 
-describe("Kiln diagnostics", () => {
+describe("Meshwick diagnostics", () => {
   it("reports exact stats for a closed cube", () => {
     const scene = sceneWith([node("cube", CUBE)]);
-    const result = applyTool(scene, "kiln_stats", { id: "cube" });
+    const result = applyTool(scene, "meshwick_stats", { id: "cube" });
     assert.notEqual(result.ok, false, result.note);
     const stats = JSON.parse(result.note);
     assert.equal(stats.vertices, 8);
@@ -79,7 +79,7 @@ describe("Kiln diagnostics", () => {
 
   it("summarises the scene and keeps reads non-destructive", () => {
     const scene = sceneWith([node("cube", CUBE), node("plane", PLANE)]);
-    const result = applyTool(scene, "kiln_stats", {});
+    const result = applyTool(scene, "meshwick_stats", {});
     assert.notEqual(result.ok, false, result.note);
     const summary = JSON.parse(result.note);
     assert.equal(summary.nodes, 2);
@@ -95,7 +95,7 @@ describe("Kiln diagnostics", () => {
       indices: [...PLANE.indices, 0, 0, 1],
     };
     const scene = sceneWith([node("broken", broken), node("cube", CUBE)]);
-    const result = applyTool(scene, "kiln_validate", {});
+    const result = applyTool(scene, "meshwick_validate", {});
     assert.notEqual(result.ok, false, result.note);
     const report = JSON.parse(result.note);
     assert.equal(report.checked, 2);
@@ -106,7 +106,7 @@ describe("Kiln diagnostics", () => {
     assert.ok(kinds.has("unreferenced-vertices"));
     assert.equal(report.issues.some((issue) => issue.id === "cube"), false);
 
-    const clean = applyTool(scene, "kiln_validate", { id: "cube" });
+    const clean = applyTool(scene, "meshwick_validate", { id: "cube" });
     const cleanReport = JSON.parse(clean.note);
     assert.equal(cleanReport.clean, true);
     assert.equal(cleanReport.checked, 1);
@@ -118,7 +118,7 @@ describe("Kiln diagnostics", () => {
       indices: [0, 1, 2, 0, 1, 3, 1, 0, 4],
     };
     const scene = sceneWith([node("fins", fins)]);
-    const report = JSON.parse(applyTool(scene, "kiln_validate", { id: "fins" }).note);
+    const report = JSON.parse(applyTool(scene, "meshwick_validate", { id: "fins" }).note);
     assert.ok(report.issues.some((issue) => issue.kind === "non-manifold-edges"));
     assert.ok(report.issues.some((issue) => issue.kind === "duplicate-vertices"));
   });
@@ -126,10 +126,10 @@ describe("Kiln diagnostics", () => {
   it("refuses unknown and non-mesh ids", () => {
     const light = { ...node("lamp", undefined), kind: "light", mesh: undefined };
     const scene = sceneWith([node("cube", CUBE), light]);
-    const missing = applyTool(scene, "kiln_stats", { id: "nope" });
+    const missing = applyTool(scene, "meshwick_stats", { id: "nope" });
     assert.equal(missing.ok, false);
     assert.match(missing.note, /mesh id/);
-    const nonMesh = applyTool(scene, "kiln_validate", { id: "lamp" });
+    const nonMesh = applyTool(scene, "meshwick_validate", { id: "lamp" });
     assert.equal(nonMesh.ok, false);
     assert.match(nonMesh.note, /mesh id/);
   });

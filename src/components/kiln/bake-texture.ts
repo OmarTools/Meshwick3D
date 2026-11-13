@@ -85,7 +85,7 @@ export function bakeNodeTexture(scene: SceneDoc, nodeId: string): BakeResult {
   const node = scene.nodes.find((item) => item.id === nodeId);
   if (!node) throw new Error("Select a mesh before baking.");
   if (node.kind === "model") {
-    throw new Error("Imported models keep their source materials; bake a Kiln mesh or import an image map.");
+    throw new Error("Imported models keep their source materials; bake a Meshwick mesh or import an image map.");
   }
   const root = getViewportRoot();
   if (!root) throw new Error("Open the 3D viewport before baking.");

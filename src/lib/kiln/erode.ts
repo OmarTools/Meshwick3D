@@ -164,7 +164,7 @@ function smoothPass(positions: Float32Array, neighbours: number[][], count: numb
 export function erodeMesh(mesh: PolyMesh, options: ErodeOptions = {}): ErodeResult {
   const count = Math.floor(mesh.positions.length / 3);
   if (count < 4 || mesh.indices.length < 3) {
-    return { error: "kiln_erode needs a mesh with at least four vertices and one face" };
+    return { error: "meshwick_erode needs a mesh with at least four vertices and one face" };
   }
   const mode = isErodeMode(options.mode) ? options.mode : "both";
   let minY = Infinity;
@@ -174,7 +174,7 @@ export function erodeMesh(mesh: PolyMesh, options: ErodeOptions = {}): ErodeResu
     maxY = Math.max(maxY, mesh.positions[i]);
   }
   const relief = maxY - minY;
-  if (relief < 1e-6) return { error: "kiln_erode needs a mesh with height relief" };
+  if (relief < 1e-6) return { error: "meshwick_erode needs a mesh with height relief" };
 
   const positions = Float32Array.from(mesh.positions);
   const neighbours = buildNeighbours(mesh, count);
@@ -196,7 +196,7 @@ export function erodeMesh(mesh: PolyMesh, options: ErodeOptions = {}): ErodeResu
   smoothPass(positions, neighbours, count, smooth);
 
   for (let i = 1; i < positions.length; i += 3) {
-    if (!Number.isFinite(positions[i])) return { error: "kiln_erode produced a non-finite height" };
+    if (!Number.isFinite(positions[i])) return { error: "meshwick_erode produced a non-finite height" };
   }
   return { mesh: { ...mesh, positions: Array.from(positions) } };
 }

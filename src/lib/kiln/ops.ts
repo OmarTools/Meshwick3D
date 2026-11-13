@@ -410,23 +410,23 @@ export async function applyBooleanTool(
   args: Record<string, unknown>,
 ): Promise<{ scene: SceneDoc; note: string; ok?: boolean }> {
   const engine = args.engine === "bsp" ? "bsp" : args.engine === "manifold" ? "manifold" : "auto";
-  if (engine === "bsp") return applyTool(scene, "kiln_boolean", args);
-  if (!isBooleanOp(args.op)) return { scene, note: "kiln_boolean op must be union, subtract, or intersect", ok: false };
+  if (engine === "bsp") return applyTool(scene, "meshwick_boolean", args);
+  if (!isBooleanOp(args.op)) return { scene, note: "meshwick_boolean op must be union, subtract, or intersect", ok: false };
   const idA = typeof args.a === "string" ? args.a : "";
   const idB = typeof args.b === "string" ? args.b : "";
   const a = scene.nodes.find((node) => node.id === idA);
   const b = scene.nodes.find((node) => node.id === idB);
-  if (!a || !b) return { scene, note: "kiln_boolean needs two mesh ids (a and b)", ok: false };
-  if (a.id === b.id) return { scene, note: "kiln_boolean needs two different meshes", ok: false };
+  if (!a || !b) return { scene, note: "meshwick_boolean needs two mesh ids (a and b)", ok: false };
+  if (a.id === b.id) return { scene, note: "meshwick_boolean needs two different meshes", ok: false };
   const aWorld = a.mesh ? worldMesh(a) : null;
   const bWorld = b.mesh ? worldMesh(b) : null;
-  if (!aWorld || !bWorld) return { scene, note: "kiln_boolean needs two nodes with meshes", ok: false };
+  if (!aWorld || !bWorld) return { scene, note: "meshwick_boolean needs two nodes with meshes", ok: false };
   const keepInputs = args.keepInputs === true;
   if (keepInputs && scene.nodes.length >= NODE_CAP) return { scene, note: `node cap reached (${NODE_CAP})`, ok: false };
   const exact = await booleanMeshesManifold(aWorld, bWorld, args.op);
   if (exact.error || !exact.mesh) {
     if (engine === "auto") {
-      const fallback = applyTool(scene, "kiln_boolean", args);
+      const fallback = applyTool(scene, "meshwick_boolean", args);
       return fallback.ok === false
         ? { ...fallback, note: `exact boolean failed (${exact.error ?? "no result"}); ${fallback.note}` }
         : { ...fallback, note: `${fallback.note} (BSP fallback: ${exact.error ?? "no result"})` };
@@ -448,47 +448,47 @@ export async function applyBooleanTool(
 
 export function applyTool(scene: SceneDoc, tool: string, args: Record<string, unknown> = {}, depth = 0): ApplyResult {
   switch (tool) {
-    case "kiln_get_scene":
+    case "meshwick_get_scene":
       return { scene, note: describeScene(scene) };
-    case "kiln_load_scene": {
+    case "meshwick_load_scene": {
       const loaded = sanitizeScene(args.scene);
       return { scene: loaded, note: `scene loaded: ${loaded.nodes.length} nodes` };
     }
-    case "kiln_clear":
+    case "meshwick_clear":
       return { scene: { ...scene, nodes: [], lights: [], groups: [], animation: defaultAnimation(), lods: [], rigs: [] }, note: "cleared" };
-    case "kiln_set_environment": {
+    case "meshwick_set_environment": {
       if (typeof args.environment !== "string" || !isEnvironment(args.environment)) {
         return { scene, note: "unknown environment", ok: false };
       }
       return { scene: { ...scene, environment: args.environment }, note: `environment ${args.environment}` };
     }
-    case "kiln_add_primitive": {
+    case "meshwick_add_primitive": {
       if (typeof args.shape !== "string" || !isPrimitive(args.shape)) return { scene, note: "unknown primitive", ok: false };
       const count = scene.nodes.length;
       const slot: Vec3 = [((count % 4) - 1.5) * 1.35, 0, Math.floor(count / 4) * 1.35];
       const node = makeNode("primitive", args.shape, args.shape, args, material(), withDims(args.shape, args), slot);
       return addNode(scene, node);
     }
-    case "kiln_add_kit": {
+    case "meshwick_add_kit": {
       if (typeof args.kit !== "string" || !isKit(args.kit)) return { scene, note: "unknown kit", ok: false };
       const count = scene.nodes.length;
       const slot: Vec3 = [((count % 4) - 1.5) * 1.5, 0, Math.floor(count / 4) * 1.5];
       const node = makeNode("kit", args.kit, args.kit, args, material(KIT_MATERIAL[args.kit]), {}, slot);
       return addNode(scene, node);
     }
-    case "kiln_add_lathe": {
+    case "meshwick_add_lathe": {
       const preset = args.preset ?? args.shape;
       if (typeof preset !== "string" || !isLathe(preset)) return { scene, note: "unknown lathe", ok: false };
       const node = makeNode("lathe", preset, preset, args, material({ roughness: 0.4 }), {}, [0, 0, 0]);
       return addNode(scene, node);
     }
-    case "kiln_add_extrude": {
+    case "meshwick_add_extrude": {
       const preset = args.preset ?? args.shape;
       if (typeof preset !== "string" || !isExtrude(preset)) return { scene, note: "unknown extrude", ok: false };
       const node = makeNode("extrude", preset, preset, args, material(), {}, [0, 0, 0]);
       return addNode(scene, node);
     }
-    case "kiln_add_lowpoly": {
+    case "meshwick_add_lowpoly": {
       const preset = typeof args.preset === "string" ? args.preset : typeof args.shape === "string" ? args.shape : "";
       const count = scene.nodes.length;
       const slot: Vec3 = [((count % 4) - 1.5) * 1.7, 0, Math.floor(count / 4) * 1.7];
@@ -515,7 +515,7 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
       const node = makeNode("lowpoly", "custom", typeof args.name === "string" ? args.name : "mesh", args, material({ roughness: 0.72 }), {}, slot);
       return addNode(scene, { ...node, mesh });
     }
-    case "kiln_add_character": {
+    case "meshwick_add_character": {
       const preset = typeof args.preset === "string" ? args.preset : "soldier";
       if (!isCharacter(preset)) return { scene, note: "unknown character preset", ok: false };
       if (scene.nodes.length >= NODE_CAP) return { scene, note: `node cap reached (${NODE_CAP})`, ok: false };
@@ -555,7 +555,7 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
         note: `${node.name}: ${built.mesh.indices.length / 3} tris, ${built.bones.length} bones, vertex colours (${rig.id})`,
       };
     }
-    case "kiln_gear": {
+    case "meshwick_gear": {
       if (scene.nodes.length >= NODE_CAP) return { scene, note: `node cap reached (${NODE_CAP})`, ok: false };
       const style = typeof args.style === "string" && isGearStyle(args.style) ? args.style : "spur";
       const built = gearMesh({
@@ -576,7 +576,7 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
       if (added.ok === false) return added;
       return { scene: added.scene, note: `${node.name}: ${style} gear, ${built.mesh.indices.length / 3} tris` };
     }
-    case "kiln_rope": {
+    case "meshwick_rope": {
       if (scene.nodes.length >= NODE_CAP) return { scene, note: `node cap reached (${NODE_CAP})`, ok: false };
       const built = ropeMesh({
         from: vec3(args.from, -40, 40) ?? undefined,
@@ -597,9 +597,9 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
       if (added.ok === false) return added;
       return { scene: added.scene, note: `${node.name}: rope, ${built.mesh.indices.length / 3} tris` };
     }
-    case "kiln_png_3d": {
+    case "meshwick_png_3d": {
       if (scene.nodes.length >= NODE_CAP) return { scene, note: `node cap reached (${NODE_CAP})`, ok: false };
-      if (typeof args.image !== "string" || !args.image.trim()) return { scene, note: "kiln_png_3d needs a PNG data URL in image", ok: false };
+      if (typeof args.image !== "string" || !args.image.trim()) return { scene, note: "meshwick_png_3d needs a PNG data URL in image", ok: false };
       const mode = typeof args.mode === "string" && isImageMode(args.mode) ? args.mode : "relief";
       const built = imageToMesh(args.image, {
         mode,
@@ -633,12 +633,12 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
         note: `${node.name}: ${built.result.tris} tris from a ${built.result.cols}x${built.result.rows} grid (${mode}, ${built.result.width.toFixed(2)}x${built.result.height.toFixed(2)} m)`,
       };
     }
-    case "kiln_displace": {
+    case "meshwick_displace": {
       const node = find(scene, args.id);
       if (!node) return { scene, note: "node not found", ok: false };
       const mesh = meshOf(node);
       if (!mesh) return { scene, note: "displace needs a lowpoly or character mesh", ok: false };
-      if (typeof args.image !== "string" || !args.image.trim()) return { scene, note: "kiln_displace needs a PNG data URL in image", ok: false };
+      if (typeof args.image !== "string" || !args.image.trim()) return { scene, note: "meshwick_displace needs a PNG data URL in image", ok: false };
       const displaced = displaceMesh(mesh, args.image, {
         amount: typeof args.amount === "number" ? args.amount : undefined,
         axis: args.axis === "y" ? "y" : args.axis === "normals" ? "normals" : undefined,
@@ -654,12 +654,12 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
         note: `${node.name}: displaced ${displaced.minimum.toFixed(2)} to ${displaced.maximum.toFixed(2)} m along ${args.axis === "y" ? "Y" : "normals"}`,
       };
     }
-    case "kiln_palette": {
+    case "meshwick_palette": {
       const node = find(scene, args.id);
       if (!node) return { scene, note: "node not found", ok: false };
       const mesh = meshOf(node);
       if (!mesh) return { scene, note: "palette needs a lowpoly or character mesh", ok: false };
-      if (!Array.isArray(args.colors) || !args.colors.length) return { scene, note: "kiln_palette needs colors as hex strings", ok: false };
+      if (!Array.isArray(args.colors) || !args.colors.length) return { scene, note: "meshwick_palette needs colors as hex strings", ok: false };
       const snapped = paletteMesh(
         mesh,
         args.colors.filter((value): value is string => typeof value === "string"),
@@ -674,7 +674,7 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
         note: `${node.name}: vertex colours snapped to ${snapped.used} of ${args.colors.length} palette colours`,
       };
     }
-    case "kiln_explode": {
+    case "meshwick_explode": {
       const node = find(scene, args.id);
       if (!node) return { scene, note: "node not found", ok: false };
       const mesh = meshOf(node);
@@ -723,10 +723,10 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
         note: `${node.name}: exploded into ${pieces.length} ${mode === "faces" ? "faces" : "islands"}${args.distance === 0 ? " in place" : ""}`,
       };
     }
-    case "kiln_scatter": {
+    case "meshwick_scatter": {
       const ids = Array.isArray(args.ids) ? args.ids.filter((value): value is string => typeof value === "string") : [];
       const sources = scene.nodes.filter((node) => ids.includes(node.id) && node.mesh);
-      if (!sources.length) return { scene, note: "kiln_scatter needs one or more mesh ids", ok: false };
+      if (!sources.length) return { scene, note: "meshwick_scatter needs one or more mesh ids", ok: false };
       const count = Math.round(clamp(args.count, 1, 48, 12));
       const radius = clamp(args.radius, 0.1, 20, 3);
       const seed = Math.round(typeof args.seed === "number" ? args.seed : 7) >>> 0;
@@ -768,10 +768,10 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
         note: `scattered ${total} copies of ${sources.length} mesh${sources.length === 1 ? "" : "es"} within ${radius} m`,
       };
     }
-    case "kiln_path_array": {
+    case "meshwick_path_array": {
       const ids = Array.isArray(args.ids) ? args.ids.filter((value): value is string => typeof value === "string") : [];
       const sources = scene.nodes.filter((node) => ids.includes(node.id) && node.mesh);
-      if (!sources.length) return { scene, note: "kiln_path_array needs one or more mesh ids", ok: false };
+      if (!sources.length) return { scene, note: "meshwick_path_array needs one or more mesh ids", ok: false };
       const rawPoints = Array.isArray(args.points) ? args.points : [];
       const points: Vec3[] = [];
       for (const raw of rawPoints) {
@@ -779,7 +779,7 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
         if (!raw.every((value) => typeof value === "number" && Number.isFinite(value))) continue;
         points.push([raw[0], raw[1], raw[2]]);
       }
-      if (points.length < 2) return { scene, note: "kiln_path_array needs at least two path points", ok: false };
+      if (points.length < 2) return { scene, note: "meshwick_path_array needs at least two path points", ok: false };
       const count = Math.round(clamp(args.count, 2, 48, 6));
       const align = args.align !== false;
       const smooth = Math.round(clamp(args.smooth, 0, 8, 0));
@@ -815,7 +815,7 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
       const lengths: number[] = [0];
       for (let i = 1; i < dense.length; i += 1) lengths.push(lengths[i - 1] + distance(dense[i - 1], dense[i]));
       const span = lengths[lengths.length - 1];
-      if (span < 1e-6) return { scene, note: "kiln_path_array path has no length", ok: false };
+      if (span < 1e-6) return { scene, note: "meshwick_path_array path has no length", ok: false };
       const sampleAt = (t: number) => {
         const target = Math.min(span, Math.max(0, t * span));
         let segment = 1;
@@ -855,11 +855,11 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
         note: `arrayed ${total} copies along a ${points.length}-point path`,
       };
     }
-    case "kiln_stats": {
+    case "meshwick_stats": {
       const id = typeof args.id === "string" ? args.id : "";
       if (id) {
         const node = scene.nodes.find((item) => item.id === id);
-        if (!node || !node.mesh) return { scene, note: "kiln_stats needs a mesh id", ok: false };
+        if (!node || !node.mesh) return { scene, note: "meshwick_stats needs a mesh id", ok: false };
         const stats = meshStats(node.mesh);
         return { scene, note: JSON.stringify({ id: node.id, name: node.name, ...stats }) };
       }
@@ -879,12 +879,12 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
         }),
       };
     }
-    case "kiln_validate": {
+    case "meshwick_validate": {
       const id = typeof args.id === "string" ? args.id : "";
       let targets;
       if (id) {
         const node = scene.nodes.find((item) => item.id === id);
-        if (!node || !node.mesh) return { scene, note: "kiln_validate needs a mesh id", ok: false };
+        if (!node || !node.mesh) return { scene, note: "meshwick_validate needs a mesh id", ok: false };
         targets = [node];
       } else {
         targets = scene.nodes.filter((node) => node.mesh);
@@ -897,12 +897,12 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
         note: JSON.stringify({ checked: targets.length, clean: issues.length === 0, issues }),
       };
     }
-    case "kiln_check": {
+    case "meshwick_check": {
       const id = typeof args.id === "string" ? args.id : "";
       const node = scene.nodes.find((item) => item.id === id);
-      if (!node) return { scene, note: "kiln_check needs a mesh id", ok: false };
+      if (!node) return { scene, note: "meshwick_check needs a mesh id", ok: false };
       const mesh = meshOf(node);
-      if (!mesh) return { scene, note: "kiln_check needs a lowpoly or character mesh", ok: false };
+      if (!mesh) return { scene, note: "meshwick_check needs a lowpoly or character mesh", ok: false };
       const contract = args.contract && typeof args.contract === "object" ? (args.contract as Record<string, unknown>) : args;
       const rawSize = Array.isArray(contract.size) ? contract.size : null;
       const size =
@@ -919,10 +919,10 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
       });
       return { scene, note: JSON.stringify({ id: node.id, name: node.name, ...report }) };
     }
-    case "kiln_bake_impostor": {
+    case "meshwick_bake_impostor": {
       const id = typeof args.id === "string" ? args.id : "";
       const node = scene.nodes.find((item) => item.id === id && item.mesh);
-      if (!node || !node.mesh) return { scene, note: "kiln_bake_impostor needs a mesh id", ok: false };
+      if (!node || !node.mesh) return { scene, note: "meshwick_bake_impostor needs a mesh id", ok: false };
       const built = bakeImpostor(node, {
         size: typeof args.size === "number" ? args.size : undefined,
         elevation: typeof args.elevation === "number" ? args.elevation : undefined,
@@ -942,12 +942,12 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
         }),
       };
     }
-    case "kiln_joint_fill": {
+    case "meshwick_joint_fill": {
       const id = typeof args.id === "string" ? args.id : "";
       const node = scene.nodes.find((item) => item.id === id && item.mesh);
-      if (!node || !node.mesh) return { scene, note: "kiln_joint_fill needs a rigged mesh id", ok: false };
+      if (!node || !node.mesh) return { scene, note: "meshwick_joint_fill needs a rigged mesh id", ok: false };
       const rig = findRigForNode(scene.rigs, node.id);
-      if (!rig) return { scene, note: "kiln_joint_fill needs a node with a rig", ok: false };
+      if (!rig) return { scene, note: "meshwick_joint_fill needs a node with a rig", ok: false };
       const built = fillJoints(node, rig, {
         bone: typeof args.bone === "string" ? args.bone : undefined,
         scale: typeof args.scale === "number" ? args.scale : undefined,
@@ -964,21 +964,21 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
         note: `${node.name}: ${built.caps} joint cap${built.caps === 1 ? "" : "s"}, ${built.mesh.indices.length / 3} tris total`,
       };
     }
-    case "kiln_silhouette": {
+    case "meshwick_silhouette": {
       const id = typeof args.id === "string" ? args.id : "";
       const node = scene.nodes.find((item) => item.id === id && item.mesh);
-      if (!node || !node.mesh) return { scene, note: "kiln_silhouette needs a mesh id", ok: false };
+      if (!node || !node.mesh) return { scene, note: "meshwick_silhouette needs a mesh id", ok: false };
       const bins = Math.round(clamp(args.bins, 8, 64, 16));
       const built = analyzeSilhouette(node, bins);
       if (built.error || !built.report) return { scene, note: built.error ?? "silhouette failed", ok: false };
       return { scene, note: JSON.stringify(built.report) };
     }
-    case "kiln_paint_rule": {
+    case "meshwick_paint_rule": {
       const id = typeof args.id === "string" ? args.id : "";
       const target = scene.nodes.find((node) => node.id === id && node.mesh);
-      if (!target || !target.mesh) return { scene, note: "kiln_paint_rule needs a mesh id", ok: false };
+      if (!target || !target.mesh) return { scene, note: "meshwick_paint_rule needs a mesh id", ok: false };
       if (typeof args.rule === "string" && !isPaintRule(args.rule)) {
-        return { scene, note: "kiln_paint_rule rule must be height, slope, noise, or variation", ok: false };
+        return { scene, note: "meshwick_paint_rule rule must be height, slope, noise, or variation", ok: false };
       }
       const built = paintMesh(target, {
         rule: isPaintRule(args.rule) ? args.rule : undefined,
@@ -994,11 +994,11 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
       );
       return { scene: { ...scene, nodes }, note: `${target.name}: ${isPaintRule(args.rule) ? args.rule : "height"} paint` };
     }
-    case "kiln_collision": {
+    case "meshwick_collision": {
       const id = typeof args.id === "string" ? args.id : "";
       const source = scene.nodes.find((node) => node.id === id && node.mesh);
-      if (!source || !source.mesh) return { scene, note: "kiln_collision needs a mesh id", ok: false };
-      if (!isCollisionShape(args.shape)) return { scene, note: "kiln_collision shape must be box, hull, or capsule", ok: false };
+      if (!source || !source.mesh) return { scene, note: "meshwick_collision needs a mesh id", ok: false };
+      if (!isCollisionShape(args.shape)) return { scene, note: "meshwick_collision shape must be box, hull, or capsule", ok: false };
       if (scene.nodes.length >= NODE_CAP) return { scene, note: `node cap reached (${NODE_CAP})`, ok: false };
       const built = collisionMesh(source, args.shape, {
         detail: typeof args.detail === "number" ? args.detail : undefined,
@@ -1018,20 +1018,20 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
         note: `${node.name}: ${args.shape} proxy for ${source.name}, ${built.mesh.indices.length / 3} tris`,
       };
     }
-    case "kiln_boolean": {
-      if (!isBooleanOp(args.op)) return { scene, note: "kiln_boolean op must be union, subtract, or intersect", ok: false };
+    case "meshwick_boolean": {
+      if (!isBooleanOp(args.op)) return { scene, note: "meshwick_boolean op must be union, subtract, or intersect", ok: false };
       const idA = typeof args.a === "string" ? args.a : "";
       const idB = typeof args.b === "string" ? args.b : "";
       const a = scene.nodes.find((node) => node.id === idA);
       const b = scene.nodes.find((node) => node.id === idB);
-      if (!a || !b) return { scene, note: "kiln_boolean needs two mesh ids (a and b)", ok: false };
-      if (a.id === b.id) return { scene, note: "kiln_boolean needs two different meshes", ok: false };
-      if (!a.mesh || !b.mesh) return { scene, note: "kiln_boolean needs two nodes with meshes", ok: false };
+      if (!a || !b) return { scene, note: "meshwick_boolean needs two mesh ids (a and b)", ok: false };
+      if (a.id === b.id) return { scene, note: "meshwick_boolean needs two different meshes", ok: false };
+      if (!a.mesh || !b.mesh) return { scene, note: "meshwick_boolean needs two nodes with meshes", ok: false };
       const keepInputs = args.keepInputs === true;
       if (keepInputs && scene.nodes.length >= NODE_CAP) return { scene, note: `node cap reached (${NODE_CAP})`, ok: false };
       const aWorld = worldMesh(a);
       const bWorld = worldMesh(b);
-      if (!aWorld || !bWorld) return { scene, note: "kiln_boolean needs two nodes with meshes", ok: false };
+      if (!aWorld || !bWorld) return { scene, note: "meshwick_boolean needs two nodes with meshes", ok: false };
       const built = booleanMeshes(aWorld, bWorld, args.op);
       if (built.error || !built.mesh) return { scene, note: built.error ?? "boolean failed", ok: false };
       const fallback = args.op === "union" ? "Union" : args.op === "subtract" ? "Difference" : "Intersection";
@@ -1046,13 +1046,13 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
         note: `${node.name}: ${args.op}, ${built.mesh.indices.length / 3} tris${keepInputs ? "" : ", inputs removed"}`,
       };
     }
-    case "kiln_attach": {
+    case "meshwick_attach": {
       const propId = typeof args.id === "string" ? args.id : "";
       const prop = scene.nodes.find((node) => node.id === propId);
-      if (!prop) return { scene, note: "kiln_attach needs a prop id", ok: false };
+      if (!prop) return { scene, note: "meshwick_attach needs a prop id", ok: false };
       const rigRef = typeof args.rig === "string" ? args.rig : "";
       const rig = scene.rigs.find((item) => item.id === rigRef) ?? scene.rigs.find((item) => item.nodeId === rigRef);
-      if (!rig) return { scene, note: "kiln_attach needs a rig id or rigged node id", ok: false };
+      if (!rig) return { scene, note: "meshwick_attach needs a rig id or rigged node id", ok: false };
       const rigNode = scene.nodes.find((node) => node.id === rig.nodeId);
       if (!rigNode) return { scene, note: "that rig has no mesh node in the scene", ok: false };
       const placed = attachToBone(prop, rig, rigNode, {
@@ -1062,19 +1062,19 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
         rotation: args.rotation,
       });
       if (placed.error || !placed.node) return { scene, note: placed.error ?? "attach failed", ok: false };
-      if (rigNode.id === prop.id) return { scene, note: "kiln_attach cannot socket a rig into itself", ok: false };
+      if (rigNode.id === prop.id) return { scene, note: "meshwick_attach cannot socket a rig into itself", ok: false };
       const nodes = scene.nodes.map((node) => (node.id === prop.id ? placed.node! : node));
       return {
         scene: { ...scene, nodes },
         note: `${prop.name} socketed to ${rig.name}:${placed.bone?.name ?? "bone"}`,
       };
     }
-    case "kiln_erode": {
+    case "meshwick_erode": {
       const targetId = typeof args.id === "string" ? args.id : "";
       const target = scene.nodes.find((node) => node.id === targetId && node.mesh);
-      if (!target || !target.mesh) return { scene, note: "kiln_erode needs a mesh id", ok: false };
+      if (!target || !target.mesh) return { scene, note: "meshwick_erode needs a mesh id", ok: false };
       if (typeof args.mode === "string" && !isErodeMode(args.mode)) {
-        return { scene, note: "kiln_erode mode must be thermal, hydraulic, or both", ok: false };
+        return { scene, note: "meshwick_erode mode must be thermal, hydraulic, or both", ok: false };
       }
       const built = erodeMesh(target.mesh, {
         mode: isErodeMode(args.mode) ? args.mode : undefined,
@@ -1092,10 +1092,10 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
         note: `${target.name}: ${isErodeMode(args.mode) ? args.mode : "both"} erosion, y only`,
       };
     }
-    case "kiln_drape": {
+    case "meshwick_drape": {
       const targetId = typeof args.id === "string" ? args.id : "";
       const target = scene.nodes.find((node) => node.id === targetId && node.mesh);
-      if (!target || !target.mesh) return { scene, note: "kiln_drape needs a target mesh id", ok: false };
+      if (!target || !target.mesh) return { scene, note: "meshwick_drape needs a target mesh id", ok: false };
       if (scene.nodes.length >= NODE_CAP) return { scene, note: `node cap reached (${NODE_CAP})`, ok: false };
       const built = drapeMesh(target.mesh, {
         size: typeof args.size === "number" ? args.size : undefined,
@@ -1114,10 +1114,10 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
       if (added.ok === false) return added;
       return { scene: added.scene, note: `${node.name}: draped over ${target.name}, ${built.mesh.indices.length / 3} tris` };
     }
-    case "kiln_merge": {
+    case "meshwick_merge": {
       const ids = Array.isArray(args.ids) ? args.ids.filter((value): value is string => typeof value === "string") : [];
       const targets = scene.nodes.filter((node) => ids.includes(node.id) && node.mesh);
-      if (targets.length < 2) return { scene, note: "kiln_merge needs two or more meshes", ok: false };
+      if (targets.length < 2) return { scene, note: "meshwick_merge needs two or more meshes", ok: false };
       const merged = mergeMeshes(
         targets.map((node) => ({
           mesh: node.mesh as PolyMesh,
@@ -1158,7 +1158,7 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
         note: `merged ${targets.length} meshes into ${tris} tris`,
       };
     }
-    case "kiln_sculpt": {
+    case "meshwick_sculpt": {
       const node = find(scene, args.id);
       if (!node) return { scene, note: "node not found", ok: false };
       const mesh = meshOf(node);
@@ -1203,7 +1203,7 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
         note: `${node.name}: ${args.op} → ${tris.toLocaleString()} tris, ${verts.toLocaleString()} verts${paint}`,
       };
     }
-    case "kiln_cut": {
+    case "meshwick_cut": {
       const node = find(scene, args.id);
       if (!node) return { scene, note: "node not found", ok: false };
       const mesh = meshOf(node);
@@ -1216,7 +1216,7 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
       if ("error" in result) return { scene, note: result.error, ok: false };
       return replaceWithPieces(scene, node, result.pieces, "cut", args.dropRig === true, null);
     }
-    case "kiln_shatter": {
+    case "meshwick_shatter": {
       const node = find(scene, args.id);
       if (!node) return { scene, note: "node not found", ok: false };
       const mesh = meshOf(node);
@@ -1242,7 +1242,7 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
           : null;
       return replaceWithPieces(scene, node, result.pieces, "shatter", args.dropRig === true, scatter);
     }
-    case "kiln_animate": {
+    case "meshwick_animate": {
       const node = find(scene, args.id);
       if (!node) return { scene, note: "node not found", ok: false };
       if (!isAnimationProperty(args.property)) return { scene, note: "unknown animation property", ok: false };
@@ -1259,7 +1259,7 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
         note: `keyed ${node.name} ${args.property} at ${time.toFixed(2)}s (${track?.keys.length ?? 0} keys)`,
       };
     }
-    case "kiln_set_transform": {
+    case "meshwick_set_transform": {
       const node = find(scene, args.id);
       if (!node) return { scene, note: "node not found", ok: false };
       return {
@@ -1272,7 +1272,7 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
         note: `moved ${node.name}`,
       };
     }
-    case "kiln_set_pivot": {
+    case "meshwick_set_pivot": {
       const node = find(scene, args.id);
       if (!node) return { scene, note: "node not found", ok: false };
       const pivot = vec3(args.pivot, -40, 40);
@@ -1282,7 +1282,7 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
         note: `pivot ${node.name} at ${pivot.map((n) => n.toFixed(2)).join(",")}`,
       };
     }
-    case "kiln_set_material": {
+    case "meshwick_set_material": {
       const node = find(scene, args.id);
       if (!node) return { scene, note: "node not found", ok: false };
       const partial = args.material ?? args;
@@ -1321,7 +1321,7 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
         note: `material ${node.name}`,
       };
     }
-    case "kiln_set_shader": {
+    case "meshwick_set_shader": {
       if (typeof args.shader !== "string" || !isShader(args.shader)) return { scene, note: "unknown shader" };
       const patch = { shader: args.shader, ...(args.speed !== undefined ? { shaderSpeed: args.speed } : {}) };
       const node = find(scene, args.id);
@@ -1355,14 +1355,14 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
         note: `shader ${args.shader} on ${node.name}`,
       };
     }
-    case "kiln_camera": {
+    case "meshwick_camera": {
       const camera = aimCamera(scene, args);
       return {
         scene: { ...scene, camera },
         note: `camera d=${camera.distance.toFixed(2)} yaw=${camera.yaw.toFixed(0)} pitch=${camera.pitch.toFixed(0)}`,
       };
     }
-    case "kiln_rename": {
+    case "meshwick_rename": {
       const node = find(scene, args.id);
       if (!node) return { scene, note: "node not found", ok: false };
       return {
@@ -1370,7 +1370,7 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
         note: `renamed ${node.name}`,
       };
     }
-    case "kiln_delete": {
+    case "meshwick_delete": {
       const group = typeof args.group === "string" ? scene.groups.find((item) => item.id === args.group) : undefined;
       if (typeof args.group === "string" && !group) return { scene, note: "group not found", ok: false };
       const requested = new Set<string>();
@@ -1399,7 +1399,7 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
         note: `deleted ${targets.length} mesh${targets.length === 1 ? "" : "es"}`,
       };
     }
-    case "kiln_group": {
+    case "meshwick_group": {
       const raw = new Set<string>();
       if (typeof args.id === "string") raw.add(args.id);
       if (Array.isArray(args.ids)) for (const value of args.ids) if (typeof value === "string") raw.add(value);
@@ -1465,7 +1465,7 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
         note: `grouped ${totalNodes} meshes as ${group.name} (${group.id})${parent ? ` under ${parent.name}` : ""}`,
       };
     }
-    case "kiln_ungroup": {
+    case "meshwick_ungroup": {
       const groupId = typeof args.group === "string" ? args.group : typeof args.id === "string" ? args.id : "";
       const group = scene.groups.find((item) => item.id === groupId);
       if (!group) return { scene, note: "group not found", ok: false };
@@ -1483,7 +1483,7 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
         note: `ungrouped ${group.name}${parent ? ` into ${parent.name}` : ""}`,
       };
     }
-    case "kiln_rig": {
+    case "meshwick_rig": {
       const node = find(scene, args.id ?? args.node);
       if (!node) return { scene, note: "node not found", ok: false };
       const existing = scene.rigs.find((rig) => rig.nodeId === node.id);
@@ -1508,7 +1508,7 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
         note: `rigged ${node.name} with ${next.bones.length} bones (${next.id})`,
       };
     }
-    case "kiln_pose": {
+    case "meshwick_pose": {
       const rig = scene.rigs.find(
         (item) => item.id === args.rig || (typeof args.id === "string" && item.nodeId === args.id),
       );
@@ -1536,7 +1536,7 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
         note: `set ${bone.name} rest rotation`,
       };
     }
-    case "kiln_create_lod": {
+    case "meshwick_create_lod": {
       const expected = Array.isArray(args.ids) ? args.ids : [];
       const ids = [...new Set(expected.filter((id): id is string => typeof id === "string"))];
       if (ids.length < 2) return { scene, note: "LOD needs at least two node ids", ok: false };
@@ -1575,7 +1575,7 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
         note: `created ${lod.name} (${lod.id}) with ${levels.length} levels`,
       };
     }
-    case "kiln_update_lod": {
+    case "meshwick_update_lod": {
       const lod = scene.lods.find((item) => item.id === args.id);
       if (!lod) return { scene, note: "LOD set not found", ok: false };
       const rawLevels = Array.isArray(args.levels) ? args.levels : [];
@@ -1602,7 +1602,7 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
       if (!updated) return { scene, note: "LOD needs at least two live levels", ok: false };
       return { scene: { ...scene, lods }, note: `updated ${updated.name}` };
     }
-    case "kiln_delete_lod": {
+    case "meshwick_delete_lod": {
       const lod = scene.lods.find((item) => item.id === args.id);
       if (!lod) return { scene, note: "LOD set not found", ok: false };
       return {
@@ -1610,7 +1610,7 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
         note: `unlinked ${lod.name}; its meshes are unchanged`,
       };
     }
-    case "kiln_transform_nodes": {
+    case "meshwick_transform_nodes": {
       const group = typeof args.group === "string" ? scene.groups.find((item) => item.id === args.group) : undefined;
       if (typeof args.group === "string" && !group) return { scene, note: "group not found", ok: false };
       const requested = new Set<string>();
@@ -1674,7 +1674,7 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
         note: `transformed ${targets.length} mesh${targets.length === 1 ? "" : "es"}${group ? ` in ${group.name}` : ""}`,
       };
     }
-    case "kiln_duplicate": {
+    case "meshwick_duplicate": {
       const node = find(scene, args.id);
       if (!node) return { scene, note: "node not found", ok: false };
       const offset = vec3(args.offset, -20, 20) ?? [0.8, 0, 0.45];
@@ -1686,7 +1686,7 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
       };
       return addNode(scene, copy);
     }
-    case "kiln_add_light": {
+    case "meshwick_add_light": {
       if (scene.lights.length >= 8) return { scene, note: "light cap reached", ok: false };
       const light = {
         id: nid(),
@@ -1698,7 +1698,7 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
       const next = sanitizeScene({ ...scene, lights: [...scene.lights, light] });
       return { scene: next, note: "light added" };
     }
-    case "kiln_recipe": {
+    case "meshwick_recipe": {
       if (typeof args.recipe !== "string" || !isRecipe(args.recipe)) return { scene, note: "unknown recipe", ok: false };
       const built = buildRecipe(args.recipe);
       const origin = vec3(args.origin, -40, 40) ?? [0, 0, 0];
@@ -1727,7 +1727,7 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
         note: `recipe ${built.name}`,
       };
     }
-    case "kiln_compose": {
+    case "meshwick_compose": {
       if (depth > 0) return { scene, note: "nested compose ignored", ok: false };
       const next = args.replace === true ? { ...scene, nodes: [], lights: [], groups: [], animation: defaultAnimation(), lods: [], rigs: [] } : scene;
       const ops = Array.isArray(args.operations) ? args.operations.slice(0, 24) : [];
@@ -1736,7 +1736,7 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
       let current = next;
       for (const raw of ops) {
         const call: ToolCall | null = coerceCall(raw);
-        if (!call || call.tool === "kiln_compose") continue;
+        if (!call || call.tool === "meshwick_compose") continue;
         const result = applyTool(current, call.tool, call.arguments, depth + 1);
         current = result.scene;
         notes.push(result.note);
@@ -1750,13 +1750,13 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
       const suffix = failures.length ? ` — failed: ${failures.slice(0, 4).join("; ")}` : "";
       return { scene: current, note: (summary || `composed ${ops.length}`) + suffix, ok: failures.length === 0 };
     }
-    case "kiln_screenshot":
-    case "kiln_turntable":
+    case "meshwick_screenshot":
+    case "meshwick_turntable":
       return { scene, note: `${tool} must be its own call, not inside compose`, ok: false };
-    case "kiln_repeat": {
+    case "meshwick_repeat": {
       const node = find(scene, args.id);
       if (!node) return { scene, note: "node not found", ok: false };
-      if (node.kind === "model") return { scene, note: "repeat is not available for imported models; use kiln_duplicate instead", ok: false };
+      if (node.kind === "model") return { scene, note: "repeat is not available for imported models; use meshwick_duplicate instead", ok: false };
       const mode = args.mode === "grid" || args.mode === "ring" ? args.mode : "line";
       const requested = Math.round(clamp(args.count, 1, 24, 3));
       const room = NODE_CAP - scene.nodes.length;
@@ -1805,7 +1805,7 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
       const capped = added < requested ? ` (node cap ${NODE_CAP})` : "";
       return { scene: next, note: `repeated ${node.name} ${added}× ${mode}${capped}` };
     }
-    case "kiln_ground": {
+    case "meshwick_ground": {
       const targetY = clamp(args.y, -20, 20, 0);
       const requested = new Set<string>();
       if (typeof args.group === "string") {
@@ -1832,7 +1832,7 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
       };
       return { scene: next, note: `grounded ${targets.length} mesh${targets.length === 1 ? "" : "es"} at y=${targetY}` };
     }
-    case "kiln_budget": {
+    case "meshwick_budget": {
       const group = typeof args.group === "string" ? scene.groups.find((item) => item.id === args.group) : undefined;
       if (typeof args.group === "string" && !group) return { scene, note: "group not found", ok: false };
       const only = group

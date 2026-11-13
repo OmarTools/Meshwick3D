@@ -54,7 +54,7 @@ after(async () => {
   await server?.close();
 });
 
-describe("Kiln gear generator", () => {
+describe("Meshwick gear generator", () => {
   it("builds a bored spur gear seated on the ground", () => {
     const result = generators.gearMesh({ style: "spur", teeth: 16, radius: 0.4, thickness: 0.12, bore: 0.25 });
     assert.ok(result.mesh, result.error);
@@ -114,7 +114,7 @@ describe("Kiln gear generator", () => {
   });
 });
 
-describe("Kiln rope generator", () => {
+describe("Meshwick rope generator", () => {
   it("sweeps a sagging tube between the endpoints", () => {
     const result = generators.ropeMesh({ from: [-0.5, 0.8, 0], to: [0.5, 0.8, 0], radius: 0.04, sag: 0.3, segments: 12, sides: 6 });
     assert.ok(result.mesh, result.error);
@@ -141,7 +141,7 @@ describe("Kiln rope generator", () => {
   });
 
   it("adds both generators to the scene", () => {
-    const gear = applyTool(defaultScene(), "kiln_gear", { style: "spur", teeth: 12, radius: 0.3 });
+    const gear = applyTool(defaultScene(), "meshwick_gear", { style: "spur", teeth: 12, radius: 0.3 });
     assert.notEqual(gear.ok, false, gear.note);
     const gearNode = gear.scene.nodes.at(-1);
     assert.equal(gearNode.kind, "lowpoly");
@@ -149,7 +149,7 @@ describe("Kiln rope generator", () => {
     assert.ok(gearNode.mesh && gearNode.mesh.indices.length > 0);
     assert.match(gear.note, /gear/);
 
-    const rope = applyTool(gear.scene, "kiln_rope", { from: [-1, 1, 0], to: [1, 1, 0], sag: 0.2 });
+    const rope = applyTool(gear.scene, "meshwick_rope", { from: [-1, 1, 0], to: [1, 1, 0], sag: 0.2 });
     assert.notEqual(rope.ok, false, rope.note);
     const ropeNode = rope.scene.nodes.at(-1);
     assert.equal(ropeNode.shape, "custom");

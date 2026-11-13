@@ -3,7 +3,7 @@
  *
  * Supports 8-bit greyscale, RGB, palette, greyscale+alpha, and RGBA images
  * without interlacing. Deflate is decoded by a small RFC 1951 inflater instead
- * of `node:zlib` or a dependency, because the Kiln ops layer also runs in the
+ * of `node:zlib` or a dependency, because the Meshwick ops layer also runs in the
  * browser and the studio bundle cannot import node built-ins.
  */
 

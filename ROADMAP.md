@@ -1,4 +1,4 @@
-# Kiln roadmap
+# Meshwick roadmap
 
 Tracked implementation list for the studio. Shipped items are usable in the app;
 queued items are the remaining planned slices.
@@ -12,11 +12,11 @@ queued items are the remaining planned slices.
 - [x] GLB / OBJ / STL export, GLB / OBJ import, selection export
 - [x] Image albedo textures with UV tiling, offset, and rotation
 - [x] Local prefab asset library (IndexedDB) with save selection/scene, add, delete
-- [x] MCP asset tools: `kiln_list_assets`, `kiln_save_asset`, `kiln_add_asset`, `kiln_delete_asset`
+- [x] MCP asset tools: `meshwick_list_assets`, `meshwick_save_asset`, `meshwick_add_asset`, `meshwick_delete_asset`
 - [x] Dedicated `/api/assets` session sync so prefabs do not inflate the scene pull
 - [x] Per-part material slots on imported models with per-slot overrides and GLB material export
 - [x] **Animation** — transform and material keyframes, inspector timeline,
-      viewport playback, `kiln_animate`, and transform animation in GLB export
+      viewport playback, `meshwick_animate`, and transform animation in GLB export
 - [x] **LODs** — named detail levels, automatic distance switching in the
       viewport, and MSFT_lod GLB export of the LOD set
 - [x] **Texture baking** — bake the current procedural material and studio
@@ -25,50 +25,50 @@ queued items are the remaining planned slices.
       weights with a per-bone heatmap, pose mode, keyed bone animation, and
       skinned GLB export
 - [x] **Characters** — procedural humanoid builder with 11 bones, vertex
-      colours, and a Character shelf (`kiln_add_character`)
-- [x] **Sculpt verbs** — `kiln_sculpt` with subdivide, smooth (Taubin),
+      colours, and a Character shelf (`meshwick_add_character`)
+- [x] **Sculpt verbs** — `meshwick_sculpt` with subdivide, smooth (Taubin),
       inflate, bend, taper, twist, spherify, crumple, melt, hammer, quadric
       decimation, solidify, and flatten
-- [x] **Fracture** — `kiln_cut` plane splits with capped halves, and
-      `kiln_shatter` with radial, slab, voronoi, and grid styles
+- [x] **Fracture** — `meshwick_cut` plane splits with capped halves, and
+      `meshwick_shatter` with radial, slab, voronoi, and grid styles
 - [x] **Debris** — shatter scatter (`spread`, `spin`) plus `settle` that tips
       shards onto the ground
 - [x] **Preset editing** — sculpt and fracture edit low-poly presets in place by
       materialising their mesh back into the scene
-- [x] **Explode and merge** — `kiln_explode` splits by islands or faces and
-      `kiln_merge` welds meshes back together with their transforms baked in
-- [x] **Generators** — `kiln_gear` (spur, bevel, rack) and `kiln_rope`
+- [x] **Explode and merge** — `meshwick_explode` splits by islands or faces and
+      `meshwick_merge` welds meshes back together with their transforms baked in
+- [x] **Generators** — `meshwick_gear` (spur, bevel, rack) and `meshwick_rope`
       (sagging, twisted swept tube)
-- [x] **Scatter** — `kiln_scatter` copies selected meshes across a disc with a
+- [x] **Scatter** — `meshwick_scatter` copies selected meshes across a disc with a
       repeatable seed, jittered yaw and scale, and a node-cap guard
-- [x] **Path array** — `kiln_path_array` spaces copies evenly along a polyline,
+- [x] **Path array** — `meshwick_path_array` spaces copies evenly along a polyline,
       smoothing corners and turning each copy to face the tangent
-- [x] **Cloth drape** — `kiln_drape` drops a mass-spring sheet onto a target and
+- [x] **Cloth drape** — `meshwick_drape` drops a mass-spring sheet onto a target and
       settles it over the surface and down to the floor
-- [x] **Erosion** — `kiln_erode` weathers terrain in place with talus relaxation
+- [x] **Erosion** — `meshwick_erode` weathers terrain in place with talus relaxation
       and flow-accumulation channels
-- [x] **Socket attach** — `kiln_attach` bakes a prop into a rig bone at a sampled
+- [x] **Socket attach** — `meshwick_attach` bakes a prop into a rig bone at a sampled
       pose, with a bone-local offset and extra rotation
-- [x] **Boolean CSG** — `kiln_boolean` unites, cuts, and intersects two meshes in
+- [x] **Boolean CSG** — `meshwick_boolean` unites, cuts, and intersects two meshes in
       world space and replaces them with one result
-- [x] **Collision proxies** — `kiln_collision` derives a box, convex hull, or
+- [x] **Collision proxies** — `meshwick_collision` derives a box, convex hull, or
       capsule from a mesh without touching the source
-- [x] **Rule painting** — `kiln_paint_rule` writes vertex colours from height,
+- [x] **Rule painting** — `meshwick_paint_rule` writes vertex colours from height,
       slope, noise, or seeded variation
-- [x] **Silhouette check** — `kiln_silhouette` scores width profiles at three
+- [x] **Silhouette check** — `meshwick_silhouette` scores width profiles at three
       angles and flags primitive-looking shapes
-- [x] **Joint fill** — `kiln_joint_fill` appends bone-pinned spheres at joints so
+- [x] **Joint fill** — `meshwick_joint_fill` appends bone-pinned spheres at joints so
       rigid-weight gaps stay hidden through a pose
-- [x] **Impostor bake** — `kiln_bake_impostor` renders eight yaw views into a
+- [x] **Impostor bake** — `meshwick_bake_impostor` renders eight yaw views into a
       4x2 RGBA sprite sheet PNG, no viewport required
 - [x] **Material library** — carbon fibre, brushed metal, sci-fi plating, and
       weathered metal procedural textures (alongside the existing 13)
 - [x] **Primitives** — ring (flat annulus with `inner`) and dodecahedron
-- [x] **Image to model** — `kiln_png_3d` with a dependency-free PNG decoder,
+- [x] **Image to model** — `meshwick_png_3d` with a dependency-free PNG decoder,
       alpha cutting, erosion, cropping, and relief / flat / balloon / voxel /
       voxel-stack modes, plus a Library upload control
-- [x] **Image-driven edits** — `kiln_displace` pushes a mesh along normals or Y
-      from a PNG height field, and `kiln_palette` snaps vertex colours to a hex
+- [x] **Image-driven edits** — `meshwick_displace` pushes a mesh along normals or Y
+      from a PNG height field, and `meshwick_palette` snaps vertex colours to a hex
       palette with optional dither; both keep vertex order, so rigs survive
 
 ## Next
@@ -77,7 +77,7 @@ Ordered roughly by quality gained per unit of work. Sub-items are the details
 worth remembering; source archives for the image work sit in
 `~/Downloads/tools` (aethersculpt-3d, polyforge-3d, polycraft-3d).
 
-### Image to model — `kiln_png_3d`
+### Image to model — `meshwick_png_3d`
 
 The portable reference pipeline (no Gemini, all local JS): alpha threshold at
 50 → optional N-pass edge erosion → height field from luminance, from
@@ -91,16 +91,16 @@ relief, voxel, voxel-stack, contour, lowpoly, times flags.
 
 - [x] Decode PNG inside the ops layer with a pure-TS inflate, so it runs in
       both Node and the browser bundle without `node:zlib` or a dependency
-- [x] `kiln_png_3d` with `mode`, `size`, `thickness`, `resolution`, `threshold`,
+- [x] `meshwick_png_3d` with `mode`, `size`, `thickness`, `resolution`, `threshold`,
       and `erosion` (relief, flat, balloon, voxel, voxel-stack shipped)
 - [ ] Remaining modes: smooth, bevel, contour (marching squares at 0.5),
       lowpoly, plus `inflate`, `smoothingSteps`, `decimate`, and `palette`
-- [x] `kiln_displace` — apply that height field to an existing node along
+- [x] `meshwick_displace` — apply that height field to an existing node along
       normals or Y (texture detail on a character beats generating a new blob)
-- [x] `kiln_palette` — snap vertex colours to N colours with optional dither
+- [x] `meshwick_palette` — snap vertex colours to N colours with optional dither
 - [ ] Mask-aware displacement: crop the height field to the mesh silhouette so
       background pixels do not raise empty space
-- [ ] `kiln_image_mask` — reuse the alpha mask for sculpt pinning (only move the
+- [ ] `meshwick_image_mask` — reuse the alpha mask for sculpt pinning (only move the
       pixels that are opaque)
 - [ ] Greedy-mesh voxel output so higher resolutions stay under the triangle cap
 - [ ] Origami mesh style from the aethersculpt archive (jittered grid,
@@ -109,76 +109,76 @@ relief, voxel, voxel-stack, contour, lowpoly, times flags.
 ### Material and library gaps
 
 - [ ] `circuit` procedural texture — the one surface in the polyforge archive
-      that Kiln still lacks (designs already ship as a shader)
+      that Meshwick still lacks (designs already ship as a shader)
 - [ ] Balloon seam crinkles and membrane weld from the aethersculpt
       `balloonMesh` (a seam ring along the silhouette with noise along it)
 - [ ] Optional emission and opacity fields on the material schema, which
-      polyforge exposes but Kiln only reaches through shaders
+      polyforge exposes but Meshwick only reaches through shaders
 
 ### Sculpt verbs still missing
 
-- [x] `kiln_melt` — sag proportional to height, mass slumping outward, and
+- [x] `meshwick_melt` — sag proportional to height, mass slumping outward, and
       uneven drips pulled from the base rim (as a sculpt op)
-- [x] `kiln_hammer` — localised dent at a strike point and radius, with a
+- [x] `meshwick_hammer` — localised dent at a strike point and radius, with a
       raised lip around the strike
 - [ ] Resolidify after melt, and a shard spray on hammer (the destruction half)
-- [x] `kiln_solidify` — a closed shell of the given thickness, with rims
+- [x] `meshwick_solidify` — a closed shell of the given thickness, with rims
       stitched along open edges
-- [x] `kiln_flatten` — squash toward a plane on any axis, with the plane placed
+- [x] `meshwick_flatten` — squash toward a plane on any axis, with the plane placed
       by offset
-- [x] `kiln_decimate` — quadric edge collapse to a ratio or absolute triangle
+- [x] `meshwick_decimate` — quadric edge collapse to a ratio or absolute triangle
       target, with boundary penalties so silhouettes survive
 - [ ] Auto-build LOD levels with decimate, so a detail set is generated from
       geometry rather than assembled by hand
-- [x] Standalone `kiln_explode` — island or per-face separation with a seeded
-      outward distance, paired with `kiln_merge` for reassembly (scatter already
+- [x] Standalone `meshwick_explode` — island or per-face separation with a seeded
+      outward distance, paired with `meshwick_merge` for reassembly (scatter already
       covers radial debris)
 
 ### Destruction
 
-- [x] `kiln_boolean` — union, subtract, and intersect on world-space meshes
+- [x] `meshwick_boolean` — union, subtract, and intersect on world-space meshes
       with a built-in BSP CSG core, no added dependency
 
 ### Generators
 
-- [x] `kiln_gear` — spur, bevel, and rack from teeth, radius, thickness, and
+- [x] `meshwick_gear` — spur, bevel, and rack from teeth, radius, thickness, and
       bore; the chain variant is still open
-- [x] `kiln_rope` — swept tube between two points with parabolic sag and twist
-- [x] `kiln_drape` — mass-spring cloth over a target with height-field
+- [x] `meshwick_rope` — swept tube between two points with parabolic sag and twist
+- [x] `meshwick_drape` — mass-spring cloth over a target with height-field
       collision, floor pooling, seeded jitter, and a triangle-budget cap
-- [x] `kiln_erode` — thermal talus relaxation plus hydraulic carving from
+- [x] `meshwick_erode` — thermal talus relaxation plus hydraulic carving from
       flow accumulation, changing heights only
-- [x] `kiln_scatter` — seeded population of one or more meshes over a disc
+- [x] `meshwick_scatter` — seeded population of one or more meshes over a disc
       with yaw and scale jitter
-- [x] `kiln_path_array` — even arc-length array along a polyline, with
+- [x] `meshwick_path_array` — even arc-length array along a polyline, with
       Catmull-Rom smoothing, tangent alignment, and end taper
-- [x] `kiln_attach` — bake a prop into a named bone socket at a sampled pose,
+- [x] `meshwick_attach` — bake a prop into a named bone socket at a sampled pose,
       with bone-local offset and extra rotation
 
 ### Diagnostics and finish
 
-- [x] `kiln_stats` — vertex, triangle, edge, and bound counts plus volume,
+- [x] `meshwick_stats` — vertex, triangle, edge, and bound counts plus volume,
       area, and watertightness for one mesh or the whole scene
-- [x] `kiln_validate` — report open edges, non-manifold edges, degenerate
+- [x] `meshwick_validate` — report open edges, non-manifold edges, degenerate
       faces, duplicate or unreferenced vertices, and non-finite coordinates
-- [x] `kiln_silhouette` — project at 0/45/90 degrees, report width-by-height
+- [x] `meshwick_silhouette` — project at 0/45/90 degrees, report width-by-height
       profiles, and flag box, disc, cone, jagged, or asymmetric silhouettes
-- [x] `kiln_joint_fill` — append bone-pinned spheres at joints to hide the
+- [x] `meshwick_joint_fill` — append bone-pinned spheres at joints to hide the
       gaps rigid weights leave on characters
-- [x] `kiln_paint_rule` — paint vertex colours by world height, slope, seeded
+- [x] `meshwick_paint_rule` — paint vertex colours by world height, slope, seeded
       noise, or per-vertex variation
-- [x] `kiln_collision` — world-space box, incremental convex hull, and capsule
+- [x] `meshwick_collision` — world-space box, incremental convex hull, and capsule
       proxies
-- [x] `kiln_bake_impostor` — software-rendered 8-view sprite sheet returned as
+- [x] `meshwick_bake_impostor` — software-rendered 8-view sprite sheet returned as
       a PNG data URL
-- [x] Mask-aware displacement — `kiln_displace` scales height by PNG alpha, so
+- [x] Mask-aware displacement — `meshwick_displace` scales height by PNG alpha, so
       a cut-out silhouette leaves its background flat (`mask: false` opts out)
-- [x] Contract checks — `kiln_check` reports topology, watertightness, triangle
+- [x] Contract checks — `meshwick_check` reports topology, watertightness, triangle
       budget, ground contact, size tolerance, and a 48-ray minimum-wall
       measurement, with a Check panel in the Inspector
-- [x] Genus and components — `kiln_stats` derives handles and connected
+- [x] Genus and components — `meshwick_stats` derives handles and connected
       components from the Euler characteristic
-- [x] Exact CSG — optional Manifold WASM backend for `kiln_boolean`, with a
+- [x] Exact CSG — optional Manifold WASM backend for `meshwick_boolean`, with a
       synchronous BSP fallback for open or rejected meshes
 
 ### Content
@@ -188,7 +188,7 @@ relief, voxel, voxel-stack, contour, lowpoly, times flags.
 - [ ] Polycraft's tutorial drawer as an optional guided build panel
 - [ ] Aethersculpt's five image-driven presets (Cyber AstroBot, Kawaii Dino,
       Retro 8-Bit Knight, Imperial Phoenix Medallion, Mylar Star Balloon) as
-      `kiln_png_3d` templates once the contour and bevel modes land
+      `meshwick_png_3d` templates once the contour and bevel modes land
 
 ## Archive reference
 
@@ -197,19 +197,19 @@ marked; the rest is folded into the sections above.
 
 **aethersculpt-3d** — image→3D with four generators and a distance transform:
 
-- [x] `voxelMesh` exposed-face census (drove `kiln_png_3d` voxel and
+- [x] `voxelMesh` exposed-face census (drove `meshwick_png_3d` voxel and
       voxel-stack). Theirs culls 6 neighbours per pixel and emits one cube per
       pixel; ours uses per-cell slabs, which is why greedy meshing is still
       queued for higher resolutions.
 - [x] `balloonMesh` chamfer distance field and `pow(d, k)` inflation
 - [x] `reliefMesh` bas-relief from luminance
 - [x] `origamiMesh` jittered grid with alternating diagonal folds, two-sided
-      geometry, and hard faceted normals (shipped as the `kiln_png_3d` origami
+      geometry, and hard faceted normals (shipped as the `meshwick_png_3d` origami
       mode)
 - [x] `distanceTransform` (ported as a chamfer field inside `image-mesh.ts`)
 - [ ] Five image-driven presets, listed under Content above
 
-**polyforge-3d** — MCP modeler whose tool surface overlaps Kiln:
+**polyforge-3d** — MCP modeler whose tool surface overlaps Meshwick:
 
 - [x] Ring and dodecahedron primitives
 - [x] Carbon fibre, brushed metal, sci-fi plating, and weathered metal textures
@@ -218,14 +218,14 @@ marked; the rest is folded into the sections above.
 - [x] Emission and opacity on the material schema (emissive colour and
       intensity plus opacity, with Inspector sliders and GLB export)
 - Note: `create_primitive`, `modify_mesh`, `create_material`, and
-      `apply_texture` map onto Kiln's existing tools, so no port is needed.
+      `apply_texture` map onto Meshwick's existing tools, so no port is needed.
 
 **polycraft-3d** — low-poly studio and tutorial:
 
 - [ ] 31 KB hand-authored beach character mesh as a character preset
 - [ ] Tutorial drawer as a guided build panel
 - Reference only: `modelMath` helpers and `proceduralTextures` are simpler
-  duplicates of Kiln's existing bounds math and texture switch.
+  duplicates of Meshwick's existing bounds math and texture switch.
 
 ## Asset library acceptance notes
 
@@ -233,7 +233,7 @@ marked; the rest is folded into the sections above.
   whole scene when nothing is selected.
 - Everything stays local in the browser's IndexedDB. The server only keeps the
   live MCP session copy and does not write prefab contents to project storage.
-- The open Kiln tab mirrors local changes to the agent and adopts agent-created
+- The open Meshwick tab mirrors local changes to the agent and adopts agent-created
   or agent-deleted assets. Without the tab open, MCP asset operations cannot
   reach the browser library.
 - Saved assets keep their material, pivot, transform, model geometry, texture
@@ -246,15 +246,15 @@ marked; the rest is folded into the sections above.
   order. A slot override replaces that material in the viewport and GLB export;
   untouched slots keep their original source material.
 - Animation is saved in the scene document as node/property tracks with time and
-  value keys. Transform tracks preview in Kiln and export as a single glTF
+  value keys. Transform tracks preview in Meshwick and export as a single glTF
   animation clip; color and opacity tracks preview locally because glTF material
-  animation needs an extension. MCP clients use `kiln_animate`.
+  animation needs an extension. MCP clients use `meshwick_animate`.
 - LOD sets order existing meshes from highest to lowest detail with a camera
   distance per lower level. The viewport switches automatically, selecting a
   level previews it, and GLB export writes an MSFT_lod chain with lower nodes
   off-scene so clients without the extension load only the highest level.
   Prefabs keep any LOD sets fully contained in the saved selection.
-- Texture baking renders the selected Kiln mesh in UV space with its current
+- Texture baking renders the selected Meshwick mesh in UV space with its current
   procedural material, active environment lights, and point lights, then attaches
   the 512px PNG as the material's image albedo. The baked result is ordinary
   scene data, so it saves, becomes a prefab, and embeds in GLB exports. Baking is
@@ -265,7 +265,7 @@ marked; the rest is folded into the sections above.
   Euler rotations, and each edit writes a pose key at the playhead. Pose keys
   sample during playback and export as quaternion bone tracks beside the existing
   glTF animation. Rigs are scene data with undo, project/prefab support, and MCP
-  tools (`kiln_rig`, `kiln_pose`). The selected bone's influence can be shown as
+  tools (`meshwick_rig`, `meshwick_pose`). The selected bone's influence can be shown as
   a heatmap and painted directly with an add/subtract brush. Painted vertices
   store up to four bone influences, replace automatic weights only where
   painted, and export as the normal GLB skin attributes; one stroke is one undo

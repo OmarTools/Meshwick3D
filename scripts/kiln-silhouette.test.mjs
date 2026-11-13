@@ -106,10 +106,10 @@ after(async () => {
   await server?.close();
 });
 
-describe("Kiln silhouette", () => {
+describe("Meshwick silhouette", () => {
   it("measures a cube as a flat-sided primitive from three angles", () => {
     const scene = sceneWith([node("cube", CUBE)]);
-    const result = applyTool(scene, "kiln_silhouette", { id: "cube" });
+    const result = applyTool(scene, "meshwick_silhouette", { id: "cube" });
     assert.notEqual(result.ok, false, result.note);
     const report = JSON.parse(result.note);
     assert.equal(report.vertices, 8);
@@ -129,7 +129,7 @@ describe("Kiln silhouette", () => {
 
   it("recognises a sphere as round", () => {
     const scene = sceneWith([node("ball", sphereMesh())]);
-    const report = JSON.parse(applyTool(scene, "kiln_silhouette", { id: "ball" }).note);
+    const report = JSON.parse(applyTool(scene, "meshwick_silhouette", { id: "ball" }).note);
     assert.ok(report.flags.some((flag) => flag.kind === "round"), JSON.stringify(report.flags));
     assert.ok(report.primitiveScore >= 0.6, `score ${report.primitiveScore}`);
     assert.notEqual(report.verdict, "silhouette has a distinct profile");
@@ -137,14 +137,14 @@ describe("Kiln silhouette", () => {
 
   it("recognises a cone as tapered", () => {
     const scene = sceneWith([node("cone", coneMesh())]);
-    const report = JSON.parse(applyTool(scene, "kiln_silhouette", { id: "cone" }).note);
+    const report = JSON.parse(applyTool(scene, "meshwick_silhouette", { id: "cone" }).note);
     assert.ok(report.flags.some((flag) => flag.kind === "tapered"), JSON.stringify(report.flags));
     assert.ok(report.primitiveScore > 0.85);
   });
 
   it("uses world transforms and respects the bin count", () => {
     const turned = sceneWith([node("cube", CUBE, [0, 0, 0], [0, 45, 0])]);
-    const report = JSON.parse(applyTool(turned, "kiln_silhouette", { id: "cube", bins: 32 }).note);
+    const report = JSON.parse(applyTool(turned, "meshwick_silhouette", { id: "cube", bins: 32 }).note);
     assert.equal(report.angles[0].bins.length, 32);
     assert.ok(Math.abs(report.angles[0].width - Math.SQRT2) < 1e-4, `rotated front width ${report.angles[0].width}`);
     assert.ok(Math.abs(report.angles[1].width - 1) < 1e-4, `a 45 degree rotated cube is face-on at 45 (${report.angles[1].width})`);
@@ -155,13 +155,13 @@ describe("Kiln silhouette", () => {
     const flat = { positions: [-1, 0, -1, 1, 0, -1, 1, 0, 1], indices: [0, 1, 2] };
     const light = { ...node("lamp", undefined), kind: "light", mesh: undefined };
     const scene = sceneWith([node("flat", flat), light]);
-    const missing = applyTool(scene, "kiln_silhouette", { id: "nope" });
+    const missing = applyTool(scene, "meshwick_silhouette", { id: "nope" });
     assert.equal(missing.ok, false);
     assert.match(missing.note, /mesh id/);
-    const nonMesh = applyTool(scene, "kiln_silhouette", { id: "lamp" });
+    const nonMesh = applyTool(scene, "meshwick_silhouette", { id: "lamp" });
     assert.equal(nonMesh.ok, false);
     assert.match(nonMesh.note, /mesh id/);
-    const flatResult = applyTool(scene, "kiln_silhouette", { id: "flat" });
+    const flatResult = applyTool(scene, "meshwick_silhouette", { id: "flat" });
     assert.equal(flatResult.ok, false);
     assert.match(flatResult.note, /height relief/);
   });

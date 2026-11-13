@@ -106,7 +106,7 @@ after(async () => {
   await server?.close();
 });
 
-describe("Kiln PNG decoding", () => {
+describe("Meshwick PNG decoding", () => {
   it("decodes an RGBA PNG into pixels", () => {
     const dataUrl = plate(3, 2, (x, y) => [x * 40, y * 80, 200, x === 0 && y === 0 ? 0 : 255]);
     const image = pngModule.decodePngData(dataUrl);
@@ -123,7 +123,7 @@ describe("Kiln PNG decoding", () => {
   });
 });
 
-describe("Kiln image to mesh", () => {
+describe("Meshwick image to mesh", () => {
   it("builds a capped, coloured relief mesh", () => {
     const result = imageMesh.imageToMesh(gradientPlate(), { mode: "relief", size: 1.5, thickness: 0.4 });
     assert.equal(result.ok, true, result.note);
@@ -229,7 +229,7 @@ describe("Kiln image to mesh", () => {
 
   it("adds a PNG node to the scene", () => {
     const scene = typesModule.defaultScene();
-    const result = opsModule.applyTool(scene, "kiln_png_3d", {
+    const result = opsModule.applyTool(scene, "meshwick_png_3d", {
       image: gradientPlate(),
       mode: "voxel",
       name: "Sign",
@@ -248,16 +248,16 @@ describe("Kiln image to mesh", () => {
 
   it("rejects a call without an image", () => {
     const scene = typesModule.defaultScene();
-    const result = opsModule.applyTool(scene, "kiln_png_3d", { mode: "relief" });
+    const result = opsModule.applyTool(scene, "meshwick_png_3d", { mode: "relief" });
     assert.equal(result.ok, false);
     assert.match(result.note, /PNG data URL/);
   });
 });
 
-describe("Kiln image-driven edits", () => {
+describe("Meshwick image-driven edits", () => {
   function plateNode() {
     const scene = typesModule.defaultScene();
-    const added = opsModule.applyTool(scene, "kiln_png_3d", {
+    const added = opsModule.applyTool(scene, "meshwick_png_3d", {
       image: gradientPlate(),
       mode: "flat",
       thickness: 0.2,
@@ -270,7 +270,7 @@ describe("Kiln image-driven edits", () => {
   it("displaces a mesh up Y from a height field", () => {
     const { scene, node } = plateNode();
     const before = Math.max(...node.mesh.positions.filter((_, index) => index % 3 === 1));
-    const moved = opsModule.applyTool(scene, "kiln_displace", {
+    const moved = opsModule.applyTool(scene, "meshwick_displace", {
       id: node.id,
       image: gradientPlate(),
       amount: 0.5,
@@ -287,7 +287,7 @@ describe("Kiln image-driven edits", () => {
   it("displaces along normals so side walls move sideways", () => {
     const { scene, node } = plateNode();
     const metrics = (mesh) => mesh.positions.filter((_, index) => index % 3 === 0);
-    const moved = opsModule.applyTool(scene, "kiln_displace", {
+    const moved = opsModule.applyTool(scene, "meshwick_displace", {
       id: node.id,
       image: gradientPlate(),
       amount: 0.4,
@@ -316,7 +316,7 @@ describe("Kiln image-driven edits", () => {
       }
       return { moved, still };
     };
-    const masked = opsModule.applyTool(scene, "kiln_displace", {
+    const masked = opsModule.applyTool(scene, "meshwick_displace", {
       id: node.id,
       image: cutoutPlate(),
       amount: 0.6,
@@ -333,7 +333,7 @@ describe("Kiln image-driven edits", () => {
       assert.ok(Math.abs(afterMask.positions[index + 1] - y) < 1e-6, "transparent side stays flat");
     }
 
-    const full = opsModule.applyTool(scene, "kiln_displace", {
+    const full = opsModule.applyTool(scene, "meshwick_displace", {
       id: node.id,
       image: cutoutPlate(),
       amount: 0.6,
@@ -349,7 +349,7 @@ describe("Kiln image-driven edits", () => {
 
   it("snaps vertex colours to a palette", () => {
     const { scene, node } = plateNode();
-    const snapped = opsModule.applyTool(scene, "kiln_palette", {
+    const snapped = opsModule.applyTool(scene, "meshwick_palette", {
       id: node.id,
       colors: ["#000000", "#ffffff"],
     });
@@ -364,7 +364,7 @@ describe("Kiln image-driven edits", () => {
 
   it("dithers across three swatches", () => {
     const { scene, node } = plateNode();
-    const dithered = opsModule.applyTool(scene, "kiln_palette", {
+    const dithered = opsModule.applyTool(scene, "meshwick_palette", {
       id: node.id,
       colors: ["#000000", "#808080", "#ffffff"],
       dither: true,
@@ -375,13 +375,13 @@ describe("Kiln image-driven edits", () => {
 
   it("reports a bad displacement image and an empty palette", () => {
     const { scene, node } = plateNode();
-    const badImage = opsModule.applyTool(scene, "kiln_displace", {
+    const badImage = opsModule.applyTool(scene, "meshwick_displace", {
       id: node.id,
       image: asDataUrl(Buffer.from("hello")),
     });
     assert.equal(badImage.ok, false);
     assert.match(badImage.note, /decode/i);
-    const badColours = opsModule.applyTool(scene, "kiln_palette", { id: node.id, colors: ["nope"] });
+    const badColours = opsModule.applyTool(scene, "meshwick_palette", { id: node.id, colors: ["nope"] });
     assert.equal(badColours.ok, false);
     assert.match(badColours.note, /hex/);
   });

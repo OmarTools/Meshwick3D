@@ -6,7 +6,7 @@ import type { RigBone, SceneNode, SceneRig, Vec3 } from "./types";
  *
  * The skeleton pose comes from the same sampler the viewport uses, so the
  * placement matches what is on screen at that time. The result is baked into
- * the prop's own transform (Kiln nodes have no parent links), which keeps
+ * the prop's own transform (Meshwick nodes have no parent links), which keeps
  * export, undo, and autosave working without touching the renderer.
  */
 
@@ -139,7 +139,7 @@ export function attachToBone(
   options: AttachOptions = {},
 ): AttachResult {
   const name = typeof options.bone === "string" ? options.bone.trim() : "";
-  if (!name) return { error: "kiln_attach needs a bone name" };
+  if (!name) return { error: "meshwick_attach needs a bone name" };
   const bone = findRigBone(rig, name);
   if (!bone) {
     const names = rig.bones.map((item) => item.name).join(", ");

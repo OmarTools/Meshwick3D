@@ -45,7 +45,7 @@ after(async () => {
   await server?.close();
 });
 
-describe("Kiln glow and transparency materials", () => {
+describe("Meshwick glow and transparency materials", () => {
   it("normalizes emission and opacity in the schema", () => {
     const base = types.material();
     assert.equal(base.emissive, "#000000");
@@ -62,9 +62,9 @@ describe("Kiln glow and transparency materials", () => {
     assert.equal(types.mergeMaterial(base, { opacity: 0 }).opacity, 0.15);
   });
 
-  it("patches glow and transparency through kiln_set_material", () => {
+  it("patches glow and transparency through meshwick_set_material", () => {
     const scene = { ...types.defaultScene(), nodes: [shard(types.material({ color: "#808080" }))] };
-    const result = ops.applyTool(scene, "kiln_set_material", {
+    const result = ops.applyTool(scene, "meshwick_set_material", {
       id: "shard",
       emissive: "#FF6A1A",
       emissiveIntensity: 2.4,
@@ -76,7 +76,7 @@ describe("Kiln glow and transparency materials", () => {
     assert.equal(patched.emissiveIntensity, 2.4);
     assert.equal(patched.opacity, 0.35);
 
-    const clamped = ops.applyTool(result.scene, "kiln_set_material", {
+    const clamped = ops.applyTool(result.scene, "meshwick_set_material", {
       id: "shard",
       material: { emissiveIntensity: 99, opacity: 0 },
     });

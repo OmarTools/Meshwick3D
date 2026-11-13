@@ -1,4 +1,4 @@
-let sessionId = "kiln_local";
+let sessionId = "meshwick_local";
 let inflight = false;
 let queued: HTMLCanvasElement | null = null;
 let listener: ((url: string) => void) | null = null;
@@ -46,7 +46,7 @@ export async function publishFrame(source: HTMLCanvasElement) {
       headers: { "content-type": "application/json", accept: "application/json", "mcp-session-id": sessionId },
       body: JSON.stringify({
         jsonrpc: "2.0",
-        method: "notifications/kiln_frame",
+        method: "notifications/meshwick_frame",
         params: { image: shot.data, width: shot.width, height: shot.height },
       }),
     });

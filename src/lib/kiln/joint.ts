@@ -99,7 +99,7 @@ function nearestColour(mesh: PolyMesh, colors: number[], point: Vec3): [number, 
 }
 
 export function fillJoints(node: SceneNode, rig: SceneRig, options: JointFillOptions = {}): JointFillResult {
-  if (!node.mesh) return { error: "kiln_joint_fill needs a rigged mesh" };
+  if (!node.mesh) return { error: "meshwick_joint_fill needs a rigged mesh" };
   const requested = typeof options.bone === "string" ? options.bone.trim() : "";
   let bones: RigBone[];
   if (requested) {
@@ -137,13 +137,13 @@ export function fillJoints(node: SceneNode, rig: SceneRig, options: JointFillOpt
     }
     caps += 1;
   }
-  if (!caps) return { error: "kiln_joint_fill found no bone heads to cap" };
+  if (!caps) return { error: "meshwick_joint_fill found no bone heads to cap" };
   if (positions.length / 3 > MAX_POLY_VERTICES || indices.length / 3 > MAX_POLY_TRIANGLES) {
-    return { error: "kiln_joint_fill would exceed the lowpoly budget; cap selected bones instead" };
+    return { error: "meshwick_joint_fill would exceed the lowpoly budget; cap selected bones instead" };
   }
   const existing = rig.weightOverrides ?? [];
   if (existing.length + overrides.length > MAX_RIG_WEIGHT_OVERRIDES) {
-    return { error: "kiln_joint_fill would exceed the rig weight override budget" };
+    return { error: "meshwick_joint_fill would exceed the rig weight override budget" };
   }
   return {
     mesh: { ...node.mesh, positions, indices, ...(colors ? { colors } : {}) },

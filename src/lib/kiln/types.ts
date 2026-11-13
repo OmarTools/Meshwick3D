@@ -143,7 +143,7 @@ export type ModelMaterialSlot = {
   name: string;
   /** Original imported color, also used as the starting value for an override. */
   color: string;
-  /** Optional Kiln material override for this imported material. */
+  /** Optional Meshwick material override for this imported material. */
   override?: MaterialSpec;
 };
 
@@ -1037,7 +1037,7 @@ export function coerceCall(raw: unknown): ToolCall | null {
   const record = raw as Record<string, unknown>;
   const name = record.tool ?? record.name;
   if (typeof name !== "string" || !name.trim()) return null;
-  const tool = name.startsWith("kiln_") ? name : `kiln_${name}`;
+  const tool = name.startsWith("meshwick_") ? name : `meshwick_${name}`;
   if (record.arguments && typeof record.arguments === "object") {
     return { tool, arguments: { ...(record.arguments as Record<string, unknown>) } };
   }

@@ -86,10 +86,10 @@ after(async () => {
   await server?.close();
 });
 
-describe("Kiln path array", () => {
+describe("Meshwick path array", () => {
   it("spaces copies evenly along a straight path", () => {
     const scene = sceneWith([node("post")]);
-    const result = applyTool(scene, "kiln_path_array", {
+    const result = applyTool(scene, "meshwick_path_array", {
       ids: ["post"],
       points: [[0, 0, 0], [4, 0, 0]],
       count: 5,
@@ -108,7 +108,7 @@ describe("Kiln path array", () => {
 
   it("measures spacing by arc length around a corner", () => {
     const scene = sceneWith([node("post")]);
-    const result = applyTool(scene, "kiln_path_array", {
+    const result = applyTool(scene, "meshwick_path_array", {
       ids: ["post"],
       points: [[0, 0, 0], [2, 0, 0], [2, 0, 2]],
       count: 5,
@@ -126,8 +126,8 @@ describe("Kiln path array", () => {
 
   it("turns copies to face along the path", () => {
     const scene = sceneWith([node("post")]);
-    const forward = applyTool(scene, "kiln_path_array", { ids: ["post"], points: [[0, 0, 0], [4, 0, 0]], count: 2 });
-    const backward = applyTool(scene, "kiln_path_array", { ids: ["post"], points: [[4, 0, 0], [0, 0, 0]], count: 2 });
+    const forward = applyTool(scene, "meshwick_path_array", { ids: ["post"], points: [[0, 0, 0], [4, 0, 0]], count: 2 });
+    const backward = applyTool(scene, "meshwick_path_array", { ids: ["post"], points: [[4, 0, 0], [0, 0, 0]], count: 2 });
     assert.notEqual(forward.ok, false, forward.note);
     assert.notEqual(backward.ok, false, backward.note);
     for (const copy of forward.scene.nodes.slice(1)) assert.ok(Math.abs(copy.rotation[1] - 90) < 1e-6);
@@ -136,7 +136,7 @@ describe("Kiln path array", () => {
 
   it("taper the array toward the end", () => {
     const scene = sceneWith([node("post")]);
-    const result = applyTool(scene, "kiln_path_array", {
+    const result = applyTool(scene, "meshwick_path_array", {
       ids: ["post"],
       points: [[0, 0, 0], [3, 0, 0]],
       count: 3,
@@ -151,8 +151,8 @@ describe("Kiln path array", () => {
   it("rounds corners when smoothing is on", () => {
     const scene = sceneWith([node("post")]);
     const corner = [[0, 0, 0], [2, 0, 0], [2, 0, 2]];
-    const sharp = applyTool(scene, "kiln_path_array", { ids: ["post"], points: corner, count: 5, align: false });
-    const smooth = applyTool(scene, "kiln_path_array", { ids: ["post"], points: corner, count: 5, smooth: 4, align: false });
+    const sharp = applyTool(scene, "meshwick_path_array", { ids: ["post"], points: corner, count: 5, align: false });
+    const smooth = applyTool(scene, "meshwick_path_array", { ids: ["post"], points: corner, count: 5, smooth: 4, align: false });
     assert.notEqual(sharp.ok, false, sharp.note);
     assert.notEqual(smooth.ok, false, smooth.note);
     const sharpPoints = positionsOf(sharp.scene);
@@ -168,16 +168,16 @@ describe("Kiln path array", () => {
 
   it("refuses short paths, unknown ids, and node-cap overflows", () => {
     const scene = sceneWith([node("a"), node("b")]);
-    const single = applyTool(scene, "kiln_path_array", { ids: ["a"], points: [[0, 0, 0]], count: 4 });
+    const single = applyTool(scene, "meshwick_path_array", { ids: ["a"], points: [[0, 0, 0]], count: 4 });
     assert.equal(single.ok, false);
     assert.match(single.note, /at least two path points/);
-    const flat = applyTool(scene, "kiln_path_array", { ids: ["a"], points: [[1, 1, 1], [1, 1, 1]], count: 4 });
+    const flat = applyTool(scene, "meshwick_path_array", { ids: ["a"], points: [[1, 1, 1], [1, 1, 1]], count: 4 });
     assert.equal(flat.ok, false);
     assert.match(flat.note, /no length/);
-    const missing = applyTool(scene, "kiln_path_array", { ids: ["nope"], points: [[0, 0, 0], [1, 0, 0]], count: 4 });
+    const missing = applyTool(scene, "meshwick_path_array", { ids: ["nope"], points: [[0, 0, 0], [1, 0, 0]], count: 4 });
     assert.equal(missing.ok, false);
     assert.match(missing.note, /mesh ids/);
-    const tooMany = applyTool(scene, "kiln_path_array", { ids: ["a", "b"], points: [[0, 0, 0], [1, 0, 0]], count: 48 });
+    const tooMany = applyTool(scene, "meshwick_path_array", { ids: ["a", "b"], points: [[0, 0, 0], [1, 0, 0]], count: 48 });
     assert.equal(tooMany.ok, false);
     assert.match(tooMany.note, /node cap/);
   });

@@ -85,7 +85,7 @@ function exportRootFor(onlyIds?: readonly string[] | null, includeLods = false):
   });
   if (!selected.length) return null;
   const wrapper = new THREE.Group();
-  wrapper.name = "Kiln selection";
+  wrapper.name = "Meshwick selection";
   for (const child of selected) {
     const copy = cloneWithoutHelpers(child);
     // Selection is an explicit export request, so hidden nodes still go out;
@@ -181,7 +181,7 @@ function animationClip(
     }
   }
   if (!tracks.length) return null;
-  return new THREE.AnimationClip("Kiln action", animation.duration, tracks);
+  return new THREE.AnimationClip("Meshwick action", animation.duration, tracks);
 }
 
 /**

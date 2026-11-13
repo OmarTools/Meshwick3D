@@ -105,10 +105,10 @@ after(async () => {
   await server?.close();
 });
 
-describe("Kiln collision", () => {
+describe("Meshwick collision", () => {
   it("builds a world-space box proxy around a moved mesh", () => {
     const scene = sceneWith([node("crate", boxMesh(2, 2, 2), [5, 1, 0])]);
-    const result = applyTool(scene, "kiln_collision", { id: "crate", shape: "box" });
+    const result = applyTool(scene, "meshwick_collision", { id: "crate", shape: "box" });
     assert.notEqual(result.ok, false, result.note);
     assert.equal(result.scene.nodes.length, 2, "the source is kept");
     const proxy = result.scene.nodes.at(-1);
@@ -123,7 +123,7 @@ describe("Kiln collision", () => {
 
   it("hulls a cube and ignores interior points", () => {
     const scene = sceneWith([node("cube", boxMesh(1, 1, 1, [0, 0, 0]))]);
-    const result = applyTool(scene, "kiln_collision", { id: "cube", shape: "hull" });
+    const result = applyTool(scene, "meshwick_collision", { id: "cube", shape: "hull" });
     assert.notEqual(result.ok, false, result.note);
     const proxy = result.scene.nodes.at(-1);
     assert.equal(proxy.mesh.positions.length / 3, 8, "the interior point is not a hull vertex");
@@ -132,7 +132,7 @@ describe("Kiln collision", () => {
     const { min, max } = bounds(proxy.mesh);
     assert.ok(Math.abs(min[1] + 0.5) < 1e-6 && Math.abs(max[1] - 0.5) < 1e-6);
 
-    const check = applyTool(result.scene, "kiln_validate", { id: proxy.id });
+    const check = applyTool(result.scene, "meshwick_validate", { id: proxy.id });
     assert.equal(JSON.parse(check.note).clean, true, check.note);
   });
 
@@ -140,7 +140,7 @@ describe("Kiln collision", () => {
     const scene = sceneWith([node("pillar", boxMesh(1, 2, 1))]);
     // 12 sides puts ring vertices on both x and z extremes, so the capsule
     // touches its bounding cylinder; an odd side count would inscribe it.
-    const result = applyTool(scene, "kiln_collision", { id: "pillar", shape: "capsule", sides: 12, rings: 3 });
+    const result = applyTool(scene, "meshwick_collision", { id: "pillar", shape: "capsule", sides: 12, rings: 3 });
     assert.notEqual(result.ok, false, result.note);
     const proxy = result.scene.nodes.at(-1);
     const { min, max } = bounds(proxy.mesh);
@@ -148,7 +148,7 @@ describe("Kiln collision", () => {
     assert.ok(Math.abs(min[2] + 0.5) < 1e-4 && Math.abs(max[2] - 0.5) < 1e-4, `z ${min[2]}..${max[2]}`);
     assert.ok(Math.abs(min[1] + 1) < 1e-4 && Math.abs(max[1] - 1) < 1e-4, `y ${min[1]}..${max[1]}`);
     assert.ok(proxy.mesh.indices.length / 3 > 60);
-    const check = applyTool(result.scene, "kiln_validate", { id: proxy.id });
+    const check = applyTool(result.scene, "meshwick_validate", { id: proxy.id });
     const report = JSON.parse(check.note);
     assert.equal(report.clean, true, check.note);
   });
@@ -156,13 +156,13 @@ describe("Kiln collision", () => {
   it("refuses flat hulls, bad shapes, and unknown ids", () => {
     const flat = { positions: [-1, 0, -1, 1, 0, -1, 1, 0, 1, -1, 0, 1], indices: [0, 2, 1, 0, 3, 2] };
     const scene = sceneWith([node("sheet", flat), node("cube", boxMesh())]);
-    const hull = applyTool(scene, "kiln_collision", { id: "sheet", shape: "hull" });
+    const hull = applyTool(scene, "meshwick_collision", { id: "sheet", shape: "hull" });
     assert.equal(hull.ok, false);
     assert.match(hull.note, /non-flat/);
-    const shape = applyTool(scene, "kiln_collision", { id: "cube", shape: "sphere" });
+    const shape = applyTool(scene, "meshwick_collision", { id: "cube", shape: "sphere" });
     assert.equal(shape.ok, false);
     assert.match(shape.note, /box, hull, or capsule/);
-    const missing = applyTool(scene, "kiln_collision", { id: "nope", shape: "box" });
+    const missing = applyTool(scene, "meshwick_collision", { id: "nope", shape: "box" });
     assert.equal(missing.ok, false);
     assert.match(missing.note, /mesh id/);
   });

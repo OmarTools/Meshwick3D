@@ -78,10 +78,10 @@ after(async () => {
   await server?.close();
 });
 
-describe("Kiln paint rule", () => {
+describe("Meshwick paint rule", () => {
   it("paints a height gradient and whitens the tint", () => {
     const scene = sceneWith([node("cube", CUBE)]);
-    const result = applyTool(scene, "kiln_paint_rule", { id: "cube", rule: "height", from: "#000000", to: "#ffffff" });
+    const result = applyTool(scene, "meshwick_paint_rule", { id: "cube", rule: "height", from: "#000000", to: "#ffffff" });
     assert.notEqual(result.ok, false, result.note);
     const painted = result.scene.nodes[0];
     assert.equal(painted.mesh.positions.length, CUBE.positions.length);
@@ -96,7 +96,7 @@ describe("Kiln paint rule", () => {
 
   it("uses world space, so a moved mesh keeps its gradient", () => {
     const scene = sceneWith([node("cube", CUBE, [0, 12, 0])]);
-    const result = applyTool(scene, "kiln_paint_rule", { id: "cube", rule: "height", from: "#000000", to: "#ffffff" });
+    const result = applyTool(scene, "meshwick_paint_rule", { id: "cube", rule: "height", from: "#000000", to: "#ffffff" });
     assert.notEqual(result.ok, false, result.note);
     const mesh = result.scene.nodes[0].mesh;
     assert.deepEqual(colorAt(mesh, 0), [0, 0, 0]);
@@ -105,21 +105,21 @@ describe("Kiln paint rule", () => {
 
   it("paints slope from world normals", () => {
     const upright = sceneWith([node("wall", PLANE)]);
-    const flat = applyTool(upright, "kiln_paint_rule", { id: "wall", rule: "slope", from: "#000000", to: "#ffffff" });
+    const flat = applyTool(upright, "meshwick_paint_rule", { id: "wall", rule: "slope", from: "#000000", to: "#ffffff" });
     assert.notEqual(flat.ok, false, flat.note);
     assert.deepEqual(colorAt(flat.scene.nodes[0].mesh, 0), [0, 0, 0], "a flat plane is not steep");
 
     const turned = sceneWith([node("wall", PLANE, [0, 0, 0], [90, 0, 0])]);
-    const vertical = applyTool(turned, "kiln_paint_rule", { id: "wall", rule: "slope", from: "#000000", to: "#ffffff" });
+    const vertical = applyTool(turned, "meshwick_paint_rule", { id: "wall", rule: "slope", from: "#000000", to: "#ffffff" });
     assert.notEqual(vertical.ok, false, vertical.note);
     assert.deepEqual(colorAt(vertical.scene.nodes[0].mesh, 0), [1, 1, 1], "the same plane stood on edge is fully steep");
   });
 
   it("repeats noise and variation with the same seed", () => {
     const scene = sceneWith([node("terrain", gridMesh(5))]);
-    const first = applyTool(scene, "kiln_paint_rule", { id: "terrain", rule: "noise", seed: 11, scale: 1 });
-    const again = applyTool(scene, "kiln_paint_rule", { id: "terrain", rule: "noise", seed: 11, scale: 1 });
-    const other = applyTool(scene, "kiln_paint_rule", { id: "terrain", rule: "noise", seed: 12, scale: 1 });
+    const first = applyTool(scene, "meshwick_paint_rule", { id: "terrain", rule: "noise", seed: 11, scale: 1 });
+    const again = applyTool(scene, "meshwick_paint_rule", { id: "terrain", rule: "noise", seed: 11, scale: 1 });
+    const other = applyTool(scene, "meshwick_paint_rule", { id: "terrain", rule: "noise", seed: 12, scale: 1 });
     assert.notEqual(first.ok, false, first.note);
     assert.notEqual(other.ok, false, other.note);
     assert.deepEqual(first.scene.nodes[0].mesh.colors, again.scene.nodes[0].mesh.colors);
@@ -127,7 +127,7 @@ describe("Kiln paint rule", () => {
     const uniqueNoise = new Set(first.scene.nodes[0].mesh.colors.map((value) => value.toFixed(3)));
     assert.ok(uniqueNoise.size > 5, "noise varies across vertices");
 
-    const variation = applyTool(scene, "kiln_paint_rule", { id: "terrain", rule: "variation", seed: 3 });
+    const variation = applyTool(scene, "meshwick_paint_rule", { id: "terrain", rule: "variation", seed: 3 });
     assert.notEqual(variation.ok, false, variation.note);
     const tones = new Set(variation.scene.nodes[0].mesh.colors.filter((_, index) => index % 3 === 0).map((value) => value.toFixed(3)));
     assert.ok(tones.size >= 5, `variation gives each vertex a tone (${tones.size})`);
@@ -135,13 +135,13 @@ describe("Kiln paint rule", () => {
 
   it("refuses unknown ids, bad rules, and meshes without faces", () => {
     const scene = sceneWith([node("cube", CUBE), node("empty", { positions: [], indices: [] })]);
-    const missing = applyTool(scene, "kiln_paint_rule", { id: "nope" });
+    const missing = applyTool(scene, "meshwick_paint_rule", { id: "nope" });
     assert.equal(missing.ok, false);
     assert.match(missing.note, /mesh id/);
-    const rule = applyTool(scene, "kiln_paint_rule", { id: "cube", rule: "stripes" });
+    const rule = applyTool(scene, "meshwick_paint_rule", { id: "cube", rule: "stripes" });
     assert.equal(rule.ok, false);
     assert.match(rule.note, /height, slope, noise, or variation/);
-    const empty = applyTool(scene, "kiln_paint_rule", { id: "empty" });
+    const empty = applyTool(scene, "meshwick_paint_rule", { id: "empty" });
     assert.equal(empty.ok, false);
     assert.match(empty.note, /mesh id|with faces/);
   });

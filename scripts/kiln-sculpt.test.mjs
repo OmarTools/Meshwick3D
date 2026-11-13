@@ -90,7 +90,7 @@ after(async () => {
   await server?.close();
 });
 
-describe("Kiln sculpt noise and subdivide", () => {
+describe("Meshwick sculpt noise and subdivide", () => {
   it("splits every triangle into four and keeps the original vertices in place", () => {
     const source = boxMesh();
     const result = sculpt.sculptMesh(source, { op: "subdivide", levels: 1 });
@@ -128,7 +128,7 @@ describe("Kiln sculpt noise and subdivide", () => {
   });
 });
 
-describe("Kiln sculpt deformers", () => {
+describe("Meshwick sculpt deformers", () => {
   it("smooths without collapsing the volume", () => {
     const source = boxMesh();
     const before = extent(source.positions, 0);
@@ -279,9 +279,9 @@ describe("Kiln sculpt deformers", () => {
   });
 });
 
-describe("Kiln sculpt scene integration", () => {
+describe("Meshwick sculpt scene integration", () => {
   function addCharacter() {
-    const added = applyTool(defaultScene(), "kiln_add_character", { preset: "soldier" });
+    const added = applyTool(defaultScene(), "meshwick_add_character", { preset: "soldier" });
     assert.ok(added.ok !== false, added.note);
     const node = added.scene.nodes[0];
     const rig = added.scene.rigs.find((item) => item.nodeId === node.id);
@@ -291,7 +291,7 @@ describe("Kiln sculpt scene integration", () => {
 
   it("reshapes a rigged character and keeps its painted weights", () => {
     const { scene, node, rig } = addCharacter();
-    const result = applyTool(scene, "kiln_sculpt", { id: node.id, op: "smooth", iterations: 2 });
+    const result = applyTool(scene, "meshwick_sculpt", { id: node.id, op: "smooth", iterations: 2 });
     assert.ok(result.ok !== false, result.note);
     const next = result.scene.nodes.find((item) => item.id === node.id);
     assert.equal(next.mesh.indices.length, node.mesh.indices.length);
@@ -303,7 +303,7 @@ describe("Kiln sculpt scene integration", () => {
 
   it("subdivides a character, keeps its colours, and resets painted weights", () => {
     const { scene, node, rig } = addCharacter();
-    const result = applyTool(scene, "kiln_sculpt", { id: node.id, op: "subdivide", levels: 1 });
+    const result = applyTool(scene, "meshwick_sculpt", { id: node.id, op: "subdivide", levels: 1 });
     assert.ok(result.ok !== false, result.note);
     const next = result.scene.nodes.find((item) => item.id === node.id);
     assert.equal(next.mesh.indices.length, node.mesh.indices.length * 4);
@@ -317,7 +317,7 @@ describe("Kiln sculpt scene integration", () => {
   it("decimates a character and resets painted weights", () => {
     const { scene, node, rig } = addCharacter();
     const before = node.mesh.indices.length / 3;
-    const result = applyTool(scene, "kiln_sculpt", { id: node.id, op: "decimate", ratio: 0.5 });
+    const result = applyTool(scene, "meshwick_sculpt", { id: node.id, op: "decimate", ratio: 0.5 });
     assert.ok(result.ok !== false, result.note);
     const next = result.scene.nodes.find((item) => item.id === node.id);
     assert.ok(next.mesh.indices.length / 3 < before, "triangles drop");
@@ -329,27 +329,27 @@ describe("Kiln sculpt scene integration", () => {
   });
 
   it("rejects primitives, unknown nodes, and unknown ops", () => {
-    const added = applyTool(defaultScene(), "kiln_add_primitive", { shape: "box" });
+    const added = applyTool(defaultScene(), "meshwick_add_primitive", { shape: "box" });
     const node = added.scene.nodes[0];
-    const noMesh = applyTool(added.scene, "kiln_sculpt", { id: node.id, op: "smooth" });
+    const noMesh = applyTool(added.scene, "meshwick_sculpt", { id: node.id, op: "smooth" });
     assert.equal(noMesh.ok, false);
     assert.match(noMesh.note, /lowpoly or character/);
 
-    const missing = applyTool(added.scene, "kiln_sculpt", { id: "nope", op: "smooth" });
+    const missing = applyTool(added.scene, "meshwick_sculpt", { id: "nope", op: "smooth" });
     assert.equal(missing.ok, false);
     assert.match(missing.note, /not found/);
 
-    const character = applyTool(defaultScene(), "kiln_add_character", {});
+    const character = applyTool(defaultScene(), "meshwick_add_character", {});
     const target = character.scene.nodes[0];
-    const unknown = applyTool(character.scene, "kiln_sculpt", { id: target.id, op: "polish" });
+    const unknown = applyTool(character.scene, "meshwick_sculpt", { id: target.id, op: "polish" });
     assert.equal(unknown.ok, false);
     assert.match(unknown.note, /unknown sculpt op/);
   });
 
   it("leaves the scene untouched when a sculpt would exceed a cap", () => {
-    const character = applyTool(defaultScene(), "kiln_add_character", {});
+    const character = applyTool(defaultScene(), "meshwick_add_character", {});
     const target = character.scene.nodes[0];
-    const twice = applyTool(character.scene, "kiln_sculpt", { id: target.id, op: "subdivide", levels: 2 });
+    const twice = applyTool(character.scene, "meshwick_sculpt", { id: target.id, op: "subdivide", levels: 2 });
     assert.equal(twice.ok, false);
     assert.match(twice.note, /cap/);
     assert.equal(twice.scene.nodes[0].mesh.indices.length, target.mesh.indices.length);

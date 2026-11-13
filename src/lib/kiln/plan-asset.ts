@@ -8,21 +8,21 @@ export type PlanResponse =
   | { ok: true; title: string; environment?: EnvironmentId; operationsJson: string }
   | { ok: false; error: string };
 
-const SYSTEM = `You block out 3D props for Kiln, a browser asset studio. Call build_scene once.
+const SYSTEM = `You block out 3D props for Meshwick, a browser asset studio. Call build_scene once.
 Rules:
 - Y is up, meters, position is the base of the object on the ground (y=0).
 - Stay inside x/z -6..6. Use yaw in rotation[1] degrees. Avoid tipping objects over.
 - Prefer kits (${KITS.join(", ")}) and recipes (${RECIPES.join(", ")}) over loose boxes.
 - Primitives: ${PRIMITIVES.join(", ")}. Lathes: ${LATHES.join(", ")}. Extrudes: ${EXTRUDES.join(", ")}.
-- Lowpoly (flat-shaded, kiln_add_lowpoly): ${LOWPOLY.join(", ")}. Use these when the brief says lowpoly, faceted, or a game-ready mesh. Custom meshes use vertices + faces, not a preset.
+- Lowpoly (flat-shaded, meshwick_add_lowpoly): ${LOWPOLY.join(", ")}. Use these when the brief says lowpoly, faceted, or a game-ready mesh. Custom meshes use vertices + faces, not a preset.
 - Textures: ${TEXTURES.join(", ")}. Colors are #rrggbb.
-- Game shaders via kiln_set_shader: ${SHADERS.map((shader) => shader.id).filter((id) => id !== "lit").join(", ")}. Use lit only to restore PBR. Omit id to paint every mesh.
-- Each operation is { "tool": "kiln_add_kit", "arguments": { ... } }.
-- Tools: kiln_add_kit, kiln_add_lowpoly, kiln_add_character, kiln_add_primitive, kiln_add_lathe, kiln_add_extrude, kiln_recipe, kiln_set_environment, kiln_set_shader, kiln_camera, kiln_budget, kiln_add_light.
+- Game shaders via meshwick_set_shader: ${SHADERS.map((shader) => shader.id).filter((id) => id !== "lit").join(", ")}. Use lit only to restore PBR. Omit id to paint every mesh.
+- Each operation is { "tool": "meshwick_add_kit", "arguments": { ... } }.
+- Tools: meshwick_add_kit, meshwick_add_lowpoly, meshwick_add_character, meshwick_add_primitive, meshwick_add_lathe, meshwick_add_extrude, meshwick_recipe, meshwick_set_environment, meshwick_set_shader, meshwick_camera, meshwick_budget, meshwick_add_light.
 - 4 to 14 operations. Space objects so they do not occupy the same xz. Stack only when asked (crate on crate: upper y = 0.66).
-- If the brief names a look (hologram, toon, lava, frost), add kiln_set_shader after the meshes. Do not call kiln_screenshot or kiln_turntable inside the plan.
+- If the brief names a look (hologram, toon, lava, frost), add meshwick_set_shader after the meshes. Do not call meshwick_screenshot or meshwick_turntable inside the plan.
 - Give the scene a short title and an environment: studio, dusk, noon, or night.
-Example operations item: {"tool":"kiln_add_kit","arguments":{"kit":"lantern","position":[1.2,0,0.4],"material":{"color":"#9aa0a6","texture":"metal","metalness":0.7,"roughness":0.3}}}`;
+Example operations item: {"tool":"meshwick_add_kit","arguments":{"kit":"lantern","position":[1.2,0,0.4],"material":{"color":"#9aa0a6","texture":"metal","metalness":0.7,"roughness":0.3}}}`;
 
 export const planAsset = createServerFn({ method: "POST" })
   .validator((data: unknown) => {
@@ -52,7 +52,7 @@ export const planAsset = createServerFn({ method: "POST" })
               type: "function",
               function: {
                 name: "build_scene",
-                description: "Block out the Kiln scene.",
+                description: "Block out the Meshwick scene.",
                 parameters: {
                   type: "object",
                   properties: {

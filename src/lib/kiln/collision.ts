@@ -140,7 +140,7 @@ function hullMesh(points: Vec3[], detail: number): CollisionResult {
     if (!unique.has(key)) unique.set(key, point);
   }
   let cloud = [...unique.values()];
-  if (cloud.length < 4) return { error: "kiln_collision hull needs at least four distinct points" };
+  if (cloud.length < 4) return { error: "meshwick_collision hull needs at least four distinct points" };
   if (cloud.length > detail) {
     const stride = Math.ceil(cloud.length / detail);
     const sampled = cloud.filter((_, index) => index % stride === 0);
@@ -193,7 +193,7 @@ function hullMesh(points: Vec3[], detail: number): CollisionResult {
   let low = 0;
   for (let i = 1; i < cloud.length; i += 1) if (cloud[i][0] < cloud[low][0]) low = i;
   const second = farthestFrom(cloud[low]);
-  if (second.distance < eps) return { error: "kiln_collision hull needs a non-degenerate point cloud" };
+  if (second.distance < eps) return { error: "meshwick_collision hull needs a non-degenerate point cloud" };
   const lineStart = cloud[low];
   const lineEnd = cloud[second.index];
   const lineDirection: Vec3 = [
@@ -218,7 +218,7 @@ function hullMesh(points: Vec3[], detail: number): CollisionResult {
       third = i;
     }
   }
-  if (third < 0 || bestLine < eps) return { error: "kiln_collision hull needs a non-flat mesh" };
+  if (third < 0 || bestLine < eps) return { error: "meshwick_collision hull needs a non-flat mesh" };
   const planeNormal = (() => {
     const a = cloud[low];
     const b = cloud[second.index];
@@ -248,7 +248,7 @@ function hullMesh(points: Vec3[], detail: number): CollisionResult {
       fourth = i;
     }
   }
-  if (fourth < 0 || bestPlane < eps) return { error: "kiln_collision hull needs a non-flat mesh" };
+  if (fourth < 0 || bestPlane < eps) return { error: "meshwick_collision hull needs a non-flat mesh" };
   const tetra = [low, second.index, third, fourth];
   const interior: Vec3 = [
     (cloud[tetra[0]][0] + cloud[tetra[1]][0] + cloud[tetra[2]][0] + cloud[tetra[3]][0]) / 4,
@@ -265,7 +265,7 @@ function hullMesh(points: Vec3[], detail: number): CollisionResult {
     const face = faceOf(cloud, a, b, c, interior);
     if (face) faces.push(face);
   }
-  if (faces.length < 4) return { error: "kiln_collision hull could not seed a tetrahedron" };
+  if (faces.length < 4) return { error: "meshwick_collision hull could not seed a tetrahedron" };
   const isTetra = new Set(tetra);
   for (let index = 0; index < cloud.length; index += 1) {
     if (isTetra.has(index)) continue;
@@ -292,7 +292,7 @@ function hullMesh(points: Vec3[], detail: number): CollisionResult {
       const face = faceOf(cloud, u, v, index, interior);
       if (face) faces.push(face);
     }
-    if (faces.length > MAX_POLY_TRIANGLES) return { error: "kiln_collision hull is too dense" };
+    if (faces.length > MAX_POLY_TRIANGLES) return { error: "meshwick_collision hull is too dense" };
   }
   const positions: Vec3[] = [];
   const indices: number[] = [];
@@ -308,7 +308,7 @@ function capsuleMesh(bounds: Box3, sides: number, rings: number): CollisionResul
   const axis = size[0] >= size[1] && size[0] >= size[2] ? 0 : size[2] >= size[1] ? 2 : 1;
   const others = [0, 1, 2].filter((index) => index !== axis);
   const radius = Math.min(size[others[0]], size[others[1]]) / 2;
-  if (radius < 1e-4) return { error: "kiln_collision capsule needs a non-flat mesh" };
+  if (radius < 1e-4) return { error: "meshwick_collision capsule needs a non-flat mesh" };
   const half = Math.max(0, size[axis] / 2 - radius);
   const local: Vec3[] = [[0, -half - radius, 0]];
   const profile: Array<{ y: number; r: number }> = [];
@@ -363,9 +363,9 @@ function capsuleMesh(bounds: Box3, sides: number, rings: number): CollisionResul
 
 export function collisionMesh(node: SceneNode, shape: CollisionShape, options: CollisionOptions = {}): CollisionResult {
   const world = worldMesh(node);
-  if (!world || !world.indices.length) return { error: "kiln_collision needs a mesh with faces" };
+  if (!world || !world.indices.length) return { error: "meshwick_collision needs a mesh with faces" };
   const bounds = meshBounds(world);
-  if (!bounds) return { error: "kiln_collision needs a mesh with finite bounds" };
+  if (!bounds) return { error: "meshwick_collision needs a mesh with finite bounds" };
   if (shape === "box") return { mesh: boxMesh(bounds) };
   if (shape === "capsule") {
     return capsuleMesh(

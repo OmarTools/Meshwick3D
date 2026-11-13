@@ -109,9 +109,9 @@ function vertexNormals(mesh: PolyMesh, count: number): Vec3[] {
 }
 
 export function paintMesh(node: SceneNode, options: PaintOptions = {}): PaintResult {
-  if (!node.mesh || !node.mesh.indices.length) return { error: "kiln_paint_rule needs a mesh with faces" };
+  if (!node.mesh || !node.mesh.indices.length) return { error: "meshwick_paint_rule needs a mesh with faces" };
   const world = worldMesh(node);
-  if (!world) return { error: "kiln_paint_rule needs a mesh with faces" };
+  if (!world) return { error: "meshwick_paint_rule needs a mesh with faces" };
   const rule = isPaintRule(options.rule) ? options.rule : "height";
   const from = hexToRgb(typeof options.from === "string" ? options.from : "#4a6b3a");
   const to = hexToRgb(typeof options.to === "string" ? options.to : "#d8c9a3");

@@ -91,21 +91,21 @@ after(async () => {
   await server?.close();
 });
 
-describe("Kiln mesh contracts", () => {
+describe("Meshwick mesh contracts", () => {
   it("reports genus and connected components in stats", () => {
     const scene = sceneWith(node("cube", cube()), node("ring", torus()), node("pair", cube()));
-    const cubeStats = JSON.parse(ops.applyTool(scene, "kiln_stats", { id: "cube" }).note);
+    const cubeStats = JSON.parse(ops.applyTool(scene, "meshwick_stats", { id: "cube" }).note);
     assert.equal(cubeStats.genus, 0);
     assert.equal(cubeStats.components, 1);
     assert.equal(cubeStats.watertight, true);
-    const torusStats = JSON.parse(ops.applyTool(scene, "kiln_stats", { id: "ring" }).note);
+    const torusStats = JSON.parse(ops.applyTool(scene, "meshwick_stats", { id: "ring" }).note);
     assert.equal(torusStats.genus, 1, "a torus has one handle");
     assert.equal(torusStats.components, 1);
   });
 
   it("measures wall thickness and passes a realistic contract", () => {
     const scene = sceneWith(node("crate", cube(1, 0.5)));
-    const result = ops.applyTool(scene, "kiln_check", {
+    const result = ops.applyTool(scene, "meshwick_check", {
       id: "crate",
       maxTriangles: 12,
       watertight: true,
@@ -125,17 +125,17 @@ describe("Kiln mesh contracts", () => {
 
   it("fails triangle, wall, size, and ground checks individually", () => {
     const scene = sceneWith(node("crate", cube(1, 0.5)));
-    const budget = JSON.parse(ops.applyTool(scene, "kiln_check", { id: "crate", maxTriangles: 6 }).note);
+    const budget = JSON.parse(ops.applyTool(scene, "meshwick_check", { id: "crate", maxTriangles: 6 }).note);
     assert.equal(budget.pass, false);
     assert.equal(budget.checks.find((check) => check.id === "triangles").pass, false);
-    const wall = JSON.parse(ops.applyTool(scene, "kiln_check", { id: "crate", minWall: 2 }).note);
+    const wall = JSON.parse(ops.applyTool(scene, "meshwick_check", { id: "crate", minWall: 2 }).note);
     assert.equal(wall.checks.find((check) => check.id === "wall").pass, false);
-    const size = JSON.parse(ops.applyTool(scene, "kiln_check", { id: "crate", size: [2, 1, 1], tolerance: 0.01 }).note);
+    const size = JSON.parse(ops.applyTool(scene, "meshwick_check", { id: "crate", size: [2, 1, 1], tolerance: 0.01 }).note);
     assert.equal(size.checks.find((check) => check.id === "size").pass, false);
     const floatingScene = sceneWith(node("float", cube(1, 1)));
-    const floating = JSON.parse(ops.applyTool(floatingScene, "kiln_check", { id: "float", ground: true }).note);
+    const floating = JSON.parse(ops.applyTool(floatingScene, "meshwick_check", { id: "float", ground: true }).note);
     assert.equal(floating.checks.find((check) => check.id === "ground").pass, false);
-    const watertight = JSON.parse(ops.applyTool(scene, "kiln_check", { id: "crate", watertight: true }).note);
+    const watertight = JSON.parse(ops.applyTool(scene, "meshwick_check", { id: "crate", watertight: true }).note);
     assert.equal(watertight.checks.find((check) => check.id === "watertight").pass, true);
   });
 
@@ -145,10 +145,10 @@ describe("Kiln mesh contracts", () => {
       indices: [0, 1, 2, 0, 2, 3],
     };
     const scene = sceneWith(node("plane", plane));
-    const stats = JSON.parse(ops.applyTool(scene, "kiln_stats", { id: "plane" }).note);
+    const stats = JSON.parse(ops.applyTool(scene, "meshwick_stats", { id: "plane" }).note);
     assert.equal(stats.watertight, false);
     assert.equal(stats.genus, null);
-    const report = JSON.parse(ops.applyTool(scene, "kiln_check", { id: "plane", watertight: true }).note);
+    const report = JSON.parse(ops.applyTool(scene, "meshwick_check", { id: "plane", watertight: true }).note);
     assert.equal(report.pass, false);
     assert.equal(report.checks.find((check) => check.id === "topology").pass, false);
     assert.equal(report.checks.find((check) => check.id === "watertight").pass, false);
@@ -156,7 +156,7 @@ describe("Kiln mesh contracts", () => {
 
   it("refuses nodes without a mesh", () => {
     const scene = sceneWith({ ...node("empty", undefined), kind: "light", mesh: undefined });
-    const result = ops.applyTool(scene, "kiln_check", { id: "empty" });
+    const result = ops.applyTool(scene, "meshwick_check", { id: "empty" });
     assert.equal(result.ok, false);
     assert.match(result.note, /mesh/);
   });

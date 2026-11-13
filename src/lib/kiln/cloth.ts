@@ -126,7 +126,7 @@ function surfaceAt(collider: Collider, x: number, z: number): number {
 }
 
 export function drapeMesh(mesh: PolyMesh, options: DrapeOptions = {}): DrapeResult {
-  if (!mesh.indices.length) return { error: "kiln_drape needs a target mesh with faces" };
+  if (!mesh.indices.length) return { error: "meshwick_drape needs a target mesh with faces" };
 
   let minX = Infinity;
   let maxX = -Infinity;
@@ -155,7 +155,7 @@ export function drapeMesh(mesh: PolyMesh, options: DrapeOptions = {}): DrapeResu
   const spacing = size / resolution;
   const relax = 1 + Math.round(stiffness * 4);
   const collider = buildCollider(mesh, spacing + thickness);
-  if (!collider) return { error: "kiln_drape needs a target mesh with faces" };
+  if (!collider) return { error: "meshwick_drape needs a target mesh with faces" };
 
   const side = resolution + 1;
   const count = side * side;

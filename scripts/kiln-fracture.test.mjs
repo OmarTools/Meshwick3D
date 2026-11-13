@@ -103,7 +103,7 @@ after(async () => {
 });
 
 function addBox() {
-  const added = applyTool(defaultScene(), "kiln_add_lowpoly", {
+  const added = applyTool(defaultScene(), "meshwick_add_lowpoly", {
     vertices: boxCorners(),
     faces: FACES,
     name: "Block",
@@ -112,7 +112,7 @@ function addBox() {
   return added;
 }
 
-describe("Kiln plane cut", () => {
+describe("Meshwick plane cut", () => {
   it("splits a closed box into two watertight halves", () => {
     const source = boxMesh();
     const result = fracture.cutMesh(source, { axis: "y" });
@@ -143,7 +143,7 @@ describe("Kiln plane cut", () => {
   });
 });
 
-describe("Kiln shatter", () => {
+describe("Meshwick shatter", () => {
   it("breaks a box into radial wedges that stay inside it", () => {
     const source = boxMesh();
     const result = fracture.shatterMesh(source, { style: "radial", pieces: 4 });
@@ -184,11 +184,11 @@ describe("Kiln shatter", () => {
   });
 });
 
-describe("Kiln fracture scene integration", () => {
+describe("Meshwick fracture scene integration", () => {
   it("replaces the node with two named pieces that keep the break in place", () => {
     const added = addBox();
     const node = added.scene.nodes[0];
-    const result = applyTool(added.scene, "kiln_cut", { id: node.id, axis: "y" });
+    const result = applyTool(added.scene, "meshwick_cut", { id: node.id, axis: "y" });
     assert.ok(result.ok !== false, result.note);
     assert.equal(result.scene.nodes.length, 2);
     assert.ok(!result.scene.nodes.some((item) => item.id === node.id));
@@ -207,12 +207,12 @@ describe("Kiln fracture scene integration", () => {
 
   it("keeps a group pointing at the pieces", () => {
     const first = addBox();
-    const two = applyTool(first.scene, "kiln_add_lowpoly", { vertices: boxCorners(), faces: FACES, name: "Block 2" });
+    const two = applyTool(first.scene, "meshwick_add_lowpoly", { vertices: boxCorners(), faces: FACES, name: "Block 2" });
     assert.equal(two.scene.nodes.length, 2);
     const [left, right] = two.scene.nodes;
-    const grouped = applyTool(two.scene, "kiln_group", { ids: [left.id, right.id], name: "Rubble" });
+    const grouped = applyTool(two.scene, "meshwick_group", { ids: [left.id, right.id], name: "Rubble" });
     assert.ok(grouped.ok !== false, grouped.note);
-    const result = applyTool(grouped.scene, "kiln_cut", { id: left.id, axis: "y" });
+    const result = applyTool(grouped.scene, "meshwick_cut", { id: left.id, axis: "y" });
     assert.ok(result.ok !== false, result.note);
     const group = result.scene.groups.find((item) => item.id === grouped.scene.groups[0].id);
     assert.ok(group);
@@ -223,9 +223,9 @@ describe("Kiln fracture scene integration", () => {
   it("throws shards outward and spins them when asked", () => {
     const added = addBox();
     const id = added.scene.nodes[0].id;
-    const still = applyTool(added.scene, "kiln_shatter", { id, pieces: 4 });
-    const blown = applyTool(added.scene, "kiln_shatter", { id, pieces: 4, spread: 0.3, spin: 20, seed: 5 });
-    const again = applyTool(added.scene, "kiln_shatter", { id, pieces: 4, spread: 0.3, spin: 20, seed: 5 });
+    const still = applyTool(added.scene, "meshwick_shatter", { id, pieces: 4 });
+    const blown = applyTool(added.scene, "meshwick_shatter", { id, pieces: 4, spread: 0.3, spin: 20, seed: 5 });
+    const again = applyTool(added.scene, "meshwick_shatter", { id, pieces: 4, spread: 0.3, spin: 20, seed: 5 });
     assert.ok(still.ok !== false && blown.ok !== false && again.ok !== false);
     assert.equal(still.scene.nodes.length, 4);
     for (let i = 0; i < still.scene.nodes.length; i += 1) {
@@ -242,7 +242,7 @@ describe("Kiln fracture scene integration", () => {
   it("settles scattered shards onto the ground", () => {
     const added = addBox();
     const id = added.scene.nodes[0].id;
-    const result = applyTool(added.scene, "kiln_shatter", { id, pieces: 5, spread: 0.3, spin: 15, settle: true, seed: 3 });
+    const result = applyTool(added.scene, "meshwick_shatter", { id, pieces: 5, spread: 0.3, spin: 15, settle: true, seed: 3 });
     assert.ok(result.ok !== false, result.note);
     assert.equal(result.scene.nodes.length, 5);
     const euler = new THREE.Euler();
@@ -266,7 +266,7 @@ describe("Kiln fracture scene integration", () => {
       assert.ok(Math.abs(piece.position[1] + lowest) < 1e-6, "each shard rests on y=0");
       assert.ok(Math.abs(piece.rotation[0]) > 1e-6 || Math.abs(piece.rotation[2]) > 1e-6, "settling tips the shard");
     }
-    const again = applyTool(added.scene, "kiln_shatter", { id, pieces: 5, spread: 0.3, spin: 15, settle: true, seed: 3 });
+    const again = applyTool(added.scene, "meshwick_shatter", { id, pieces: 5, spread: 0.3, spin: 15, settle: true, seed: 3 });
     assert.deepEqual(
       again.scene.nodes.map((piece) => piece.position),
       result.scene.nodes.map((piece) => piece.position),
@@ -274,24 +274,24 @@ describe("Kiln fracture scene integration", () => {
   });
 
   it("refuses a rigged mesh until the rig is dropped", () => {
-    const added = applyTool(defaultScene(), "kiln_add_character", {});
+    const added = applyTool(defaultScene(), "meshwick_add_character", {});
     const node = added.scene.nodes[0];
     assert.equal(added.scene.rigs.length, 1);
-    const refused = applyTool(added.scene, "kiln_shatter", { id: node.id, pieces: 4 });
+    const refused = applyTool(added.scene, "meshwick_shatter", { id: node.id, pieces: 4 });
     assert.equal(refused.ok, false);
     assert.match(refused.note, /rigged/);
     assert.equal(refused.scene.rigs.length, 1);
-    const allowed = applyTool(added.scene, "kiln_shatter", { id: node.id, pieces: 4, dropRig: true });
+    const allowed = applyTool(added.scene, "meshwick_shatter", { id: node.id, pieces: 4, dropRig: true });
     assert.ok(allowed.ok !== false, allowed.note);
     assert.equal(allowed.scene.rigs.length, 0);
     assert.equal(allowed.scene.nodes.length, 4);
   });
 
   it("fractures a preset lowpoly node by materialising its mesh", () => {
-    const added = applyTool(defaultScene(), "kiln_add_lowpoly", { preset: "crystal" });
+    const added = applyTool(defaultScene(), "meshwick_add_lowpoly", { preset: "crystal" });
     const node = added.scene.nodes[0];
     assert.equal(node.mesh, undefined);
-    const cut = applyTool(added.scene, "kiln_cut", { id: node.id, axis: "y" });
+    const cut = applyTool(added.scene, "meshwick_cut", { id: node.id, axis: "y" });
     assert.ok(cut.ok !== false, cut.note);
     assert.equal(cut.scene.nodes.length, 2);
     for (const piece of cut.scene.nodes) {
@@ -301,14 +301,14 @@ describe("Kiln fracture scene integration", () => {
   });
 
   it("reports unknown styles and plain primitives", () => {
-    const added = applyTool(defaultScene(), "kiln_add_primitive", { shape: "box" });
+    const added = applyTool(defaultScene(), "meshwick_add_primitive", { shape: "box" });
     const primitive = added.scene.nodes[0];
-    const noMesh = applyTool(added.scene, "kiln_cut", { id: primitive.id });
+    const noMesh = applyTool(added.scene, "meshwick_cut", { id: primitive.id });
     assert.equal(noMesh.ok, false);
     assert.match(noMesh.note, /lowpoly or character/);
 
     const box = addBox();
-    const unknown = applyTool(box.scene, "kiln_shatter", { id: box.scene.nodes[0].id, style: "fan" });
+    const unknown = applyTool(box.scene, "meshwick_shatter", { id: box.scene.nodes[0].id, style: "fan" });
     assert.equal(unknown.ok, false);
     assert.match(unknown.note, /unknown shatter style/);
   });

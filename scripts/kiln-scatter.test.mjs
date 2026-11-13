@@ -82,10 +82,10 @@ after(async () => {
   await server?.close();
 });
 
-describe("Kiln scatter", () => {
+describe("Meshwick scatter", () => {
   it("populates a disc with seated copies", () => {
     const scene = sceneWith([node("tree", boxMesh())]);
-    const result = applyTool(scene, "kiln_scatter", { ids: ["tree"], count: 6, radius: 2, seed: 4 });
+    const result = applyTool(scene, "meshwick_scatter", { ids: ["tree"], count: 6, radius: 2, seed: 4 });
     assert.notEqual(result.ok, false, result.note);
     const copies = result.scene.nodes.slice(1);
     assert.equal(copies.length, 6);
@@ -102,9 +102,9 @@ describe("Kiln scatter", () => {
 
   it("repeats for the same seed and varies otherwise", () => {
     const scene = sceneWith([node("rock", boxMesh())]);
-    const first = applyTool(scene, "kiln_scatter", { ids: ["rock"], count: 5, radius: 3, seed: 2 });
-    const again = applyTool(scene, "kiln_scatter", { ids: ["rock"], count: 5, radius: 3, seed: 2 });
-    const other = applyTool(scene, "kiln_scatter", { ids: ["rock"], count: 5, radius: 3, seed: 3 });
+    const first = applyTool(scene, "meshwick_scatter", { ids: ["rock"], count: 5, radius: 3, seed: 2 });
+    const again = applyTool(scene, "meshwick_scatter", { ids: ["rock"], count: 5, radius: 3, seed: 2 });
+    const other = applyTool(scene, "meshwick_scatter", { ids: ["rock"], count: 5, radius: 3, seed: 3 });
     assert.deepEqual(
       first.scene.nodes.slice(1).map((copy) => copy.position),
       again.scene.nodes.slice(1).map((copy) => copy.position),
@@ -117,7 +117,7 @@ describe("Kiln scatter", () => {
 
   it("copies every selected source", () => {
     const scene = sceneWith([node("a", boxMesh()), node("b", boxMesh())]);
-    const result = applyTool(scene, "kiln_scatter", { ids: ["a", "b"], count: 2, radius: 1 });
+    const result = applyTool(scene, "meshwick_scatter", { ids: ["a", "b"], count: 2, radius: 1 });
     assert.notEqual(result.ok, false, result.note);
     assert.equal(result.scene.nodes.length, 6);
     assert.match(result.note, /4 copies of 2 meshes/);
@@ -125,7 +125,7 @@ describe("Kiln scatter", () => {
 
   it("keeps transform jitter optional", () => {
     const scene = sceneWith([node("crate", boxMesh())]);
-    const result = applyTool(scene, "kiln_scatter", {
+    const result = applyTool(scene, "meshwick_scatter", {
       ids: ["crate"],
       count: 3,
       radius: 1,
@@ -141,10 +141,10 @@ describe("Kiln scatter", () => {
 
   it("refuses a scatter past the node cap and unknown ids", () => {
     const scene = sceneWith([node("a", boxMesh()), node("b", boxMesh())]);
-    const tooMany = applyTool(scene, "kiln_scatter", { ids: ["a", "b"], count: 48, radius: 4 });
+    const tooMany = applyTool(scene, "meshwick_scatter", { ids: ["a", "b"], count: 48, radius: 4 });
     assert.equal(tooMany.ok, false);
     assert.match(tooMany.note, /node cap/);
-    const missing = applyTool(scene, "kiln_scatter", { ids: ["nope"], count: 2 });
+    const missing = applyTool(scene, "meshwick_scatter", { ids: ["nope"], count: 2 });
     assert.equal(missing.ok, false);
     assert.match(missing.note, /mesh ids/);
   });

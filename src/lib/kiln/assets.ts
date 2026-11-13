@@ -26,10 +26,10 @@ const DESCRIPTION_MAX = 240;
 const TAG_MAX = 24;
 
 export const ASSET_TOOL_NAMES = new Set([
-  "kiln_list_assets",
-  "kiln_save_asset",
-  "kiln_add_asset",
-  "kiln_delete_asset",
+  "meshwick_list_assets",
+  "meshwick_save_asset",
+  "meshwick_add_asset",
+  "meshwick_delete_asset",
 ]);
 
 /** A user-authored prefab saved in the browser-local library. */
@@ -346,7 +346,7 @@ export function applyAssetTool(
   args: Record<string, unknown> = {},
 ): AssetToolResult {
   switch (tool) {
-    case "kiln_list_assets": {
+    case "meshwick_list_assets": {
       const tag = cleanText(args.tag, TAG_MAX);
       const list = tag ? assets.filter((asset) => asset.tags.includes(tag)) : assets;
       const lines = list.length
@@ -354,10 +354,10 @@ export function applyAssetTool(
             const extras = [asset.tags.length ? `tags=${asset.tags.join(",")}` : "", asset.description ? `— ${asset.description}` : ""].filter(Boolean).join(" ");
             return `${asset.id} — ${asset.name} — ${asset.nodes.length} meshes — ${assetSummary(asset).triangles} tris${extras ? ` ${extras}` : ""}`;
           })
-        : [tag ? `No assets tagged “${tag}”.` : "The local asset library is empty. Save a selection with kiln_save_asset or from the Kiln Library panel."];
+        : [tag ? `No assets tagged “${tag}”.` : "The local asset library is empty. Save a selection with meshwick_save_asset or from the Meshwick Library panel."];
       return { scene, assets, note: lines.join("\n") };
     }
-    case "kiln_save_asset": {
+    case "meshwick_save_asset": {
       const name = cleanText(args.name, NAME_MAX);
       if (!name) return { scene, assets, note: "name is required", ok: false };
       if (assets.length >= ASSET_LIMIT) return { scene, assets, note: `asset library is full (${ASSET_LIMIT})`, ok: false };
@@ -382,11 +382,11 @@ export function applyAssetTool(
       return {
         scene,
         assets: next,
-        note: `Saved “${created.asset.name}” as asset ${created.asset.id} (${created.asset.nodes.length} meshes). Use kiln_add_asset with this id.`,
+        note: `Saved “${created.asset.name}” as asset ${created.asset.id} (${created.asset.nodes.length} meshes). Use meshwick_add_asset with this id.`,
         assetMutates: true,
       };
     }
-    case "kiln_add_asset": {
+    case "meshwick_add_asset": {
       const id = typeof args.id === "string" ? args.id : "";
       const asset = assets.find((item) => item.id === id);
       if (!asset) return { scene, assets, note: `asset ${id || "(missing id)"} not found`, ok: false };
@@ -395,7 +395,7 @@ export function applyAssetTool(
       if (placed.error) return { scene, assets, note: placed.error, ok: false };
       return { scene: placed.scene, assets, note: placed.note };
     }
-    case "kiln_delete_asset": {
+    case "meshwick_delete_asset": {
       const id = typeof args.id === "string" ? args.id : "";
       const asset = assets.find((item) => item.id === id);
       if (!asset) return { scene, assets, note: `asset ${id || "(missing id)"} not found`, ok: false };

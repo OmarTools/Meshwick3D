@@ -1,8 +1,8 @@
 /**
- * Turn a PNG silhouette into a Kiln poly mesh.
+ * Turn a PNG silhouette into a Meshwick poly mesh.
  *
  * The image plane is XZ and the extrusion runs up the Y axis, so the result
- * seats on the ground like every other Kiln node. Colours are sampled per cell
+ * seats on the ground like every other Meshwick node. Colours are sampled per cell
  * and written as vertex colours, which keeps the model paintable and exports as
  * glTF COLOR_0.
  */

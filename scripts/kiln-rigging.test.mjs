@@ -81,22 +81,22 @@ after(async () => {
 });
 
 function makeRiggedScene() {
-  const added = applyTool(defaultScene(), "kiln_add_primitive", { shape: "box" });
+  const added = applyTool(defaultScene(), "meshwick_add_primitive", { shape: "box" });
   assert.equal(added.scene.nodes.length, 1);
   const node = added.scene.nodes[0];
-  const rigged = applyTool(added.scene, "kiln_rig", {
+  const rigged = applyTool(added.scene, "meshwick_rig", {
     id: node.id,
     bones: 3,
     name: "Regression rig",
   });
   assert.equal(rigged.scene.rigs.length, 1);
-  const first = applyTool(rigged.scene, "kiln_pose", {
+  const first = applyTool(rigged.scene, "meshwick_pose", {
     id: node.id,
     bone: "Root",
     rotation: [20, 0, 0],
     time: 0,
   });
-  const second = applyTool(first.scene, "kiln_pose", {
+  const second = applyTool(first.scene, "meshwick_pose", {
     id: node.id,
     bone: "Spine",
     rotation: [0, 30, 0],
@@ -206,7 +206,7 @@ function makeSkinnedRoot(rig) {
   return root;
 }
 
-describe("Kiln rigging regression", () => {
+describe("Meshwick rigging regression", () => {
   it("creates a bone chain and interpolates pose keys", () => {
     const { node } = makeRiggedScene();
     const rig = rigging.createDefaultRig(node, 3, "Test rig");
@@ -311,11 +311,11 @@ describe("Kiln rigging regression", () => {
     assert.equal(scene.rigs.length, 1);
     assert.equal(scene.rigs[0].keys.length, 2);
     assert.equal(
-      applyTool(scene, "kiln_pose", { id: node.id, bone: "missing", rotation: [0, 0, 0] }).ok,
+      applyTool(scene, "meshwick_pose", { id: node.id, bone: "missing", rotation: [0, 0, 0] }).ok,
       false,
     );
 
-    const recapped = applyTool(scene, "kiln_rig", { id: node.id, bones: 99, name: "Capped rig" });
+    const recapped = applyTool(scene, "meshwick_rig", { id: node.id, bones: 99, name: "Capped rig" });
     assert.equal(recapped.scene.rigs[0].bones.length, 12);
     assert.equal(recapped.scene.rigs[0].keys.length, 0);
 
@@ -328,9 +328,9 @@ describe("Kiln rigging regression", () => {
 
     const orphaned = sanitizeScene({ ...scene, rigs: [{ ...scene.rigs[0], nodeId: "missing" }] });
     assert.equal(orphaned.rigs.length, 0);
-    const deleted = applyTool(scene, "kiln_delete", { id: node.id });
+    const deleted = applyTool(scene, "meshwick_delete", { id: node.id });
     assert.equal(deleted.scene.rigs.length, 0);
-    assert.equal(applyTool(scene, "kiln_clear", {}).scene.rigs.length, 0);
+    assert.equal(applyTool(scene, "meshwick_clear", {}).scene.rigs.length, 0);
   });
 
   it("keeps rig data through prefab validation and instantiation", () => {
@@ -454,9 +454,9 @@ describe("Kiln rigging regression", () => {
   });
 });
 
-describe("Kiln character builder", () => {
+describe("Meshwick character builder", () => {
   function soldier(args = {}) {
-    const built = applyTool(defaultScene(), "kiln_add_character", { preset: "soldier", ...args });
+    const built = applyTool(defaultScene(), "meshwick_add_character", { preset: "soldier", ...args });
     assert.equal(built.ok, undefined);
     return built.scene;
   }

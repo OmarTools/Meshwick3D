@@ -99,7 +99,7 @@ async function parse(source: string, format: ModelFormat): Promise<LoadedModel> 
   }
   const center = box.getCenter(new Vector3());
 
-  // Kiln's node origin is the centre of the footprint at ground level.
+  // Meshwick's node origin is the centre of the footprint at ground level.
   object.position.x -= center.x;
   object.position.y -= box.min.y;
   object.position.z -= center.z;

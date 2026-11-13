@@ -106,7 +106,7 @@ function fail(id: unknown, code: number, message: string, sessionId?: string | n
 }
 
 export function sessionIdFrom(request: Request): string | null {
-  // A join link (?session=kiln_…) lets an agent edit the live studio scene;
+  // A join link (?session=meshwick_…) lets an agent edit the live studio scene;
   // the header stays authoritative once a client has been issued an id.
   const candidates = [request.headers.get("mcp-session-id"), new URL(request.url).searchParams.get("session")];
   for (const candidate of candidates) {
@@ -131,56 +131,56 @@ function toolResult(scene: SceneDoc, note: string, isError = false) {
 }
 
 const MUTATORS = new Set([
-  "kiln_load_scene",
-  "kiln_clear",
-  "kiln_set_environment",
-  "kiln_add_primitive",
-  "kiln_add_kit",
-  "kiln_add_lathe",
-  "kiln_add_extrude",
-  "kiln_add_lowpoly",
-  "kiln_add_character",
-  "kiln_gear",
-  "kiln_rope",
-  "kiln_png_3d",
-  "kiln_displace",
-  "kiln_palette",
-  "kiln_sculpt",
-  "kiln_cut",
-  "kiln_shatter",
-  "kiln_explode",
-  "kiln_merge",
-  "kiln_scatter",
-  "kiln_path_array",
-  "kiln_drape",
-  "kiln_erode",
-  "kiln_attach",
-  "kiln_boolean",
-  "kiln_collision",
-  "kiln_paint_rule",
-  "kiln_joint_fill",
-  "kiln_set_transform",
-  "kiln_set_material",
-  "kiln_set_shader",
-  "kiln_camera",
-  "kiln_rename",
-  "kiln_delete",
-  "kiln_duplicate",
-  "kiln_add_light",
-  "kiln_recipe",
-  "kiln_compose",
-  "kiln_repeat",
-  "kiln_ground",
-  "kiln_rig",
-  "kiln_pose",
-  "kiln_add_asset",
+  "meshwick_load_scene",
+  "meshwick_clear",
+  "meshwick_set_environment",
+  "meshwick_add_primitive",
+  "meshwick_add_kit",
+  "meshwick_add_lathe",
+  "meshwick_add_extrude",
+  "meshwick_add_lowpoly",
+  "meshwick_add_character",
+  "meshwick_gear",
+  "meshwick_rope",
+  "meshwick_png_3d",
+  "meshwick_displace",
+  "meshwick_palette",
+  "meshwick_sculpt",
+  "meshwick_cut",
+  "meshwick_shatter",
+  "meshwick_explode",
+  "meshwick_merge",
+  "meshwick_scatter",
+  "meshwick_path_array",
+  "meshwick_drape",
+  "meshwick_erode",
+  "meshwick_attach",
+  "meshwick_boolean",
+  "meshwick_collision",
+  "meshwick_paint_rule",
+  "meshwick_joint_fill",
+  "meshwick_set_transform",
+  "meshwick_set_material",
+  "meshwick_set_shader",
+  "meshwick_camera",
+  "meshwick_rename",
+  "meshwick_delete",
+  "meshwick_duplicate",
+  "meshwick_add_light",
+  "meshwick_recipe",
+  "meshwick_compose",
+  "meshwick_repeat",
+  "meshwick_ground",
+  "meshwick_rig",
+  "meshwick_pose",
+  "meshwick_add_asset",
 ]);
 
 async function dispatch(msg: Rpc, session: SceneDoc | null, sessionId: string | null): Promise<{ body: unknown; scene: SceneDoc | null; look?: boolean; mutates?: boolean; assets?: PrefabAsset[]; assetMutates?: boolean } | null> {
   const id = msg.id;
   const method = msg.method ?? "";
   const params = msg.params ?? {};
-  if (method === "notifications/kiln_frame") {
+  if (method === "notifications/meshwick_frame") {
     const image = typeof params.image === "string" ? params.image : "";
     const width = Math.round(Number(params.width) || 0);
     const height = Math.round(Number(params.height) || 0);
@@ -192,7 +192,7 @@ async function dispatch(msg: Rpc, session: SceneDoc | null, sessionId: string | 
     }
     return null;
   }
-  if (method === "notifications/kiln_reel") {
+  if (method === "notifications/meshwick_reel") {
     if (!sessionId) return null;
     const map = sessions();
     const prev = map.get(sessionId);
@@ -212,7 +212,7 @@ async function dispatch(msg: Rpc, session: SceneDoc | null, sessionId: string | 
     if (reel.index >= reel.steps.length) reel.restore = prev?.scene.camera ?? defaultCamera();
     return null;
   }
-  if (method === "kiln/pull") {
+  if (method === "meshwick/pull") {
     const map = sessions();
     let bucket = sessionId ? map.get(sessionId) : undefined;
     const clientRev =
@@ -263,7 +263,7 @@ async function dispatch(msg: Rpc, session: SceneDoc | null, sessionId: string | 
       body: {
         protocolVersion,
         capabilities: { tools: { listChanged: false }, resources: {}, prompts: {} },
-        serverInfo: { name: "kiln", version: "1.0.0" },
+        serverInfo: { name: "meshwick", version: "1.0.0" },
         instructions: SERVER_INSTRUCTIONS,
       },
     };
@@ -277,11 +277,11 @@ async function dispatch(msg: Rpc, session: SceneDoc | null, sessionId: string | 
       scene: session,
       body: {
         resources: [
-          { uri: "kiln://guide", name: "Kiln guide", mimeType: "text/plain" },
-          { uri: "kiln://catalog", name: "Shape and shader catalog", mimeType: "application/json" },
-          { uri: "kiln://recipes", name: "Layout recipes", mimeType: "application/json" },
-          { uri: "kiln://scene", name: "Session scene", mimeType: "text/plain" },
-          { uri: "kiln://assets", name: "Local asset library", mimeType: "application/json" },
+          { uri: "meshwick://guide", name: "Meshwick guide", mimeType: "text/plain" },
+          { uri: "meshwick://catalog", name: "Shape and shader catalog", mimeType: "application/json" },
+          { uri: "meshwick://recipes", name: "Layout recipes", mimeType: "application/json" },
+          { uri: "meshwick://scene", name: "Session scene", mimeType: "text/plain" },
+          { uri: "meshwick://assets", name: "Local asset library", mimeType: "application/json" },
         ],
       },
     };
@@ -289,17 +289,17 @@ async function dispatch(msg: Rpc, session: SceneDoc | null, sessionId: string | 
   if (method === "resources/read") {
     const uri = String(params.uri ?? "");
     let text = "Unknown resource";
-    if (uri === "kiln://guide") text = SERVER_INSTRUCTIONS;
-    if (uri === "kiln://catalog") text = JSON.stringify(catalogResource(), null, 2);
-    if (uri === "kiln://recipes") {
+    if (uri === "meshwick://guide") text = SERVER_INSTRUCTIONS;
+    if (uri === "meshwick://catalog") text = JSON.stringify(catalogResource(), null, 2);
+    if (uri === "meshwick://recipes") {
       text = JSON.stringify(RECIPES.map((id) => ({ id, ...buildRecipe(id), nodes: undefined, lights: undefined, nodeCount: buildRecipe(id).nodes.length })));
     }
-    if (uri === "kiln://scene") text = describeScene(session ?? defaultScene());
-    if (uri === "kiln://assets") {
+    if (uri === "meshwick://scene") text = describeScene(session ?? defaultScene());
+    if (uri === "meshwick://assets") {
       const bucket = sessionId ? sessions().get(sessionId) : undefined;
       text = JSON.stringify((bucket?.assets ?? []).map(assetSummary), null, 2);
     }
-    const mimeType = uri === "kiln://catalog" || uri === "kiln://recipes" || uri === "kiln://assets" ? "application/json" : "text/plain";
+    const mimeType = uri === "meshwick://catalog" || uri === "meshwick://recipes" || uri === "meshwick://assets" ? "application/json" : "text/plain";
     return { scene: session, body: { contents: [{ uri, mimeType, text }] } };
   }
   if (method === "prompts/list") {
@@ -309,7 +309,7 @@ async function dispatch(msg: Rpc, session: SceneDoc | null, sessionId: string | 
         prompts: [
           {
             name: "prop_brief",
-            description: "Turn a one-line art note into Kiln tool calls.",
+            description: "Turn a one-line art note into Meshwick tool calls.",
             arguments: [{ name: "brief", description: "What to block out", required: true }],
           },
         ],
@@ -321,13 +321,13 @@ async function dispatch(msg: Rpc, session: SceneDoc | null, sessionId: string | 
     return {
       scene: session,
       body: {
-        description: "Kiln prop brief",
+        description: "Meshwick prop brief",
         messages: [
           {
             role: "user",
             content: {
               type: "text",
-              text: `Build "${brief}" with kiln_compose. Prefer kits. Y-up, base positions on y=0, stay inside x/z -6..6. Return the tool call only.`,
+              text: `Build "${brief}" with meshwick_compose. Prefer kits. Y-up, base positions on y=0, stay inside x/z -6..6. Return the tool call only.`,
             },
           },
         ],
@@ -341,9 +341,9 @@ async function dispatch(msg: Rpc, session: SceneDoc | null, sessionId: string | 
     if (!known) {
       return { scene: session, body: toolResult(session ?? defaultScene(), `Unknown tool ${name}`, true) };
     }
-    const base = name === "kiln_load_scene" ? (session ?? defaultScene()) : baseScene(args, session);
+    const base = name === "meshwick_load_scene" ? (session ?? defaultScene()) : baseScene(args, session);
     const stripped = { ...args };
-    if (name !== "kiln_load_scene") delete stripped.scene;
+    if (name !== "meshwick_load_scene") delete stripped.scene;
     if (ASSET_TOOL_NAMES.has(name)) {
       const bucket = sessionId ? sessions().get(sessionId) : undefined;
       const assetResult = applyAssetTool(base, bucket?.assets ?? [], name, stripped);
@@ -361,14 +361,14 @@ async function dispatch(msg: Rpc, session: SceneDoc | null, sessionId: string | 
       return {
         scene: assetResult.scene,
         body,
-        look: name === "kiln_add_asset" && assetResult.ok !== false,
-        mutates: name === "kiln_add_asset" && assetResult.ok !== false,
+        look: name === "meshwick_add_asset" && assetResult.ok !== false,
+        mutates: name === "meshwick_add_asset" && assetResult.ok !== false,
         assets: assetResult.assets,
         assetMutates: assetResult.assetMutates === true,
       };
     }
-    const result = name === "kiln_boolean" ? await applyBooleanTool(base, stripped) : applyTool(base, name, stripped);
-    const look = name !== "kiln_get_scene" && name !== "kiln_budget";
+    const result = name === "meshwick_boolean" ? await applyBooleanTool(base, stripped) : applyTool(base, name, stripped);
+    const look = name !== "meshwick_get_scene" && name !== "meshwick_budget";
     const mutates = MUTATORS.has(name) && result.ok !== false;
     return { scene: result.scene, body: toolResult(result.scene, result.note, result.ok === false), look, mutates };
   }
@@ -400,7 +400,7 @@ async function shotResponse(msg: Rpc, request: Request): Promise<Response> {
     return ok(
       msg.id,
       {
-        content: [{ type: "text", text: "No viewport frame yet. Open Kiln so the studio can capture, then call kiln_screenshot again." }],
+        content: [{ type: "text", text: "No viewport frame yet. Open Meshwick so the studio can capture, then call meshwick_screenshot again." }],
         isError: true,
         structuredContent: { ready: false },
       },
@@ -410,7 +410,7 @@ async function shotResponse(msg: Rpc, request: Request): Promise<Response> {
   const stale = Boolean(lookAt && shot.at + 40 < lookAt);
   const age = Date.now() - shot.at;
   const note = stale
-    ? `Frame is ${Math.max(0, Math.round(age / 100) / 10)}s old and may predate the last camera move. Call kiln_screenshot once more.`
+    ? `Frame is ${Math.max(0, Math.round(age / 100) / 10)}s old and may predate the last camera move. Call meshwick_screenshot once more.`
     : `Viewport ${shot.width}×${shot.height}, captured ${Math.max(0, Math.round(age / 100) / 10)}s ago.`;
   return ok(
     msg.id,
@@ -463,7 +463,7 @@ async function turntableResponse(msg: Rpc, request: Request): Promise<Response> 
     return ok(
       msg.id,
       {
-        content: [{ type: "text", text: "No turntable frames. Keep the Kiln tab open and call kiln_turntable again." }],
+        content: [{ type: "text", text: "No turntable frames. Keep the Meshwick tab open and call meshwick_turntable again." }],
         isError: true,
         structuredContent: { ready: false, views: [] },
       },
@@ -485,10 +485,10 @@ async function turntableResponse(msg: Rpc, request: Request): Promise<Response> 
 }
 
 const PROJECT_TOOLS = new Set([
-  "kiln_save_project",
-  "kiln_list_projects",
-  "kiln_load_project",
-  "kiln_delete_project",
+  "meshwick_save_project",
+  "meshwick_list_projects",
+  "meshwick_load_project",
+  "meshwick_delete_project",
 ]);
 
 async function projectToolResponse(msg: Rpc, request: Request): Promise<Response | null> {
@@ -501,14 +501,14 @@ async function projectToolResponse(msg: Rpc, request: Request): Promise<Response
   const errorText = (text: string) => ok(msg.id, { content: [{ type: "text", text }], isError: true }, sessionId);
   try {
     const store = await import("./projects.server");
-    if (name === "kiln_list_projects") {
+    if (name === "meshwick_list_projects") {
       const projects = await store.listProjects();
       const text = projects.length
         ? projects.map((project) => `${project.id} — ${project.name} — ${project.nodes} nodes — ${project.updatedAt}`).join("\n")
         : "No saved projects yet.";
       return ok(msg.id, { content: [{ type: "text", text }], structuredContent: { projects }, isError: false }, sessionId);
     }
-    if (name === "kiln_delete_project") {
+    if (name === "meshwick_delete_project") {
       const id = typeof args.id === "string" ? args.id : "";
       if (!id) return errorText("project id is required");
       const deleted = await store.deleteProject(id);
@@ -518,7 +518,7 @@ async function projectToolResponse(msg: Rpc, request: Request): Promise<Response
         sessionId,
       );
     }
-    if (name === "kiln_save_project") {
+    if (name === "meshwick_save_project") {
       const scene = args.scene && typeof args.scene === "object" ? sanitizeScene(args.scene) : loadSession(sessionId) ?? defaultScene();
       const saved = await store.saveProject({
         id: typeof args.id === "string" ? args.id : undefined,
@@ -528,7 +528,7 @@ async function projectToolResponse(msg: Rpc, request: Request): Promise<Response
       if (sessionId) touch(sessionId, scene, false, false);
       return ok(msg.id, toolResult(scene, `saved project ${saved.name} (${saved.id})`), sessionId);
     }
-    if (name === "kiln_load_project") {
+    if (name === "meshwick_load_project") {
       const id = typeof args.id === "string" ? args.id : "";
       if (!id) return errorText("project id is required");
       const loaded = await store.loadProject(id);
@@ -571,10 +571,10 @@ export function writeSessionAssets(
 
 async function respond(msg: Rpc, request: Request): Promise<Response | null> {
   const params = msg.params ?? {};
-  if (msg.method === "tools/call" && String(params.name ?? "") === "kiln_screenshot" && msg.id !== undefined && msg.id !== null) {
+  if (msg.method === "tools/call" && String(params.name ?? "") === "meshwick_screenshot" && msg.id !== undefined && msg.id !== null) {
     return shotResponse(msg, request);
   }
-  if (msg.method === "tools/call" && String(params.name ?? "") === "kiln_turntable" && msg.id !== undefined && msg.id !== null) {
+  if (msg.method === "tools/call" && String(params.name ?? "") === "meshwick_turntable" && msg.id !== undefined && msg.id !== null) {
     return turntableResponse(msg, request);
   }
   const projectResponse = await projectToolResponse(msg, request);
@@ -600,7 +600,7 @@ export async function handleMcp(request: Request): Promise<Response> {
   if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
   if (request.method === "GET") {
     return json({
-      name: "kiln",
+      name: "meshwick",
       version: "1.0.0",
       transport: "streamable-http",
       protocol: "2025-03-26",

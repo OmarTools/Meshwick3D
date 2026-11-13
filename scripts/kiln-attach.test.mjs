@@ -68,10 +68,10 @@ after(async () => {
   await server?.close();
 });
 
-describe("Kiln attach", () => {
+describe("Meshwick attach", () => {
   it("places a prop at a bone head and keeps the scene size", () => {
     const scene = sceneWith([node("hero"), node("sword", [5, 0, 0])]);
-    const result = applyTool(scene, "kiln_attach", { id: "sword", rig: "rig1", bone: "Hand.R" });
+    const result = applyTool(scene, "meshwick_attach", { id: "sword", rig: "rig1", bone: "Hand.R" });
     assert.notEqual(result.ok, false, result.note);
     assert.equal(result.scene.nodes.length, 2, "attach moves the prop, it does not add nodes");
     const sword = result.scene.nodes.find((item) => item.id === "sword");
@@ -83,11 +83,11 @@ describe("Kiln attach", () => {
 
   it("matches bone names loosely and accepts ids", () => {
     const scene = sceneWith([node("hero"), node("pack")]);
-    const byName = applyTool(scene, "kiln_attach", { id: "pack", rig: "rig1", bone: "spine" });
+    const byName = applyTool(scene, "meshwick_attach", { id: "pack", rig: "rig1", bone: "spine" });
     assert.notEqual(byName.ok, false, byName.note);
     assert.ok(near(byName.scene.nodes.find((item) => item.id === "pack").position[1], 1));
 
-    const byId = applyTool(scene, "kiln_attach", { id: "pack", rig: "hero", bone: "b2" });
+    const byId = applyTool(scene, "meshwick_attach", { id: "pack", rig: "hero", bone: "b2" });
     assert.notEqual(byId.ok, false, byId.note);
     const pack = byId.scene.nodes.find((item) => item.id === "pack");
     assert.ok(near(pack.position[1], 1.5), JSON.stringify(pack.position));
@@ -96,14 +96,14 @@ describe("Kiln attach", () => {
   it("follows the sampled pose and the rigged node transform", () => {
     const turned = rig([{ t: 0, pose: { b0: [0, 0, 90] } }]);
     const scene = sceneWith([node("hero"), node("sword")], [turned]);
-    const result = applyTool(scene, "kiln_attach", { id: "sword", rig: "rig1", bone: "Hand.R" });
+    const result = applyTool(scene, "meshwick_attach", { id: "sword", rig: "rig1", bone: "Hand.R" });
     assert.notEqual(result.ok, false, result.note);
     const sword = result.scene.nodes.find((item) => item.id === "sword");
     assert.ok(near(sword.position[0], -1.5) && near(sword.position[1], 0), JSON.stringify(sword.position));
     assert.ok(near(sword.rotation[2], 90), JSON.stringify(sword.rotation));
 
     const moved = sceneWith([node("hero", [10, 0, 0], [0, 90, 0]), node("sword")], [turned]);
-    const placed = applyTool(moved, "kiln_attach", { id: "sword", rig: "rig1", bone: "Hand.R" });
+    const placed = applyTool(moved, "meshwick_attach", { id: "sword", rig: "rig1", bone: "Hand.R" });
     assert.notEqual(placed.ok, false, placed.note);
     const movedSword = placed.scene.nodes.find((item) => item.id === "sword");
     assert.ok(near(movedSword.position[0], 10) && near(movedSword.position[2], 1.5), JSON.stringify(movedSword.position));
@@ -115,12 +115,12 @@ describe("Kiln attach", () => {
       { t: 2, pose: { b0: [0, 0, 90] } },
     ]);
     const scene = sceneWith([node("hero"), node("torch")], [keyed]);
-    const straight = applyTool(scene, "kiln_attach", { id: "torch", rig: "rig1", bone: "Hand.R", time: 0, offset: [0.2, 0, 0] });
+    const straight = applyTool(scene, "meshwick_attach", { id: "torch", rig: "rig1", bone: "Hand.R", time: 0, offset: [0.2, 0, 0] });
     assert.notEqual(straight.ok, false, straight.note);
     const torch = straight.scene.nodes.find((item) => item.id === "torch");
     assert.ok(near(torch.position[0], 0.2) && near(torch.position[1], 1.5), JSON.stringify(torch.position));
 
-    const turned = applyTool(scene, "kiln_attach", { id: "torch", rig: "rig1", bone: "Hand.R", time: 2, offset: [0.2, 0, 0] });
+    const turned = applyTool(scene, "meshwick_attach", { id: "torch", rig: "rig1", bone: "Hand.R", time: 2, offset: [0.2, 0, 0] });
     assert.notEqual(turned.ok, false, turned.note);
     const later = turned.scene.nodes.find((item) => item.id === "torch");
     assert.ok(near(later.position[0], -1.5) && near(later.position[1], 0.2), JSON.stringify(later.position));
@@ -129,17 +129,17 @@ describe("Kiln attach", () => {
 
   it("refuses unknown props, rigs, and bones", () => {
     const scene = sceneWith([node("hero")]);
-    const prop = applyTool(scene, "kiln_attach", { id: "nope", rig: "rig1", bone: "Hand.R" });
+    const prop = applyTool(scene, "meshwick_attach", { id: "nope", rig: "rig1", bone: "Hand.R" });
     assert.equal(prop.ok, false);
     assert.match(prop.note, /prop id/);
-    const rigMissing = applyTool(scene, "kiln_attach", { id: "hero", rig: "rig404", bone: "Hand.R" });
+    const rigMissing = applyTool(scene, "meshwick_attach", { id: "hero", rig: "rig404", bone: "Hand.R" });
     assert.equal(rigMissing.ok, false);
     assert.match(rigMissing.note, /rig id/);
-    const boneMissing = applyTool(scene, "kiln_attach", { id: "hero", rig: "rig1", bone: "tail" });
+    const boneMissing = applyTool(scene, "meshwick_attach", { id: "hero", rig: "rig1", bone: "tail" });
     assert.equal(boneMissing.ok, false);
     assert.match(boneMissing.note, /no bone "tail"/);
     assert.match(boneMissing.note, /Hand\.R/);
-    const self = applyTool(scene, "kiln_attach", { id: "hero", rig: "rig1", bone: "Hand.R" });
+    const self = applyTool(scene, "meshwick_attach", { id: "hero", rig: "rig1", bone: "Hand.R" });
     assert.equal(self.ok, false);
     assert.match(self.note, /into itself/);
   });

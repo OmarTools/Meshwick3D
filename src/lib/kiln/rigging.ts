@@ -140,7 +140,7 @@ export function resetRigPose(rig: SceneRig): SceneRig {
  */
 export function rigBoneObjectName(rig: Pick<SceneRig, "id">, bone: RigBone): string {
   const clean = (value: string) => value.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 32) || "bone";
-  return `kiln_${clean(rig.id)}_${clean(bone.id)}`;
+  return `meshwick_${clean(rig.id)}_${clean(bone.id)}`;
 }
 
 /** Joint heads in node-local bind space. */

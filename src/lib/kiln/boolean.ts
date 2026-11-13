@@ -158,7 +158,7 @@ function splitPolygon(
       budget.created += 1;
     }
   }
-  if (budget.created > CREATED_LIMIT) throw new Error("kiln_boolean result grew past its polygon budget");
+  if (budget.created > CREATED_LIMIT) throw new Error("meshwick_boolean result grew past its polygon budget");
 }
 
 class Node {
@@ -208,7 +208,7 @@ class Node {
 
   build(polygons: Polygon[], budget: Budget, depth = 0): void {
     if (!polygons.length) return;
-    if (depth > MAX_DEPTH) throw new Error("kiln_boolean split too deep; decimate the inputs");
+    if (depth > MAX_DEPTH) throw new Error("meshwick_boolean split too deep; decimate the inputs");
     if (!this.plane) this.plane = polygons[0].plane.clone();
     const front: Polygon[] = [];
     const back: Polygon[] = [];
@@ -302,13 +302,13 @@ export interface BooleanResult {
 }
 
 export function booleanMeshes(a: PolyMesh, b: PolyMesh, op: BooleanOp): BooleanResult {
-  if (!a.indices.length || !b.indices.length) return { error: "kiln_boolean needs two meshes with faces" };
+  if (!a.indices.length || !b.indices.length) return { error: "meshwick_boolean needs two meshes with faces" };
   const budget: Budget = { created: 0 };
   let polygons: Polygon[];
   try {
     polygons = combine(a, b, op, budget);
   } catch (error) {
-    return { error: error instanceof Error ? error.message : "kiln_boolean failed" };
+    return { error: error instanceof Error ? error.message : "meshwick_boolean failed" };
   }
   const positions: number[] = [];
   const indices: number[] = [];
@@ -327,10 +327,10 @@ export function booleanMeshes(a: PolyMesh, b: PolyMesh, op: BooleanOp): BooleanR
     });
     for (let i = 1; i + 1 < ids.length; i += 1) indices.push(ids[0], ids[i], ids[i + 1]);
   }
-  if (!indices.length) return { error: "kiln_boolean produced no geometry; the meshes may not overlap" };
+  if (!indices.length) return { error: "meshwick_boolean produced no geometry; the meshes may not overlap" };
   if (positions.length / 3 > MAX_POLY_VERTICES || indices.length / 3 > MAX_POLY_TRIANGLES) {
     return {
-      error: `kiln_boolean produced ${indices.length / 3} triangles, over the lowpoly budget; decimate the inputs first`,
+      error: `meshwick_boolean produced ${indices.length / 3} triangles, over the lowpoly budget; decimate the inputs first`,
     };
   }
   return { mesh: { positions, indices } };

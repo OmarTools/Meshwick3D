@@ -48,7 +48,7 @@ after(async () => {
   await server?.close();
 });
 
-describe("Kiln circuit texture", () => {
+describe("Meshwick circuit texture", () => {
   it("is a selectable material texture", () => {
     assert.equal(types.isTexture("circuit"), true);
     assert.equal(types.material({ texture: "circuit" }).texture, "circuit");
