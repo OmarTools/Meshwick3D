@@ -172,6 +172,11 @@ export function Studio() {
   const [shotUrl, setShotUrl] = useState("");
   const [sub, setSub] = useState<"brief" | "wire">("brief");
   const [imageMode, setImageMode] = useState<ImageMode>("relief");
+  const [imageSmoothing, setImageSmoothing] = useState(4);
+  const [imageBevel, setImageBevel] = useState(0.35);
+  const [imageInflate, setImageInflate] = useState(1.25);
+  const [imageDecimate, setImageDecimate] = useState(0.35);
+  const [imagePalette, setImagePalette] = useState("");
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [projectName, setProjectName] = useState("");
   const [assetName, setAssetName] = useState("");
@@ -448,7 +453,14 @@ export function Studio() {
     });
     if (!dataUrl) return;
     const name = file.name.replace(/\.png$/i, "").slice(0, 40) || "PNG mesh";
-    const result = applyTool(useKiln.getState().scene, "meshwick_png_3d", { image: dataUrl, mode: imageMode, name });
+    const args: Record<string, unknown> = { image: dataUrl, mode: imageMode, name };
+    if (imageMode === "smooth") args.smoothingSteps = imageSmoothing;
+    if (imageMode === "bevel") args.bevel = imageBevel;
+    if (imageMode === "balloon") args.inflate = imageInflate;
+    if (imageMode === "lowpoly") args.decimate = imageDecimate;
+    const palette = imagePalette.split(/[\s,]+/).filter(Boolean);
+    if (palette.length) args.palette = palette;
+    const result = applyTool(useKiln.getState().scene, "meshwick_png_3d", args);
     setStatus(result.note);
     if (result.ok === false) return;
     useKiln.getState().commit(result.scene, result.scene.nodes.at(-1)?.id ?? null);
@@ -931,6 +943,68 @@ export function Studio() {
                         if (file) void addPngMesh(file);
                         event.target.value = "";
                       }}
+                    />
+                  </label>
+                </div>
+                <div className="png-options">
+                  {imageMode === "smooth" ? (
+                    <label className="field">
+                      Smoothing steps
+                      <input
+                        type="number"
+                        min={0}
+                        max={8}
+                        step={1}
+                        value={imageSmoothing}
+                        onChange={(event) => setImageSmoothing(Number(event.target.value))}
+                      />
+                    </label>
+                  ) : null}
+                  {imageMode === "bevel" ? (
+                    <label className="field">
+                      Bevel width
+                      <input
+                        type="number"
+                        min={0}
+                        max={0.9}
+                        step={0.05}
+                        value={imageBevel}
+                        onChange={(event) => setImageBevel(Number(event.target.value))}
+                      />
+                    </label>
+                  ) : null}
+                  {imageMode === "balloon" ? (
+                    <label className="field">
+                      Balloon power
+                      <input
+                        type="number"
+                        min={0.5}
+                        max={4}
+                        step={0.05}
+                        value={imageInflate}
+                        onChange={(event) => setImageInflate(Number(event.target.value))}
+                      />
+                    </label>
+                  ) : null}
+                  {imageMode === "lowpoly" ? (
+                    <label className="field">
+                      Keep triangles
+                      <input
+                        type="number"
+                        min={0.02}
+                        max={0.98}
+                        step={0.05}
+                        value={imageDecimate}
+                        onChange={(event) => setImageDecimate(Number(event.target.value))}
+                      />
+                    </label>
+                  ) : null}
+                  <label className="field png-palette">
+                    Palette
+                    <input
+                      value={imagePalette}
+                      placeholder="Optional: #c2a878, #7a4b2a"
+                      onChange={(event) => setImagePalette(event.target.value)}
                     />
                   </label>
                 </div>
