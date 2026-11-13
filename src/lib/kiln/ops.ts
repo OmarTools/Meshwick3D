@@ -11,7 +11,9 @@ import { drapeMesh } from "./cloth";
 import { erodeMesh, isErodeMode } from "./erode";
 import { attachToBone } from "./attach";
 import { booleanMeshes, isBooleanOp, worldMesh } from "./boolean";
+import { booleanMeshesManifold } from "./manifold";
 import { meshStats, validateMesh } from "./diagnostics";
+import { checkMesh } from "./check";
 import { collisionMesh, isCollisionShape } from "./collision";
 import { isPaintRule, paintMesh } from "./paint";
 import { analyzeSilhouette } from "./silhouette";
@@ -400,6 +402,47 @@ function replaceWithPieces(
       rigs: dropRig ? scene.rigs.filter((rig) => rig.nodeId !== node.id) : scene.rigs,
     },
     note: `${node.name}: ${created.length} pieces, ${tris.toLocaleString()} tris`,
+  };
+}
+
+export async function applyBooleanTool(
+  scene: SceneDoc,
+  args: Record<string, unknown>,
+): Promise<{ scene: SceneDoc; note: string; ok?: boolean }> {
+  const engine = args.engine === "bsp" ? "bsp" : args.engine === "manifold" ? "manifold" : "auto";
+  if (engine === "bsp") return applyTool(scene, "kiln_boolean", args);
+  if (!isBooleanOp(args.op)) return { scene, note: "kiln_boolean op must be union, subtract, or intersect", ok: false };
+  const idA = typeof args.a === "string" ? args.a : "";
+  const idB = typeof args.b === "string" ? args.b : "";
+  const a = scene.nodes.find((node) => node.id === idA);
+  const b = scene.nodes.find((node) => node.id === idB);
+  if (!a || !b) return { scene, note: "kiln_boolean needs two mesh ids (a and b)", ok: false };
+  if (a.id === b.id) return { scene, note: "kiln_boolean needs two different meshes", ok: false };
+  const aWorld = a.mesh ? worldMesh(a) : null;
+  const bWorld = b.mesh ? worldMesh(b) : null;
+  if (!aWorld || !bWorld) return { scene, note: "kiln_boolean needs two nodes with meshes", ok: false };
+  const keepInputs = args.keepInputs === true;
+  if (keepInputs && scene.nodes.length >= NODE_CAP) return { scene, note: `node cap reached (${NODE_CAP})`, ok: false };
+  const exact = await booleanMeshesManifold(aWorld, bWorld, args.op);
+  if (exact.error || !exact.mesh) {
+    if (engine === "auto") {
+      const fallback = applyTool(scene, "kiln_boolean", args);
+      return fallback.ok === false
+        ? { ...fallback, note: `exact boolean failed (${exact.error ?? "no result"}); ${fallback.note}` }
+        : { ...fallback, note: `${fallback.note} (BSP fallback: ${exact.error ?? "no result"})` };
+    }
+    return { scene, note: exact.error ?? "exact boolean failed", ok: false };
+  }
+  const fallbackName = args.op === "union" ? "Union" : args.op === "subtract" ? "Difference" : "Intersection";
+  const node: SceneNode = {
+    ...makeNode("lowpoly", "custom", fallbackName, args, { ...a.material }, {}, [0, 0, 0]),
+    mesh: exact.mesh,
+  };
+  const kept = keepInputs ? scene.nodes : scene.nodes.filter((item) => item.id !== a.id && item.id !== b.id);
+  if (kept.length >= NODE_CAP) return { scene, note: `node cap reached (${NODE_CAP})`, ok: false };
+  return {
+    scene: { ...scene, nodes: [...kept, node] },
+    note: `${node.name}: ${args.op} (manifold), ${exact.mesh.indices.length / 3} tris${keepInputs ? "" : ", inputs removed"}`,
   };
 }
 
@@ -853,6 +896,28 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
         scene,
         note: JSON.stringify({ checked: targets.length, clean: issues.length === 0, issues }),
       };
+    }
+    case "kiln_check": {
+      const id = typeof args.id === "string" ? args.id : "";
+      const node = scene.nodes.find((item) => item.id === id);
+      if (!node) return { scene, note: "kiln_check needs a mesh id", ok: false };
+      const mesh = meshOf(node);
+      if (!mesh) return { scene, note: "kiln_check needs a lowpoly or character mesh", ok: false };
+      const contract = args.contract && typeof args.contract === "object" ? (args.contract as Record<string, unknown>) : args;
+      const rawSize = Array.isArray(contract.size) ? contract.size : null;
+      const size =
+        rawSize && rawSize.length === 3 && rawSize.every((value) => typeof value === "number" && Number.isFinite(value))
+          ? (rawSize as Vec3)
+          : undefined;
+      const report = checkMesh(mesh, {
+        maxTriangles: typeof contract.maxTriangles === "number" ? contract.maxTriangles : undefined,
+        watertight: contract.watertight === true,
+        ground: contract.ground === true,
+        size,
+        tolerance: typeof contract.tolerance === "number" ? contract.tolerance : undefined,
+        minWall: typeof contract.minWall === "number" ? contract.minWall : undefined,
+      });
+      return { scene, note: JSON.stringify({ id: node.id, name: node.name, ...report }) };
     }
     case "kiln_bake_impostor": {
       const id = typeof args.id === "string" ? args.id : "";

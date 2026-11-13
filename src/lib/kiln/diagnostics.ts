@@ -19,6 +19,10 @@ export interface MeshStats {
   bounds: { min: Vec3; max: Vec3; size: Vec3; center: Vec3 } | null;
   volume: number | null;
   surfaceArea: number | null;
+  /** Connected vertex components in the triangle mesh. */
+  components: number;
+  /** Euler-characteristic genus, only for closed meshes. */
+  genus: number | null;
   watertight: boolean;
 }
 
@@ -32,7 +36,9 @@ export function meshStats(mesh: PolyMesh): MeshStats {
   const count = Math.floor(mesh.positions.length / 3);
   const triangles = Math.floor(mesh.indices.length / 3);
   const edges = new Map<number, number>();
+  const edgeEnds = new Map<number, [number, number]>();
   const used = new Uint8Array(count);
+  let validTriangles = 0;
   let degenerateTriangles = 0;
   let nonFiniteVertices = 0;
   let volume = 0;
@@ -62,6 +68,7 @@ export function meshStats(mesh: PolyMesh): MeshStats {
     used[ia] = 1;
     used[ib] = 1;
     used[ic] = 1;
+    validTriangles += 1;
     const ax = mesh.positions[ia * 3];
     const ay = mesh.positions[ia * 3 + 1];
     const az = mesh.positions[ia * 3 + 2];
@@ -93,6 +100,7 @@ export function meshStats(mesh: PolyMesh): MeshStats {
       const high = Math.max(fromVertex, toVertex);
       const key = low * Math.max(1, count) + high;
       edges.set(key, (edges.get(key) ?? 0) + 1);
+      if (!edgeEnds.has(key)) edgeEnds.set(key, [low, high]);
     }
   }
   let boundaryEdges = 0;
@@ -114,6 +122,34 @@ export function meshStats(mesh: PolyMesh): MeshStats {
   }
   let duplicateVertices = 0;
   for (const occurrences of seen.values()) if (occurrences > 1) duplicateVertices += occurrences - 1;
+  const watertight = boundaryEdges === 0 && nonManifoldEdges === 0 && nonFiniteVertices === 0 && triangles > 0;
+  const parent = new Int32Array(count);
+  for (let i = 0; i < count; i += 1) parent[i] = i;
+  const find = (start: number): number => {
+    let root = start;
+    while (parent[root] !== root) root = parent[root];
+    let cursor = start;
+    while (parent[cursor] !== cursor) {
+      const next = parent[cursor];
+      parent[cursor] = root;
+      cursor = next;
+    }
+    return root;
+  };
+  for (const [a, b] of edgeEnds.values()) {
+    const rootA = find(a);
+    const rootB = find(b);
+    if (rootA !== rootB) parent[rootB] = rootA;
+  }
+  let usedCount = 0;
+  let components = 0;
+  for (let i = 0; i < count; i += 1) {
+    if (!used[i]) continue;
+    usedCount += 1;
+    if (find(i) === i) components += 1;
+  }
+  const euler = usedCount - edges.size + validTriangles;
+  const genus = watertight && validTriangles > 0 ? Math.max(0, Math.round((2 * components - euler) / 2)) : null;
   const hasBounds = Number.isFinite(min[0]) && Number.isFinite(max[0]);
   const bounds = hasBounds
     ? {
@@ -136,7 +172,9 @@ export function meshStats(mesh: PolyMesh): MeshStats {
     bounds,
     volume: triangles ? Math.abs(volume) : null,
     surfaceArea: triangles ? area : null,
-    watertight: boundaryEdges === 0 && nonManifoldEdges === 0 && nonFiniteVertices === 0 && triangles > 0,
+    components,
+    genus,
+    watertight,
   };
 }
 

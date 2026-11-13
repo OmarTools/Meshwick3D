@@ -1,7 +1,7 @@
 import { turntableCameras } from "./camera";
 import { SERVER_INSTRUCTIONS, TOOLS, catalogResource } from "./catalog";
 import { ASSET_TOOL_NAMES, applyAssetTool, assetSummary, sanitizeAssets, type PrefabAsset } from "./assets";
-import { applyTool } from "./ops";
+import { applyBooleanTool, applyTool } from "./ops";
 import { buildRecipe } from "./recipes";
 import { RECIPES, defaultCamera, defaultScene, describeScene, estimateTris, sanitizeScene, type CameraDoc, type SceneDoc } from "./types";
 
@@ -176,7 +176,7 @@ const MUTATORS = new Set([
   "kiln_add_asset",
 ]);
 
-function dispatch(msg: Rpc, session: SceneDoc | null, sessionId: string | null): { body: unknown; scene: SceneDoc | null; look?: boolean; mutates?: boolean; assets?: PrefabAsset[]; assetMutates?: boolean } | null {
+async function dispatch(msg: Rpc, session: SceneDoc | null, sessionId: string | null): Promise<{ body: unknown; scene: SceneDoc | null; look?: boolean; mutates?: boolean; assets?: PrefabAsset[]; assetMutates?: boolean } | null> {
   const id = msg.id;
   const method = msg.method ?? "";
   const params = msg.params ?? {};
@@ -367,7 +367,7 @@ function dispatch(msg: Rpc, session: SceneDoc | null, sessionId: string | null):
         assetMutates: assetResult.assetMutates === true,
       };
     }
-    const result = applyTool(base, name, stripped);
+    const result = name === "kiln_boolean" ? await applyBooleanTool(base, stripped) : applyTool(base, name, stripped);
     const look = name !== "kiln_get_scene" && name !== "kiln_budget";
     const mutates = MUTATORS.has(name) && result.ok !== false;
     return { scene: result.scene, body: toolResult(result.scene, result.note, result.ok === false), look, mutates };
@@ -580,13 +580,13 @@ async function respond(msg: Rpc, request: Request): Promise<Response | null> {
   const projectResponse = await projectToolResponse(msg, request);
   if (projectResponse) return projectResponse;
   if (msg.id === undefined || msg.id === null) {
-    dispatch(msg, loadSession(sessionIdFrom(request)), sessionIdFrom(request));
+    void dispatch(msg, loadSession(sessionIdFrom(request)), sessionIdFrom(request));
     return null;
   }
   const sessionId = sessionIdFrom(request) ?? (msg.method === "initialize" ? newSessionId() : null);
   if (sessionId && msg.method === "initialize") ensureSession(sessionId);
   const session = loadSession(sessionId);
-  const result = dispatch(msg, session, sessionId);
+  const result = await dispatch(msg, session, sessionId);
   if (!result) return new Response(null, { status: 202, headers: cors });
   if (sessionId && result.scene && msg.method !== "initialize") {
     touch(sessionId, result.scene, Boolean(result.look), Boolean(result.mutates), result.assets, Boolean(result.assetMutates));

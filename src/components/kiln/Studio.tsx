@@ -33,7 +33,7 @@ import { drawTexture } from "@/lib/kiln/draw-texture";
 import { ASSET_BYTES_LIMIT, ASSET_LIMIT, assetFromScene, assetLibraryBytes, instantiateAsset, type PrefabAsset } from "@/lib/kiln/assets";
 import { useAssetLibrary } from "@/lib/kiln/asset-store";
 import { localBox } from "@/lib/kiln/bounds";
-import { applyTool } from "@/lib/kiln/ops";
+import { applyBooleanTool, applyTool } from "@/lib/kiln/ops";
 import { planAsset } from "@/lib/kiln/plan-asset";
 import { localPlan, normalizeModelPlan } from "@/lib/kiln/planner";
 import { withPivot } from "@/lib/kiln/pivot";
@@ -1270,6 +1270,7 @@ function Shelf({ title, items, onPick }: { title: string; items: { id: string; l
 function MultiInspector({ ids, onNote }: { ids: string[]; onNote: (text: string) => void }) {
   const [name, setName] = useState("Assembly");
   const [lodName, setLodName] = useState("LOD set");
+  const [exactBoolean, setExactBoolean] = useState(true);
   const scene = useKiln((state) => state.scene);
   const selected = new Set(ids);
   const group = scene.groups.find((item) => {
@@ -1283,6 +1284,12 @@ function MultiInspector({ ids, onNote }: { ids: string[]; onNote: (text: string)
   const socketProp = ids.find((id) => id !== rigged?.nodeId);
   const run = (tool: string, args: Record<string, unknown>, clear: boolean) => {
     const result = applyTool(useKiln.getState().scene, tool, args);
+    onNote(result.note);
+    if (result.ok === false) return;
+    useKiln.getState().commit(result.scene, clear ? null : undefined);
+  };
+  const runExact = async (tool: string, args: Record<string, unknown>, clear: boolean) => {
+    const result = await applyBooleanTool(useKiln.getState().scene, { ...args, engine: "auto" });
     onNote(result.note);
     if (result.ok === false) return;
     useKiln.getState().commit(result.scene, clear ? null : undefined);
@@ -1361,13 +1368,20 @@ function MultiInspector({ ids, onNote }: { ids: string[]; onNote: (text: string)
         >
           Socket
         </button>
+        <label className="check-toggle" title="Use the exact Manifold kernel when both meshes are closed">
+          <input type="checkbox" checked={exactBoolean} onChange={(event) => setExactBoolean(event.target.checked)} />
+          Exact CSG
+        </label>
         {(["union", "subtract", "intersect"] as const).map((op) => (
           <button
             key={op}
             type="button"
             className="btn"
             disabled={ids.length !== 2}
-            onClick={() => run("kiln_boolean", { a: ids[0], b: ids[1], op }, true)}
+            onClick={() => {
+              if (exactBoolean) void runExact("kiln_boolean", { a: ids[0], b: ids[1], op }, true);
+              else run("kiln_boolean", { a: ids[0], b: ids[1], op }, true);
+            }}
           >
             {op === "union" ? "Union" : op === "subtract" ? "Subtract" : "Intersect"}
           </button>
@@ -1522,6 +1536,94 @@ function ModelMaterialSlots({ node }: { node: SceneNode }) {
           </div>
         );
       })}
+    </div>
+  );
+}
+
+type CheckReport = {
+  pass: boolean;
+  checks: { id: string; label: string; pass: boolean; detail: string }[];
+  stats: { triangles: number; volume: number | null; genus: number | null; minWall: number | null; watertight: boolean };
+};
+
+function CheckPanel({ node }: { node: SceneNode }) {
+  const [maxTris, setMaxTris] = useState(8000);
+  const [minWallMm, setMinWallMm] = useState(0);
+  const [toleranceMm, setToleranceMm] = useState(10);
+  const [watertight, setWatertight] = useState(true);
+  const [ground, setGround] = useState(false);
+  const [report, setReport] = useState<CheckReport | null>(null);
+  const [note, setNote] = useState("");
+  const run = () => {
+    const result = applyTool(useKiln.getState().scene, "kiln_check", {
+      id: node.id,
+      maxTriangles: maxTris > 0 ? maxTris : undefined,
+      minWall: minWallMm > 0 ? minWallMm / 1000 : undefined,
+      tolerance: toleranceMm / 1000,
+      watertight,
+      ground,
+    });
+    if (result.ok === false) {
+      setReport(null);
+      setNote(result.note);
+      return;
+    }
+    try {
+      setReport(JSON.parse(result.note) as CheckReport);
+      setNote("");
+    } catch {
+      setReport(null);
+      setNote(result.note);
+    }
+  };
+  return (
+    <div className="bake-panel check-panel">
+      <div className="timeline-head">
+        <p className="kicker">Check</p>
+        {report && <span className="timeline-meta">{report.pass ? "Passed" : "Failed"}</span>}
+      </div>
+      <div className="check-grid">
+        <label className="field">
+          Max tris
+          <input type="number" min={0} step={100} value={maxTris} onChange={(event) => setMaxTris(Number(event.target.value))} />
+        </label>
+        <label className="field">
+          Min wall mm
+          <input type="number" min={0} step={0.5} value={minWallMm} onChange={(event) => setMinWallMm(Number(event.target.value))} />
+        </label>
+        <label className="field">
+          Tolerance mm
+          <input type="number" min={0} step={1} value={toleranceMm} onChange={(event) => setToleranceMm(Number(event.target.value))} />
+        </label>
+        <label className="check-toggle">
+          <input type="checkbox" checked={watertight} onChange={(event) => setWatertight(event.target.checked)} />
+          Watertight
+        </label>
+        <label className="check-toggle">
+          <input type="checkbox" checked={ground} onChange={(event) => setGround(event.target.checked)} />
+          On ground
+        </label>
+      </div>
+      <button type="button" className="btn" onClick={run}>Run check</button>
+      {note && <p className="muted warn">{note}</p>}
+      {report && (
+        <>
+          <p className="muted">
+            {report.stats.triangles.toLocaleString()} tris · volume {report.stats.volume?.toFixed(2) ?? "—"} · genus {report.stats.genus ?? "—"} · wall{" "}
+            {report.stats.minWall == null ? "—" : `${(report.stats.minWall * 1000).toFixed(1)} mm`}
+          </p>
+          <ul className="check-report">
+            {report.checks.map((check) => (
+              <li key={check.id}>
+                <span className={check.pass ? "" : "warn"}>{check.pass ? "Pass" : "Fail"}</span>
+                <span>
+                  <strong>{check.label}</strong> {check.detail}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
     </div>
   );
 }
@@ -1688,6 +1790,7 @@ function Inspector({ node }: { node: SceneNode }) {
       {lodInfo && <LodPanel lod={lodInfo.lod} nodeId={node.id} />}
       <RigPanel node={node} rig={rig} />
       {node.mesh || node.kind === "lowpoly" ? <SculptPanel node={node} /> : null}
+      {node.mesh ? <CheckPanel node={node} /> : null}
       <VecFields label="Position" value={node.position} onChange={(axis, value) => setVec("position", axis, value, true)} />
       <VecFields label="Rotation" value={node.rotation} onChange={(axis, value) => setVec("rotation", axis, value, true)} />
       <VecFields label="Scale" value={node.scale} step={0.05} onChange={(axis, value) => setVec("scale", axis, value, true)} />

@@ -173,6 +173,13 @@ relief, voxel, voxel-stack, contour, lowpoly, times flags.
       a PNG data URL
 - [x] Mask-aware displacement — `kiln_displace` scales height by PNG alpha, so
       a cut-out silhouette leaves its background flat (`mask: false` opts out)
+- [x] Contract checks — `kiln_check` reports topology, watertightness, triangle
+      budget, ground contact, size tolerance, and a 48-ray minimum-wall
+      measurement, with a Check panel in the Inspector
+- [x] Genus and components — `kiln_stats` derives handles and connected
+      components from the Euler characteristic
+- [x] Exact CSG — optional Manifold WASM backend for `kiln_boolean`, with a
+      synchronous BSP fallback for open or rejected meshes
 
 ### Content
 

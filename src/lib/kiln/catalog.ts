@@ -340,7 +340,7 @@ export const TOOLS: ToolSpec[] = [
   {
     name: "kiln_stats",
     description:
-      "Report read-only mesh statistics as JSON. Pass id for one mesh and get vertices, triangles, unique edges, boundary and non-manifold edges, degenerate faces, duplicate and unreferenced vertices, bounds, volume, surface area, and watertightness. Omit id for a scene summary with per-mesh counts.",
+      "Report read-only mesh statistics as JSON. Pass id for one mesh and get vertices, triangles, unique edges, boundary and non-manifold edges, degenerate faces, duplicate and unreferenced vertices, bounds, volume, surface area, connected components, genus, and watertightness. Omit id for a scene summary with per-mesh counts.",
     inputSchema: {
       type: "object",
       properties: {
@@ -357,6 +357,24 @@ export const TOOLS: ToolSpec[] = [
       properties: {
         id: { type: "string", description: "Optional mesh node id. Omit to check every mesh." },
       },
+    },
+  },
+  {
+    name: "kiln_check",
+    description:
+      "Run an engineering contract on one mesh and return JSON with pass/fail checks. Checks topology, optional watertightness, maxTriangles, ground contact at Y=0, overall size against an expected size and tolerance in meters, and minimum wall thickness measured with a 4x4 axis-aligned ray grid. Also reports genus, components, volume, and the measured wall. Read-only; a failed contract is a report, not a tool error.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "string", description: "Mesh node id." },
+        maxTriangles: { type: "number", description: "Triangle budget. Omit to skip." },
+        watertight: { type: "boolean", description: "Require a closed surface." },
+        ground: { type: "boolean", description: "Require the lowest point to sit on Y=0." },
+        size: { type: "array", items: { type: "number" }, minItems: 3, maxItems: 3, description: "Expected X Y Z size in meters." },
+        tolerance: { type: "number", description: "Allowed size or ground error in meters. Default 0.01." },
+        minWall: { type: "number", description: "Required minimum wall thickness in meters." },
+      },
+      required: ["id"],
     },
   },
   {
@@ -439,13 +457,14 @@ export const TOOLS: ToolSpec[] = [
   {
     name: "kiln_boolean",
     description:
-      "Combine two meshes with CSG: union fuses them, subtract cuts b out of a, and intersect keeps only the overlap. Both nodes are baked into world space and replaced by one result node unless keepInputs is true. Closed, manifold meshes work best; open shells and exactly coplanar faces can leave seams. Results over the lowpoly triangle budget are refused, so decimate first.",
+      "Combine two meshes with CSG: union fuses them, subtract cuts b out of a, and intersect keeps only the overlap. Both nodes are baked into world space and replaced by one result node unless keepInputs is true. Closed, manifold meshes work best; open shells and exactly coplanar faces can leave seams. engine auto uses the exact Manifold WASM kernel first and falls back to BSP when an input is not closed; bsp forces the old path. Results over the lowpoly triangle budget are refused, so decimate first.",
     inputSchema: {
       type: "object",
       properties: {
         a: { type: "string", description: "First mesh node id." },
         b: { type: "string", description: "Second mesh node id." },
         op: { type: "string", enum: [...BOOLEAN_OPS], description: "union, subtract, or intersect." },
+        engine: { type: "string", enum: ["auto", "manifold", "bsp"], description: "auto tries the exact Manifold kernel and falls back to BSP; bsp forces the old path. Default auto over MCP." },
         keepInputs: { type: "boolean", description: "Keep both source nodes. Default false." },
         name: { type: "string", description: "Result node name." },
       },
@@ -888,7 +907,7 @@ export const SERVER_INSTRUCTIONS = [
   "kiln_add_character builds a finished procedural humanoid - helmet, goggles, chest rig, pouches, pack, boots, slung rifle - as one vertex-coloured skinned mesh with an 11-bone armature, ready to pose and animate. Use it instead of stacking boxes when the brief asks for a person, soldier, guard, or other humanoid.",
   "kiln_png_3d turns a PNG data URL into a vertex-coloured mesh: relief, flat, balloon, voxel, voxel-stack, and origami modes, with alpha cutting, erosion, resolution, size, and thickness. It decodes PNG itself, so pass a data URL (data:image/png;base64,...) rather than a file path.",
   "kiln_displace applies a PNG height field to an existing mesh along its normals or up Y (planar XZ projection, amount in metres); alpha masks the height by default so a cut-out PNG leaves its background flat, and mask false restores full-rectangle displacement. kiln_palette snaps vertex colours to a hex palette with optional dithering. Both keep vertex order, so rigs and painted weights survive.",
-  "kiln_bake_impostor rasterizes eight yaw views into a 4x2 RGBA sprite sheet and returns a PNG data URL, with vertex colours and flat shading, without needing the viewport. kiln_joint_fill appends bone-pinned spheres at rig joints to hide rigid-weight gaps; caps are skinned to their bone so they follow the pose and can target all bones or one. kiln_silhouette projects a mesh at 0/45/90 degrees, reports its width-by-height profile, and flags primitive-looking box, disc, cone, jagged, or asymmetric silhouettes as JSON without rendering. kiln_paint_rule writes vertex colours in place from height, slope, seeded noise, or per-vertex variation, blending two hex colours, and sets the material tint to white so the paint shows true. kiln_collision derives a translucent box, convex hull, or capsule proxy from a mesh and keeps the source node; proxies are for physics and occlusion, not rendering. kiln_stats reports counts, bounds, volume, area, and watertightness, while kiln_validate lists open edges, non-manifold edges, degenerate faces, duplicate or unreferenced vertices, and NaN positions; both are read-only and return JSON. kiln_boolean performs CSG union, subtract, and intersect on two world-space meshes and replaces them with one node (keepInputs keeps the sources). kiln_attach bakes a prop into a rig bone socket at a sampled pose, with bone-local offset and rotation; it is static placement that keeps export and undo simple, not a live parent link. kiln_erode weathers a terrain mesh in place with talus relaxation and flow-accumulation channel carving; it only moves heights, so topology and XZ layout are untouched. kiln_drape simulates a mass-spring cloth sheet falling onto a target mesh and adds the settled cloth as a new node; collision is a vertical height field, so it drapes over tops but not under overhangs. kiln_path_array repeats meshes evenly along a polyline, optionally smoothed with Catmull-Rom, aligned to the tangent, and tapered toward the end. kiln_scatter places seeded copies of one or more meshes across a disc, with jittered yaw and scale, for forests, rubble fields, and crowds. kiln_gear builds toothed gears (spur, bevel, rack) with an optional bore, and kiln_rope sweeps a tube between two points with sag and twist. Both return one seated mesh, ready to place and duplicate.",
+  "kiln_bake_impostor rasterizes eight yaw views into a 4x2 RGBA sprite sheet and returns a PNG data URL, with vertex colours and flat shading, without needing the viewport. kiln_joint_fill appends bone-pinned spheres at rig joints to hide rigid-weight gaps; caps are skinned to their bone so they follow the pose and can target all bones or one. kiln_silhouette projects a mesh at 0/45/90 degrees, reports its width-by-height profile, and flags primitive-looking box, disc, cone, jagged, or asymmetric silhouettes as JSON without rendering. kiln_paint_rule writes vertex colours in place from height, slope, seeded noise, or per-vertex variation, blending two hex colours, and sets the material tint to white so the paint shows true. kiln_collision derives a translucent box, convex hull, or capsule proxy from a mesh and keeps the source node; proxies are for physics and occlusion, not rendering. kiln_stats reports counts, bounds, volume, area, watertightness, genus, and connected components, while kiln_validate lists open edges, non-manifold edges, degenerate faces, duplicate or unreferenced vertices, and NaN positions; both are read-only and return JSON. kiln_check runs a contract on one mesh (max triangles, watertightness, ground contact, size tolerance, min wall) and returns pass/fail checks with the measured minimum wall. kiln_boolean performs CSG union, subtract, and intersect on two world-space meshes and replaces them with one node (keepInputs keeps the sources); engine auto uses the exact Manifold kernel first and falls back to BSP, while bsp forces the old path. kiln_attach bakes a prop into a rig bone socket at a sampled pose, with bone-local offset and rotation; it is static placement that keeps export and undo simple, not a live parent link. kiln_erode weathers a terrain mesh in place with talus relaxation and flow-accumulation channel carving; it only moves heights, so topology and XZ layout are untouched. kiln_drape simulates a mass-spring cloth sheet falling onto a target mesh and adds the settled cloth as a new node; collision is a vertical height field, so it drapes over tops but not under overhangs. kiln_path_array repeats meshes evenly along a polyline, optionally smoothed with Catmull-Rom, aligned to the tangent, and tapered toward the end. kiln_scatter places seeded copies of one or more meshes across a disc, with jittered yaw and scale, for forests, rubble fields, and crowds. kiln_gear builds toothed gears (spur, bevel, rack) with an optional bore, and kiln_rope sweeps a tube between two points with sag and twist. Both return one seated mesh, ready to place and duplicate.",
   "kiln_explode splits one mesh into loose pieces by connected islands or by individual faces, with a repeatable outward distance. kiln_merge welds two or more meshes back into one, baking their transforms, so an exploded diagram can be reassembled without rebuilding it.",
   "kiln_sculpt reshapes an existing lowpoly or character mesh in place: subdivide, smooth, inflate or deflate, bend, taper, twist, spherify, and crumple. Rigs survive every op, but subdivide resets painted weights to automatic, so paint after subdividing.",
   "kiln_cut slices one mesh into two capped pieces along a plane, and kiln_shatter breaks it into 2-12 shards with radial, slab, or voronoi cells; spread and spin throw and turn the shards so a break reads as debris. Both replace the source node with transformed copies that keep its material, rotation, scale, and vertex colours; pass dropRig to fracture a rigged character, which discards its rig.",
