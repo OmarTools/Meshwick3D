@@ -93,7 +93,7 @@ relief, voxel, voxel-stack, contour, lowpoly, times flags.
       both Node and the browser bundle without `node:zlib` or a dependency
 - [x] `meshwick_png_3d` with `mode`, `size`, `thickness`, `resolution`, `threshold`,
       and `erosion` (relief, flat, balloon, voxel, voxel-stack shipped)
-- [ ] Remaining modes: smooth, bevel, contour (marching squares at 0.5),
+- [x] Remaining modes: smooth, bevel, contour (marching squares at 0.5),
       lowpoly, plus `inflate`, `smoothingSteps`, `decimate`, and `palette`
 - [x] `meshwick_displace` — apply that height field to an existing node along
       normals or Y (texture detail on a character beats generating a new blob)

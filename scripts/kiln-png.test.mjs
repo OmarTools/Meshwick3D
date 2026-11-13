@@ -73,6 +73,10 @@ function cutoutPlate(size = 24) {
   return plate(size, size, (x) => (x < size / 2 ? [240, 60, 60, 255] : [240, 240, 240, 0]));
 }
 
+function diagonalPlate(size = 32) {
+  return plate(size, size, (x, y) => (x >= y ? [200, 80, 40, 255] : [0, 0, 0, 0]));
+}
+
 function frontHeights(mesh) {
   const heights = [];
   for (let i = 0; i < mesh.positions.length; i += 3) {
@@ -171,6 +175,86 @@ describe("Meshwick image to mesh", () => {
     const floor = Math.min(...heights);
     assert.ok(peak > 0.45, "centre reaches full thickness");
     assert.ok(floor < 0.15, `edges stay shallow (floor ${floor.toFixed(3)})`);
+    const soft = imageMesh.imageToMesh(gradientPlate(), { mode: "balloon", thickness: 0.5, inflate: 0.6 });
+    const sharp = imageMesh.imageToMesh(gradientPlate(), { mode: "balloon", thickness: 0.5, inflate: 3 });
+    assert.equal(soft.ok, true, soft.note);
+    assert.equal(sharp.ok, true, sharp.note);
+    const total = (mesh) => frontHeights(mesh).reduce((sum, value) => sum + value, 0);
+    assert.ok(total(sharp.result.mesh) < total(soft.result.mesh), "a higher exponent pulls the peak inward");
+  });
+
+  it("smooths a luminance relief without changing its footprint", () => {
+    const crisp = imageMesh.imageToMesh(gradientPlate(), { mode: "smooth", thickness: 0.4, smoothingSteps: 0 });
+    const relaxed = imageMesh.imageToMesh(gradientPlate(), { mode: "smooth", thickness: 0.4, smoothingSteps: 6 });
+    assert.equal(crisp.ok, true, crisp.note);
+    assert.equal(relaxed.ok, true, relaxed.note);
+    assert.notDeepEqual(relaxed.result.mesh.positions, crisp.result.mesh.positions);
+    const crispHeights = frontHeights(crisp.result.mesh);
+    const relaxedHeights = frontHeights(relaxed.result.mesh);
+    assert.ok(Math.max(...relaxedHeights) < Math.max(...crispHeights), "smoothing lowers the sharp peak");
+    assert.ok(relaxed.result.width > 0 && relaxed.result.height > 0);
+  });
+
+  it("bevels the top edge while keeping the base footprint", () => {
+    const result = imageMesh.imageToMesh(solidPlate(16), {
+      mode: "bevel",
+      size: 1,
+      thickness: 0.4,
+      resolution: 16,
+      bevel: 0.5,
+    });
+    assert.equal(result.ok, true, result.note);
+    const positions = result.result.mesh.positions;
+    const top = [];
+    const base = [];
+    for (let i = 0; i < positions.length; i += 3) {
+      (positions[i + 1] > 0 ? top : base).push([positions[i], positions[i + 1], positions[i + 2]]);
+    }
+    assert.ok(top.length > 0 && base.length > 0);
+    const topXs = top.map((point) => point[0]);
+    const baseXs = base.map((point) => point[0]);
+    assert.ok(Math.min(...topXs) > -0.5 && Math.max(...topXs) < 0.5, "the top surface is inset");
+    assert.ok(Math.abs(Math.min(...baseXs) + 0.5) < 1e-6 && Math.abs(Math.max(...baseXs) - 0.5) < 1e-6);
+    assert.ok(Math.abs(Math.max(...top.map((point) => point[1])) - 0.4) < 1e-6);
+    assert.ok(Math.min(...top.map((point) => point[1])) < 0.4, "the rim is chamfered");
+  });
+
+  it("extrudes a marching-squares contour from the alpha edge", () => {
+    const result = imageMesh.imageToMesh(diagonalPlate(), {
+      mode: "contour",
+      size: 2,
+      thickness: 0.3,
+      resolution: 24,
+    });
+    assert.equal(result.ok, true, result.note);
+    const { mesh } = result.result;
+    assert.ok(result.result.tris > 0);
+    assert.equal(mesh.colors.length, mesh.positions.length);
+    const heights = new Set(mesh.positions.filter((_, index) => index % 3 === 1).map((value) => value.toFixed(3)));
+    assert.deepEqual([...heights].sort(), ["0.000", "0.300"]);
+    const xs = mesh.positions.filter((_, index) => index % 3 === 0);
+    assert.ok(Math.min(...xs) >= -1.0001 && Math.max(...xs) <= 1.0001);
+    assert.ok(result.result.width <= 2 + 1e-6);
+  });
+
+  it("decimates lowpoly mode and snaps its palette", () => {
+    const relief = imageMesh.imageToMesh(gradientPlate(32), { mode: "relief", resolution: 32 });
+    const low = imageMesh.imageToMesh(gradientPlate(32), { mode: "lowpoly", resolution: 32, decimate: 0.3 });
+    assert.equal(relief.ok, true, relief.note);
+    assert.equal(low.ok, true, low.note);
+    assert.ok(low.result.tris < relief.result.tris * 0.6, "lowpoly keeps fewer triangles");
+    assert.equal(low.result.mesh.colors.length, low.result.mesh.positions.length);
+
+    const snapped = imageMesh.imageToMesh(solidPlate(12), {
+      mode: "flat",
+      resolution: 12,
+      palette: ["#ff0000"],
+    });
+    assert.equal(snapped.ok, true, snapped.note);
+    const colors = snapped.result.mesh.colors;
+    for (let i = 0; i < colors.length; i += 3) {
+      assert.ok(Math.abs(colors[i] - 1) < 1e-6 && colors[i + 1] === 0 && colors[i + 2] === 0);
+    }
   });
 
   it("folds origami with two-sided faceted triangles", () => {

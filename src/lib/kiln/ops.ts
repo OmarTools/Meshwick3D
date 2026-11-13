@@ -609,6 +609,11 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
         resolution: typeof args.resolution === "number" ? args.resolution : undefined,
         threshold: typeof args.threshold === "number" ? args.threshold : undefined,
         erosion: typeof args.erosion === "number" ? args.erosion : undefined,
+        inflate: typeof args.inflate === "number" ? args.inflate : undefined,
+        smoothingSteps: typeof args.smoothingSteps === "number" ? args.smoothingSteps : undefined,
+        bevel: typeof args.bevel === "number" ? args.bevel : undefined,
+        decimate: typeof args.decimate === "number" ? args.decimate : undefined,
+        palette: Array.isArray(args.palette) ? args.palette.filter((color): color is string => typeof color === "string") : undefined,
       });
       if (!built.ok) return { scene, note: built.note, ok: false };
       const count = scene.nodes.length;

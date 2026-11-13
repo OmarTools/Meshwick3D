@@ -7,10 +7,12 @@
  * glTF COLOR_0.
  */
 
+import { decimateMesh } from "./decimate";
+import { paletteMesh } from "./image-ops";
 import { MAX_POLY_TRIANGLES, MAX_POLY_VERTICES, type PolyMesh } from "./lowpoly";
 import { decodePngData } from "./png";
 
-export const IMAGE_MODES = ["relief", "flat", "balloon", "voxel", "voxel-stack", "origami"] as const;
+export const IMAGE_MODES = ["relief", "flat", "smooth", "bevel", "balloon", "voxel", "voxel-stack", "contour", "lowpoly", "origami"] as const;
 export type ImageMode = (typeof IMAGE_MODES)[number];
 
 export function isImageMode(value: string): value is ImageMode {
@@ -29,6 +31,16 @@ export type ImageMeshOptions = {
   threshold?: number;
   /** Alpha erosion passes, 0..6. */
   erosion?: number;
+  /** Balloon inflation exponent, 0.5..4. Higher values pull the peak inward. */
+  inflate?: number;
+  /** Height-field relaxation passes, 0..8. Smooth mode defaults to 4. */
+  smoothingSteps?: number;
+  /** Bevel width as a fraction of one grid cell, 0..0.9. Default 0.35. */
+  bevel?: number;
+  /** Keep this fraction of triangles, 0.02..0.98. Lowpoly defaults to 0.35. */
+  decimate?: number;
+  /** Optional hex palette for vertex colours. */
+  palette?: string[];
 };
 
 export type ImageMesh = {
@@ -225,19 +237,22 @@ function heightsFor(
   thickness: number,
   cellSize: number,
   distance: { distance: Float32Array; max: number },
+  inflate: number,
 ): Float32Array {
   const { solid, lum } = grid;
   const heights = new Float32Array(solid.length);
   const layerTarget = Math.min(12, Math.max(1, Math.round(thickness / Math.max(cellSize * 0.75, 1e-3))));
   for (let i = 0; i < solid.length; i += 1) {
     if (!solid[i]) continue;
-    if (mode === "flat" || mode === "voxel") {
+    if (mode === "flat" || mode === "voxel" || mode === "bevel" || mode === "contour") {
       heights[i] = thickness;
-    } else if (mode === "relief") {
+    } else if (mode === "smooth") {
+      heights[i] = thickness * (0.12 + 0.88 * lum[i]);
+    } else if (mode === "relief" || mode === "lowpoly") {
       heights[i] = thickness * (0.12 + 0.88 * lum[i]);
     } else if (mode === "balloon") {
       const normalized = Math.min(1, distance.distance[i] / distance.max);
-      heights[i] = thickness * (0.05 + 0.95 * Math.pow(normalized, 1.25));
+      heights[i] = thickness * (0.05 + 0.95 * Math.pow(normalized, inflate));
     } else if (mode === "origami") {
       // Paper folds: luminance gives a shallow relief, and buildOrigami adds the
       // alternating diagonal creases on top.
@@ -248,6 +263,42 @@ function heightsFor(
     }
   }
   return heights;
+}
+
+/** Relax the height field without moving the silhouette, so smooth mode keeps its footprint. */
+function smoothHeights(grid: Grid, heights: Float32Array, steps: number): Float32Array {
+  const { cols, rows, solid } = grid;
+  let current = heights;
+  for (let step = 0; step < steps; step += 1) {
+    const next = new Float32Array(current.length);
+    for (let row = 0; row < rows; row += 1) {
+      for (let col = 0; col < cols; col += 1) {
+        const cell = row * cols + col;
+        if (!solid[cell]) continue;
+        let total = current[cell] * 2;
+        let count = 2;
+        if (col > 0 && solid[cell - 1]) {
+          total += current[cell - 1];
+          count += 1;
+        }
+        if (col < cols - 1 && solid[cell + 1]) {
+          total += current[cell + 1];
+          count += 1;
+        }
+        if (row > 0 && solid[cell - cols]) {
+          total += current[cell - cols];
+          count += 1;
+        }
+        if (row < rows - 1 && solid[cell + cols]) {
+          total += current[cell + cols];
+          count += 1;
+        }
+        next[cell] = total / count;
+      }
+    }
+    current = next;
+  }
+  return current;
 }
 
 function estimate(grid: Grid, mode: ImageMode): { verts: number; tris: number } {
@@ -277,7 +328,7 @@ function estimate(grid: Grid, mode: ImageMode): { verts: number; tris: number } 
   return { verts: corners * 2, tris: cells * 4 + edges * 2 };
 }
 
-function buildSurface(grid: Grid, heights: Float32Array, cellSize: number): PolyMesh {
+function buildSurface(grid: Grid, heights: Float32Array, cellSize: number, bevel = 0): PolyMesh {
   const { cols, rows, solid, r, g, b } = grid;
   const stride = cols + 1;
   const cornerCount = stride * (rows + 1);
@@ -286,6 +337,8 @@ function buildSurface(grid: Grid, heights: Float32Array, cellSize: number): Poly
   const sumG = new Float32Array(cornerCount);
   const sumB = new Float32Array(cornerCount);
   const count = new Uint8Array(cornerCount);
+  const insetX = new Float32Array(cornerCount);
+  const insetZ = new Float32Array(cornerCount);
 
   for (let row = 0; row < rows; row += 1) {
     for (let col = 0; col < cols; col += 1) {
@@ -304,6 +357,36 @@ function buildSurface(grid: Grid, heights: Float32Array, cellSize: number): Poly
     }
   }
 
+  if (bevel > 0) {
+    // Pull exposed top corners toward the solid cells around them. One-cell
+    // corners move diagonally; straight edges move perpendicular to the wall.
+    for (let row = 0; row <= rows; row += 1) {
+      for (let col = 0; col <= cols; col += 1) {
+        let cells = 0;
+        let sumX = 0;
+        let sumZ = 0;
+        for (let dj = -1; dj <= 0; dj += 1) {
+          for (let di = -1; di <= 0; di += 1) {
+            const c = col + di;
+            const r = row + dj;
+            if (c < 0 || c >= cols || r < 0 || r >= rows || !solid[r * cols + c]) continue;
+            cells += 1;
+            sumX += c + 0.5;
+            sumZ += r + 0.5;
+          }
+        }
+        if (cells < 1 || cells > 2) continue;
+        const dx = sumX / cells - col;
+        const dz = sumZ / cells - row;
+        const length = Math.hypot(dx, dz);
+        if (length < 1e-6) continue;
+        const corner = col + row * stride;
+        insetX[corner] = (dx / length) * bevel;
+        insetZ[corner] = (dz / length) * bevel;
+      }
+    }
+  }
+
   const positions: number[] = [];
   const colors: number[] = [];
   const indices: number[] = [];
@@ -317,9 +400,10 @@ function buildSurface(grid: Grid, heights: Float32Array, cellSize: number): Poly
     const n = count[corner] || 1;
     const x = -((cols * cellSize) / 2) + col * cellSize;
     const z = -((rows * cellSize) / 2) + row * cellSize;
-    const y = front ? sumH[corner] / n : 0;
+    const beveled = front && (insetX[corner] !== 0 || insetZ[corner] !== 0);
+    const y = front ? Math.max(0, sumH[corner] / n - (beveled ? bevel : 0)) : 0;
     const index = positions.length / 3;
-    positions.push(x, y, z);
+    positions.push(front ? x + insetX[corner] : x, y, front ? z + insetZ[corner] : z);
     colors.push(sumR[corner] / n, sumG[corner] / n, sumB[corner] / n);
     slot[corner] = index;
     return index;
@@ -351,6 +435,256 @@ function buildSurface(grid: Grid, heights: Float32Array, cellSize: number): Poly
     }
   }
 
+  return { positions, indices, colors };
+}
+
+type Point2 = [number, number];
+
+function polygonArea(points: readonly Point2[]): number {
+  let area = 0;
+  for (let i = 0; i < points.length; i += 1) {
+    const [x0, z0] = points[i];
+    const [x1, z1] = points[(i + 1) % points.length];
+    area += x0 * z1 - x1 * z0;
+  }
+  return area / 2;
+}
+
+function pointInTriangle(point: Point2, a: Point2, bPoint: Point2, c: Point2): boolean {
+  const sign = (p: Point2, q: Point2, r: Point2) => (p[0] - r[0]) * (q[1] - r[1]) - (q[0] - r[0]) * (p[1] - r[1]);
+  const d1 = sign(point, a, bPoint);
+  const d2 = sign(point, bPoint, c);
+  const d3 = sign(point, c, a);
+  const negative = d1 < 0 || d2 < 0 || d3 < 0;
+  const positive = d1 > 0 || d2 > 0 || d3 > 0;
+  return !(negative && positive);
+}
+
+/** Ear clipping for a simple, counter-clockwise contour. */
+function triangulatePolygon(points: readonly Point2[]): number[] {
+  const remaining = points.map((_, index) => index);
+  const triangles: number[] = [];
+  let guard = 0;
+  while (remaining.length > 3 && guard < points.length * points.length) {
+    guard += 1;
+    let clipped = false;
+    for (let i = 0; i < remaining.length; i += 1) {
+      const prev = remaining[(i + remaining.length - 1) % remaining.length];
+      const current = remaining[i];
+      const next = remaining[(i + 1) % remaining.length];
+      const a = points[prev];
+      const bPoint = points[current];
+      const c = points[next];
+      const cross = (bPoint[0] - a[0]) * (c[1] - bPoint[1]) - (bPoint[1] - a[1]) * (c[0] - bPoint[0]);
+      if (cross <= 1e-9) continue;
+      let contains = false;
+      for (const other of remaining) {
+        if (other === prev || other === current || other === next) continue;
+        if (pointInTriangle(points[other], a, bPoint, c)) {
+          contains = true;
+          break;
+        }
+      }
+      if (contains) continue;
+      triangles.push(prev, current, next);
+      remaining.splice(i, 1);
+      clipped = true;
+      break;
+    }
+    if (!clipped) break;
+  }
+  if (remaining.length === 3) triangles.push(remaining[0], remaining[1], remaining[2]);
+  else if (remaining.length > 3) {
+    for (let i = 1; i + 1 < remaining.length; i += 1) triangles.push(remaining[0], remaining[i], remaining[i + 1]);
+  }
+  return triangles;
+}
+
+/** Trace the alpha silhouette at 0.5 with marching squares, then extrude the loops. */
+function buildContour(grid: Grid, cellSize: number, thickness: number): PolyMesh {
+  const { cols, rows, solid, r, g, b } = grid;
+  const baseX = -((cols * cellSize) / 2);
+  const baseZ = -((rows * cellSize) / 2);
+  const points = new Map<string, Point2>();
+  const adjacency = new Map<string, string[]>();
+  const key = (point: Point2) => `${point[0].toFixed(5)},${point[1].toFixed(5)}`;
+  const addSegment = (a: Point2, bPoint: Point2) => {
+    const ka = key(a);
+    const kb = key(bPoint);
+    if (ka === kb) return;
+    points.set(ka, a);
+    points.set(kb, bPoint);
+    const aList = adjacency.get(ka) ?? [];
+    const bList = adjacency.get(kb) ?? [];
+    if (!aList.includes(kb)) aList.push(kb);
+    if (!bList.includes(ka)) bList.push(ka);
+    adjacency.set(ka, aList);
+    adjacency.set(kb, bList);
+  };
+  const inside = (col: number, row: number) =>
+    col >= 0 && col < cols && row >= 0 && row < rows && solid[row * cols + col] === 1 ? 1 : 0;
+
+  for (let row = -1; row < rows; row += 1) {
+    for (let col = -1; col < cols; col += 1) {
+      const a = inside(col, row);
+      const bBit = inside(col + 1, row);
+      const c = inside(col + 1, row + 1);
+      const d = inside(col, row + 1);
+      const mask = a | (bBit << 1) | (c << 2) | (d << 3);
+      if (mask === 0 || mask === 15) continue;
+      const x0 = baseX + (col + 0.5) * cellSize;
+      const x1 = x0 + cellSize;
+      const z0 = baseZ + (row + 0.5) * cellSize;
+      const z1 = z0 + cellSize;
+      const top: Point2 = [(x0 + x1) / 2, z0];
+      const right: Point2 = [x1, (z0 + z1) / 2];
+      const bottom: Point2 = [(x0 + x1) / 2, z1];
+      const left: Point2 = [x0, (z0 + z1) / 2];
+      switch (mask) {
+        case 1:
+        case 14:
+          addSegment(left, top);
+          break;
+        case 2:
+        case 13:
+          addSegment(top, right);
+          break;
+        case 3:
+        case 12:
+          addSegment(left, right);
+          break;
+        case 4:
+        case 11:
+          addSegment(right, bottom);
+          break;
+        case 5:
+          addSegment(left, top);
+          addSegment(right, bottom);
+          break;
+        case 6:
+        case 9:
+          addSegment(top, bottom);
+          break;
+        case 7:
+        case 8:
+          addSegment(left, bottom);
+          break;
+        case 10:
+          addSegment(top, right);
+          addSegment(bottom, left);
+          break;
+        default:
+          break;
+      }
+    }
+  }
+
+  const loops: Point2[][] = [];
+  const seen = new Set<string>();
+  for (const start of adjacency.keys()) {
+    if (seen.has(start)) continue;
+    const loop: Point2[] = [];
+    let current = start;
+    while (current && !seen.has(current)) {
+      seen.add(current);
+      const point = points.get(current);
+      if (point) loop.push(point);
+      const next = (adjacency.get(current) ?? []).find((neighbor) => !seen.has(neighbor));
+      if (!next) break;
+      current = next;
+    }
+    if (loop.length >= 3) loops.push(loop);
+  }
+
+  const cleanLoop = (loop: Point2[]): Point2[] => {
+    const deduped: Point2[] = [];
+    for (const point of loop) {
+      const last = deduped.at(-1);
+      if (!last || Math.hypot(point[0] - last[0], point[1] - last[1]) > 1e-8) deduped.push(point);
+    }
+    if (deduped.length > 2 && Math.hypot(deduped[0][0] - deduped.at(-1)![0], deduped[0][1] - deduped.at(-1)![1]) < 1e-8) deduped.pop();
+    let changed = true;
+    while (changed && deduped.length > 3) {
+      changed = false;
+      for (let i = 0; i < deduped.length; i += 1) {
+        const prev = deduped[(i + deduped.length - 1) % deduped.length];
+        const point = deduped[i];
+        const next = deduped[(i + 1) % deduped.length];
+        const cross = (point[0] - prev[0]) * (next[1] - point[1]) - (point[1] - prev[1]) * (next[0] - point[0]);
+        if (Math.abs(cross) < 1e-9) {
+          deduped.splice(i, 1);
+          changed = true;
+          break;
+        }
+      }
+    }
+    return deduped;
+  };
+
+  const averageColor: [number, number, number] = [0, 0, 0];
+  let colorCount = 0;
+  for (let cell = 0; cell < solid.length; cell += 1) {
+    if (!solid[cell]) continue;
+    averageColor[0] += r[cell];
+    averageColor[1] += g[cell];
+    averageColor[2] += b[cell];
+    colorCount += 1;
+  }
+  if (colorCount) {
+    averageColor[0] /= colorCount;
+    averageColor[1] /= colorCount;
+    averageColor[2] /= colorCount;
+  }
+  const colorAt = (x: number, z: number): [number, number, number] => {
+    const col = Math.min(cols - 1, Math.max(0, Math.floor((x - baseX) / cellSize)));
+    const row = Math.min(rows - 1, Math.max(0, Math.floor((z - baseZ) / cellSize)));
+    for (let radius = 0; radius <= 2; radius += 1) {
+      for (let dz = -radius; dz <= radius; dz += 1) {
+        for (let dx = -radius; dx <= radius; dx += 1) {
+          const c = col + dx;
+          const rr = row + dz;
+          if (c < 0 || c >= cols || rr < 0 || rr >= rows) continue;
+          const cell = rr * cols + c;
+          if (solid[cell]) return [r[cell], g[cell], b[cell]];
+        }
+      }
+    }
+    return averageColor;
+  };
+
+  const positions: number[] = [];
+  const colors: number[] = [];
+  const indices: number[] = [];
+  for (const raw of loops) {
+    const loop = cleanLoop(raw);
+    if (loop.length < 3) continue;
+    const polygon = polygonArea(loop) < 0 ? [...loop].reverse() : loop;
+    const triangles = triangulatePolygon(polygon);
+    if (!triangles.length) continue;
+    const base = positions.length / 3;
+    const n = polygon.length;
+    for (const [x, z] of polygon) {
+      const [cr, cg, cb] = colorAt(x, z);
+      positions.push(x, 0, z);
+      colors.push(cr, cg, cb);
+    }
+    for (const [x, z] of polygon) {
+      const [cr, cg, cb] = colorAt(x, z);
+      positions.push(x, thickness, z);
+      colors.push(cr, cg, cb);
+    }
+    for (let i = 0; i < triangles.length; i += 3) {
+      const a = triangles[i];
+      const bPoint = triangles[i + 1];
+      const c = triangles[i + 2];
+      indices.push(base + a, base + bPoint, base + c);
+      indices.push(base + n + a, base + n + c, base + n + bPoint);
+    }
+    for (let i = 0; i < n; i += 1) {
+      const j = (i + 1) % n;
+      indices.push(base + i, base + n + i, base + n + j, base + i, base + n + j, base + j);
+    }
+  }
   return { positions, indices, colors };
 }
 
@@ -619,6 +953,12 @@ export function imageToMesh(dataUrl: string, options: ImageMeshOptions = {}): Im
   const thickness = clampNumber(options.thickness, 0.02, 4, 0.35);
   const threshold = Math.round(clampNumber(options.threshold, 1, 255, 128));
   const erosion = Math.round(clampNumber(options.erosion, 0, 6, 0));
+  const inflate = clampNumber(options.inflate, 0.5, 4, 1.25);
+  const smoothingSteps = Math.round(clampNumber(options.smoothingSteps, 0, 8, mode === "smooth" ? 4 : 0));
+  const decimateRatio = options.decimate === undefined && mode !== "lowpoly"
+    ? null
+    : clampNumber(options.decimate, 0.02, 0.98, 0.35);
+  const palette = Array.isArray(options.palette) ? options.palette.filter((color): color is string => typeof color === "string") : [];
   // Origami duplicates vertices per face for hard normals and two-sided paper,
   // so four triangles per cell need a lower grid limit to stay in budget.
   const maxResolution = mode === "origami" ? Math.floor(Math.sqrt((MAX_POLY_VERTICES * 0.85) / 12)) : 64;
@@ -635,9 +975,10 @@ export function imageToMesh(dataUrl: string, options: ImageMeshOptions = {}): Im
     const filled = grid.solid.reduce((total, value) => total + (value ? 1 : 0), 0);
     if (!filled) return { ok: false, note: "no opaque pixels at this alpha threshold" };
 
-    // Voxel runs are measured after greedy meshing; the exact caps are checked
-    // below, so a dense grid is not rejected for its pre-merge cell count.
-    const budget = mode === "voxel" || mode === "voxel-stack" ? null : estimate(grid, mode);
+    // Greedy voxels, contours, and lowpoly decimation are measured after they
+    // are built; the exact caps below catch anything too dense.
+    const postBudget = mode === "voxel" || mode === "voxel-stack" || mode === "contour" || mode === "lowpoly";
+    const budget = postBudget ? null : estimate(grid, mode);
     if (budget && (budget.verts > MAX_POLY_VERTICES * 0.92 || budget.tris > MAX_POLY_TRIANGLES * 0.92)) {
       resolution = Math.max(8, resolution - 6);
       continue;
@@ -645,13 +986,28 @@ export function imageToMesh(dataUrl: string, options: ImageMeshOptions = {}): Im
 
     const cellSize = size / Math.max(grid.cols, grid.rows);
     const distance = mode === "balloon" ? chamferDistance(grid) : { distance: new Float32Array(grid.solid.length), max: 1 };
-    const heights = heightsFor(grid, mode, thickness, cellSize, distance);
-    const mesh =
+    let heights = heightsFor(grid, mode, thickness, cellSize, distance, inflate);
+    if (smoothingSteps > 0 && mode !== "voxel" && mode !== "voxel-stack" && mode !== "contour" && mode !== "origami") {
+      heights = smoothHeights(grid, heights, smoothingSteps);
+    }
+    let mesh =
       mode === "voxel" || mode === "voxel-stack"
         ? buildVoxel(grid, heights, cellSize)
-        : mode === "origami"
-          ? buildOrigami(grid, heights, cellSize)
-          : buildSurface(grid, heights, cellSize);
+        : mode === "contour"
+          ? buildContour(grid, cellSize, thickness)
+          : mode === "origami"
+            ? buildOrigami(grid, heights, cellSize)
+            : buildSurface(grid, heights, cellSize, mode === "bevel" ? cellSize * clampNumber(options.bevel, 0, 0.9, 0.35) : 0);
+    if (decimateRatio !== null && mode !== "voxel" && mode !== "voxel-stack") {
+      const reduced = decimateMesh(mesh, { ratio: decimateRatio });
+      if ("error" in reduced) return { ok: false, note: `lowpoly: ${reduced.error}; raise resolution` };
+      mesh = reduced.mesh;
+    }
+    if (palette.length) {
+      const snapped = paletteMesh(mesh, palette);
+      if ("error" in snapped) return { ok: false, note: snapped.error };
+      mesh = snapped.mesh;
+    }
     if (mesh.positions.length / 3 > MAX_POLY_VERTICES || mesh.indices.length / 3 > MAX_POLY_TRIANGLES) {
       resolution = Math.max(8, resolution - 6);
       continue;
