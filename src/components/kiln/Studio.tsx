@@ -241,7 +241,7 @@ export function Studio() {
       }
     });
     try {
-      const raw = localStorage.getItem("meshwick.scene.v1");
+      const raw = localStorage.getItem("meshwick.scene.v1") ?? localStorage.getItem("kiln.scene.v1");
       if (raw) {
         const loaded = sanitizeScene(JSON.parse(raw));
         if (loaded.nodes.length) {
