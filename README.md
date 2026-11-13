@@ -162,8 +162,8 @@ The test suites cover geometry operations, generators, rigging, export-adjacent 
 **Requirements:** Node.js 22+ and npm.
 
 ```bash
-git clone https://github.com/OmarTools/kiln-3d-modeler.git
-cd kiln-3d-modeler
+git clone https://github.com/OmarTools/Meshwick3D.git
+cd Meshwick3D
 npm ci
 npm run dev
 ```
@@ -198,6 +198,6 @@ Shipped and queued work is tracked in [ROADMAP.md](ROADMAP.md). The project is i
 
 <div align="center">
 
-Built by **[Omar](https://github.com/OmarTools)** · [GitHub repository](https://github.com/OmarTools/kiln-3d-modeler)
+Built by **[Omar](https://github.com/OmarTools)** · [GitHub repository](https://github.com/OmarTools/Meshwick3D)
 
 </div>
