@@ -4,8 +4,8 @@ import {
   ASSET_LIMIT,
   assetLibraryBytes,
   sanitizeAssets,
-} from "@/lib/kiln/assets";
-import { readSessionAssets, sessionIdFrom, writeSessionAssets } from "@/lib/kiln/mcp";
+} from "@/lib/meshwick/assets";
+import { readSessionAssets, sessionIdFrom, writeSessionAssets } from "@/lib/meshwick/mcp";
 
 const MAX_BODY = 7_000_000;
 const headers = { "content-type": "application/json", "cache-control": "no-store" };

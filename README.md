@@ -2,7 +2,7 @@
 
 <img src="public/favicon.svg" alt="Meshwick logo" width="72" height="72" />
 
-# Meshwick
+# Meshwick3D
 
 ### An AI-native 3D asset studio for the browser.
 
@@ -12,7 +12,7 @@ Block out, sculpt, rig, animate, validate, and export game-ready meshes — by h
 [![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=111111)](https://react.dev/)
 [![Three.js](https://img.shields.io/badge/Three.js-r186-000000?logo=three.js&logoColor=white)](https://threejs.org/)
 [![MCP](https://img.shields.io/badge/MCP-streamable_HTTP-6B4FBB)](https://modelcontextprotocol.io/)
-[![Tests](https://img.shields.io/badge/tests-213_passing-2EA043)](#quality)
+[![Tests](https://img.shields.io/badge/tests-223_passing-2EA043)](#quality)
 
 [Features](#what-ships) · [Architecture](#architecture) · [MCP quick start](#mcp-quick-start) · [Run locally](#run-locally) · [Roadmap](ROADMAP.md)
 
@@ -37,7 +37,7 @@ It is not a wrapper around a hosted 3D generator. The modeling, CSG, validation,
 | **Geometry** | Custom procedural mesh pipeline + Manifold-3D WASM for exact CSG |
 | **Exports** | GLB (including skinning and LOD), OBJ, STL, scene JSON |
 | **Storage** | Browser autosave, local project store, optional PostgreSQL |
-| **Quality** | Typecheck, ESLint, **154** Node tests, **59** TypeScript tests, production build |
+| **Quality** | Typecheck, ESLint, **164** Node tests, **59** TypeScript tests, production build |
 
 ## What ships
 
@@ -100,17 +100,17 @@ flowchart LR
 
 | Layer | Main code |
 |---|---|
-| Editor and panels | `src/components/kiln/Studio.tsx`, `Viewport.tsx` |
-| Scene model and sanitization | `src/lib/kiln/types.ts` |
-| Tool dispatcher | `src/lib/kiln/ops.ts` |
-| Tool schemas and instructions | `src/lib/kiln/catalog.ts` |
-| MCP transport and sessions | `src/lib/kiln/mcp.ts`, `src/routes/api/mcp.ts` |
-| Exact CSG | `src/lib/kiln/manifold.ts` |
-| Contract checks | `src/lib/kiln/check.ts`, `diagnostics.ts` |
-| Rigging, animation, LOD | `src/lib/kiln/rigging.ts`, `animation.ts`, `decimate.ts`, `ops.ts` |
-| Persistence | `src/lib/kiln/projects.server.ts`, `migrations/` |
+| Editor and panels | `src/components/meshwick/Studio.tsx`, `Viewport.tsx` |
+| Scene model and sanitization | `src/lib/meshwick/types.ts` |
+| Tool dispatcher | `src/lib/meshwick/ops.ts` |
+| Tool schemas and instructions | `src/lib/meshwick/catalog.ts` |
+| MCP transport and sessions | `src/lib/meshwick/mcp.ts`, `src/routes/api/mcp.ts` |
+| Exact CSG | `src/lib/meshwick/manifold.ts` |
+| Contract checks | `src/lib/meshwick/check.ts`, `diagnostics.ts` |
+| Rigging, animation, LOD | `src/lib/meshwick/rigging.ts`, `animation.ts`, `decimate.ts`, `ops.ts` |
+| Persistence | `src/lib/meshwick/projects.server.ts`, `migrations/` |
 
-<sub>Internal module paths retain the original “kiln” namespace; the public product name is Meshwick.</sub>
+Existing projects in the old `.kiln` data directory or autosave key are still loaded through legacy fallbacks.
 
 ## MCP quick start
 
@@ -151,7 +151,7 @@ A typical agent loop:
 |---|---|
 | `npm run typecheck` | Passes |
 | `npm run lint` | Passes |
-| `node --test scripts/kiln-*.test.mjs` | **154 / 154** |
+| `node --test scripts/meshwick-*.test.mjs` | **164 / 164** |
 | `npm test` (TypeScript suites) | **59 / 59** |
 | `npm run build` | Passes, including the WASM bundle |
 
@@ -171,7 +171,7 @@ npm run dev
 Open **http://localhost:8080**. Core modeling works locally
  without API keys. The optional “Forge with Grok” flow uses the configured MCP endpoint.
 
-For a PostgreSQL-backed project store instead of the local `.kiln` store, set `DATABASE_URL` before starting.
+For a PostgreSQL-backed project store instead of the local `.meshwick` store, set `DATABASE_URL` before starting.
 
 ```bash
 npm test
@@ -182,8 +182,8 @@ npm run build
 ## Repository map
 
 ```text
-src/components/kiln/   React studio, viewport, inspector, panels
-src/lib/kiln/          scene model, geometry, rigging, MCP, checks
+src/components/meshwick/   React studio, viewport, inspector, panels
+src/lib/meshwick/          scene model, geometry, rigging, MCP, checks
 src/routes/            TanStack Start routes and the MCP endpoint
 scripts/               Node test suites and project tooling
 migrations/            PostgreSQL schema

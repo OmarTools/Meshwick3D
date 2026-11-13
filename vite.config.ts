@@ -152,7 +152,7 @@ export default defineConfig(({ command, isPreview }) => ({
     strictPort: true,
     // Autosave writes live project JSON here; watching it would reload the
     // studio on every save (and re-trigger the autosave).
-    watch: { ignored: ["**/.kiln/**"] },
+    watch: { ignored: ["**/.meshwick/**", "**/.kiln/**"] },
   },
   preview: {
     host: "127.0.0.1",

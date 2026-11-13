@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { handleMcp } from "@/lib/kiln/mcp";
+import { handleMcp } from "@/lib/meshwick/mcp";
 
 const handle = ({ request }: { request: Request }) => handleMcp(request);
 
