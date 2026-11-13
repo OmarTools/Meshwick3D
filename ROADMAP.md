@@ -126,8 +126,8 @@ relief, voxel, voxel-stack, contour, lowpoly, times flags.
       by offset
 - [x] `meshwick_decimate` — quadric edge collapse to a ratio or absolute triangle
       target, with boundary penalties so silhouettes survive
-- [ ] Auto-build LOD levels with decimate, so a detail set is generated from
-      geometry rather than assembled by hand
+- [x] Auto-build LOD levels with decimate (`meshwick_auto_lod`), so a detail
+      set is generated from one source mesh rather than assembled by hand
 - [x] Standalone `meshwick_explode` — island or per-face separation with a seeded
       outward distance, paired with `meshwick_merge` for reassembly (scatter already
       covers radial debris)

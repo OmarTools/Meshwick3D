@@ -40,7 +40,7 @@ import { withPivot } from "@/lib/kiln/pivot";
 import { canRigNode, createDefaultRig, resetRigPose, sampleRigPose, updateRigPose } from "@/lib/kiln/rigging";
 import { SHADER_GROUPS, SHADERS, type ShaderId } from "@/lib/kiln/shaders";
 import type { ProjectSummary } from "@/lib/kiln/projects";
-import { describeScene, estimateTris, material, MAX_IMAGE_SOURCE, MAX_RIG_BONES, MAX_RIGS, mergeMaterial, sanitizeScene, NODE_CAP, type AnimationProperty, type CameraDoc, type EnvironmentId, type KitId, type MaterialSpec, type Primitive, type RecipeId, type SceneLod, type SceneNode, type SceneRig, type TextureKind, type ToolCall, type Vec3 } from "@/lib/kiln/types";
+import { describeScene, estimateTris, material, MAX_IMAGE_SOURCE, MAX_LOD_LEVELS, MAX_RIG_BONES, MAX_RIGS, mergeMaterial, sanitizeScene, NODE_CAP, type AnimationProperty, type CameraDoc, type EnvironmentId, type KitId, type MaterialSpec, type Primitive, type RecipeId, type SceneLod, type SceneNode, type SceneRig, type TextureKind, type ToolCall, type Vec3 } from "@/lib/kiln/types";
 import { deepestGroupForNodes, findLodForNode, groupNodeIds, nodeGroup, type SceneGroup } from "@/lib/kiln/types";
 import { IMAGE_MODES, type ImageMode } from "@/lib/kiln/image-mesh";
 import { EXTRUDES, KITS, LATHES, PRIMITIVES, TEXTURES } from "@/lib/kiln/types";
@@ -1788,6 +1788,7 @@ function Inspector({ node }: { node: SceneNode }) {
         </button>
       )}
       {lodInfo && <LodPanel lod={lodInfo.lod} nodeId={node.id} />}
+      {!lodInfo && !rig && (node.mesh || node.kind === "lowpoly") ? <AutoLodPanel node={node} /> : null}
       <RigPanel node={node} rig={rig} />
       {node.mesh || node.kind === "lowpoly" ? <SculptPanel node={node} /> : null}
       {node.mesh ? <CheckPanel node={node} /> : null}
@@ -2146,6 +2147,40 @@ function Slider({ label, value, onChange, onStart, onEnd }: { label: string; val
         onPointerUp={onEnd}
       />
     </label>
+  );
+}
+
+function AutoLodPanel({ node }: { node: SceneNode }) {
+  const [levels, setLevels] = useState(3);
+  const [note, setNote] = useState("");
+  const build = () => {
+    const result = applyTool(useKiln.getState().scene, "meshwick_auto_lod", { id: node.id, levels });
+    setNote(result.note);
+    if (result.ok === false) return;
+    useKiln.getState().commit(result.scene, node.id);
+  };
+  return (
+    <div className="lod-panel">
+      <div className="timeline-head">
+        <p className="kicker">Auto LOD</p>
+        <span className="timeline-meta">decimated</span>
+      </div>
+      <label className="field">
+        Detail levels
+        <input
+          type="number"
+          min={2}
+          max={MAX_LOD_LEVELS}
+          step={1}
+          value={levels}
+          onChange={(event) => setLevels(Math.min(MAX_LOD_LEVELS, Math.max(2, Math.round(Number(event.target.value) || 2))))}
+        />
+      </label>
+      <button type="button" className="btn" onClick={build}>
+        <Layers /> Build LOD levels
+      </button>
+      <p className="muted">{note || "Copies this mesh into lighter decimated levels; the original stays highest detail."}</p>
+    </div>
   );
 }
 

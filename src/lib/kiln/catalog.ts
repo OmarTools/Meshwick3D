@@ -690,6 +690,27 @@ export const TOOLS: ToolSpec[] = [
     },
   },
   {
+    name: "meshwick_auto_lod",
+    description:
+      "Generate an LOD set from one lowpoly or custom mesh. The source stays the highest-detail level; each extra level is a copy at the same transform and material with a decimated mesh. Default ratios halve detail at each step. Distances, level names, and ratios are optional. Rigged meshes are rejected because decimation drops painted weights.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "string", description: "Source mesh node id." },
+        levels: { type: "integer", minimum: 2, maximum: MAX_LOD_LEVELS, description: "Total levels including the source. Default 3." },
+        ratios: {
+          type: "array",
+          items: { type: "number", minimum: 0.02, maximum: 0.98 },
+          description: `Triangle ratio for each generated level, highest to lowest. Default ${[0.5, 0.25, 0.12, 0.06, 0.03].slice(0, MAX_LOD_LEVELS - 1).join(", ")}.`,
+        },
+        distances: { type: "array", items: { type: "number" }, description: "Start distances in meters. The source is always 0." },
+        levelNames: { type: "array", items: { type: "string" }, description: "Optional labels such as High, Medium, Low." },
+        name: { type: "string", description: "LOD set name. Defaults to the source name plus LOD." },
+      },
+      required: ["id"],
+    },
+  },
+  {
     name: "meshwick_update_lod",
     description: "Rename an LOD set or update the name and start distance of its levels. Pass nodeId for each level in levels.",
     inputSchema: {
@@ -903,7 +924,7 @@ export const SERVER_INSTRUCTIONS = [
   "Prefer meshwick_add_lowpoly when the brief asks for lowpoly or faceted models, meshwick_add_kit for quick props, and meshwick_recipe for a whole layout. Use meshwick_repeat for rows, grids, and rings and meshwick_ground to settle a blockout on y=0. Groups are nested logical assemblies: meshwick_group makes one, optionally under a parent, and a selected subset inside a group becomes a child assembly; meshwick_transform_nodes moves, rotates, or scales a whole subtree as a unit, and meshwick_ungroup dissolves one group while promoting its children. Mutations update the session; when the URL carries ?session=<id> from the Meshwick Wire pane, edits appear in the open studio live. Otherwise pass arguments.scene on every mutating call so it is stateless; structuredContent.scene is the next document.",
   "Textures are procedural ids (wood, planks, stone, brick, metal, rust, cloth, clay, hex, sand, moss, lava, stripes), not image files.",
   "Imported GLB/OBJ nodes expose materialSlots with id, name, color, and an optional override. Pass slot to meshwick_set_material to replace one imported material; untouched slots keep the source material. Slot overrides export as separate glTF materials.",
-  "LOD sets combine existing meshes into distance-switched detail levels: meshwick_create_lod takes ids ordered highest to lowest and optional distances in meters. Meshwick renders one active level, selecting a level previews it, and GLB export writes an MSFT_lod chain. meshwick_update_lod tunes names/distances; meshwick_delete_lod unlinks without deleting meshes.",
+  "LOD sets combine existing meshes into distance-switched detail levels: meshwick_create_lod takes ids ordered highest to lowest and optional distances in meters, while meshwick_auto_lod decimates one unrigged lowpoly or custom mesh into a whole set with the source as the highest level. Meshwick renders one active level, selecting a level previews it, and GLB export writes an MSFT_lod chain. meshwick_update_lod tunes names/distances; meshwick_delete_lod unlinks without deleting meshes.",
   "meshwick_add_character builds a finished procedural humanoid - helmet, goggles, chest rig, pouches, pack, boots, slung rifle - as one vertex-coloured skinned mesh with an 11-bone armature, ready to pose and animate. Use it instead of stacking boxes when the brief asks for a person, soldier, guard, or other humanoid.",
   "meshwick_png_3d turns a PNG data URL into a vertex-coloured mesh: relief, flat, balloon, voxel, voxel-stack, and origami modes, with alpha cutting, erosion, resolution, size, and thickness. It decodes PNG itself, so pass a data URL (data:image/png;base64,...) rather than a file path.",
   "meshwick_displace applies a PNG height field to an existing mesh along its normals or up Y (planar XZ projection, amount in metres); alpha masks the height by default so a cut-out PNG leaves its background flat, and mask false restores full-rectangle displacement. meshwick_palette snaps vertex colours to a hex palette with optional dithering. Both keep vertex order, so rigs and painted weights survive.",

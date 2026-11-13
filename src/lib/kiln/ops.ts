@@ -3,6 +3,7 @@ import { boundsSize, nodeWorldBox } from "./bounds";
 import { aimCamera } from "./camera";
 import { buildCharacter, isCharacter } from "./character";
 import { cutMesh, isShatterStyle, shatterMesh } from "./fracture";
+import { decimateMesh } from "./decimate";
 import { imageToMesh, isImageMode } from "./image-mesh";
 import { displaceMesh, paletteMesh } from "./image-ops";
 import { explodeMesh, isExplodeMode, mergeMeshes } from "./explode";
@@ -1573,6 +1574,97 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
       return {
         scene: { ...scene, lods: [...scene.lods, lod] },
         note: `created ${lod.name} (${lod.id}) with ${levels.length} levels`,
+      };
+    }
+    case "meshwick_auto_lod": {
+      const node = find(scene, args.id);
+      if (!node) return { scene, note: "node not found", ok: false };
+      if (scene.lods.length >= MAX_LODS) return { scene, note: `LOD set cap reached (${MAX_LODS})`, ok: false };
+      if (scene.lods.some((lod) => lod.levels.some((level) => level.nodeId === node.id))) {
+        return { scene, note: "this node already belongs to an LOD set", ok: false };
+      }
+      if (scene.rigs.some((rig) => rig.nodeId === node.id)) {
+        return { scene, note: "auto LOD needs an unrigged mesh; decimation drops painted weights", ok: false };
+      }
+      const mesh = meshOf(node);
+      if (!mesh) return { scene, note: "auto LOD needs a lowpoly or custom mesh", ok: false };
+      const sourceTris = mesh.indices.length / 3;
+      const levels = Math.round(clamp(args.levels, 2, MAX_LOD_LEVELS, 3));
+      const suppliedRatios = Array.isArray(args.ratios) ? args.ratios : [];
+      const suppliedDistances = Array.isArray(args.distances) ? args.distances : [];
+      const suppliedNames = Array.isArray(args.levelNames) ? args.levelNames : [];
+      const fallbackRatios = [0.5, 0.25, 0.12, 0.06, 0.03];
+      const generated: SceneNode[] = [];
+      let previousTris = sourceTris;
+      for (let index = 1; index < levels; index += 1) {
+        const requested = suppliedRatios[index - 1];
+        const ratio = clamp(
+          typeof requested === "number" && Number.isFinite(requested) ? requested : fallbackRatios[index - 1] ?? 0.03,
+          0.02,
+          0.98,
+          0.5,
+        );
+        const reduced = decimateMesh(mesh, { ratio });
+        if ("error" in reduced) return { scene, note: `level ${index}: ${reduced.error}`, ok: false };
+        const tris = reduced.mesh.indices.length / 3;
+        if (tris <= 0 || tris >= previousTris) {
+          return { scene, note: `level ${index}: decimation did not reduce ${previousTris.toLocaleString()} tris; lower the level count or adjust ratios`, ok: false };
+        }
+        previousTris = tris;
+        let id = nid();
+        while (scene.nodes.some((item) => item.id === id) || generated.some((item) => item.id === id)) id = nid();
+        const fallbackName = `${node.name} ${LOD_LEVEL_NAMES[index] ?? `LOD ${index}`}`;
+        generated.push({
+          id,
+          name: cleanName(suppliedNames[index], fallbackName),
+          kind: "lowpoly",
+          shape: "custom",
+          params: {},
+          position: [...node.position] as Vec3,
+          rotation: [...node.rotation] as Vec3,
+          scale: [...node.scale] as Vec3,
+          pivot: [...node.pivot] as Vec3,
+          material: { ...node.material },
+          visible: node.visible,
+          mesh: reduced.mesh,
+        });
+      }
+      const size = boundsSize(node);
+      const spread = Math.min(8, Math.max(3, Math.max(...size) * 3));
+      const ids = [node.id, ...generated.map((item) => item.id)];
+      let previousDistance = 0;
+      const lodLevels: SceneLodLevel[] = ids.map((id, index) => {
+        const supplied = suppliedDistances[index];
+        const distance =
+          index === 0
+            ? 0
+            : clamp(
+                typeof supplied === "number" && Number.isFinite(supplied) ? supplied : previousDistance + spread,
+                previousDistance + 0.1,
+                40,
+                previousDistance + spread,
+              );
+        previousDistance = distance;
+        return {
+          nodeId: id,
+          name: cleanName(
+            suppliedNames[index],
+            index === 0 ? LOD_LEVEL_NAMES[0] : generated[index - 1]?.name ?? `LOD ${index}`,
+          ),
+          distance: Math.round(distance * 10) / 10,
+        };
+      });
+      let lodId = lid();
+      while (scene.lods.some((lod) => lod.id === lodId)) lodId = lid();
+      const live = new Set([...scene.nodes, ...generated].map((item) => item.id));
+      const groups = scene.groups.map((group) =>
+        group.nodeIds.includes(node.id) ? { ...group, nodeIds: [...group.nodeIds, ...generated.map((item) => item.id)] } : group,
+      );
+      const lod: SceneLod = { id: lodId, name: cleanName(args.name, `${node.name} LOD`), levels: lodLevels };
+      const counts = [sourceTris, ...generated.map((item) => item.mesh!.indices.length / 3)];
+      return {
+        scene: { ...scene, nodes: [...scene.nodes, ...generated], groups, lods: normalizeLods([...scene.lods, lod], live) },
+        note: `auto LOD ${lod.name} (${lod.id}): ${counts.map((count) => count.toLocaleString()).join(" → ")} tris`,
       };
     }
     case "meshwick_update_lod": {

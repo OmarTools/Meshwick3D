@@ -6,7 +6,7 @@
 
 ### An AI-native 3D asset studio for the browser.
 
-Block out, sculpt, rig, animate, validate, and export game-ready meshes — by hand, or through **67 MCP tools** that let an AI agent drive the same scene.
+Block out, sculpt, rig, animate, validate, and export game-ready meshes — by hand, or through **68 MCP tools** that let an AI agent drive the same scene.
 
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.7-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=111111)](https://react.dev/)
@@ -51,8 +51,8 @@ It is not a wrapper around a hosted 3D generator. The modeling, CSG, validation,
 | **Exact CSG** | Volume-correct union, difference, and intersection through a lazily loaded Manifold kernel, with a BSP fallback |
 | **Mesh contracts** | Topology, watertightness, triangle budget, ground contact, size tolerance, minimum wall, genus, and component count |
 | **Assets** | Browser-local prefab library, reusable groups, saved projects, scene import/export |
-| **LODs** | Named detail sets with distance switching and an `MSFT_lod` GLB chain |
-| **Agent access** | 67 typed MCP tools, resource URIs, prompt templates, live scene sync, viewport screenshots and turntables |
+| **LODs** | Auto-decimated or hand-built detail sets with distance switching and an `MSFT_lod` GLB chain |
+| **Agent access** | 68 typed MCP tools, resource URIs, prompt templates, live scene sync, viewport screenshots and turntables |
 
 ## Engineering highlights
 
@@ -83,7 +83,7 @@ flowchart LR
     Agent["AI agent<br/>Claude · Cursor · custom"] -->|"MCP JSON-RPC"| API["/api/mcp"]
     Human["Human in browser"] --> UI["React + Three.js studio"]
 
-    API --> Tools["67 typed scene tools"]
+    API --> Tools["68 typed scene tools"]
     UI --> Tools
 
     Tools --> Geo["Geometry pipeline<br/>kits · low-poly · sculpt"]
@@ -107,7 +107,7 @@ flowchart LR
 | MCP transport and sessions | `src/lib/kiln/mcp.ts`, `src/routes/api/mcp.ts` |
 | Exact CSG | `src/lib/kiln/manifold.ts` |
 | Contract checks | `src/lib/kiln/check.ts`, `diagnostics.ts` |
-| Rigging, animation, LOD | `src/lib/kiln/rigging.ts`, `animation.ts`, `lod.ts` |
+| Rigging, animation, LOD | `src/lib/kiln/rigging.ts`, `animation.ts`, `decimate.ts`, `ops.ts` |
 | Persistence | `src/lib/kiln/projects.server.ts`, `migrations/` |
 
 <sub>Internal module paths retain the original “kiln” namespace; the public product name is Meshwick.</sub>
