@@ -1,0 +1,203 @@
+<div align="center">
+
+<img src="public/favicon.svg" alt="Meshwick logo" width="72" height="72" />
+
+# Meshwick
+
+### An AI-native 3D asset studio for the browser.
+
+Block out, sculpt, rig, animate, validate, and export game-ready meshes — by hand, or through **67 MCP tools** that let an AI agent drive the same scene.
+
+[![TypeScript](https://img.shields.io/badge/TypeScript-5.7-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+[![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=111111)](https://react.dev/)
+[![Three.js](https://img.shields.io/badge/Three.js-r186-000000?logo=three.js&logoColor=white)](https://threejs.org/)
+[![MCP](https://img.shields.io/badge/MCP-streamable_HTTP-6B4FBB)](https://modelcontextprotocol.io/)
+[![Tests](https://img.shields.io/badge/tests-213_passing-2EA043)](#quality)
+
+[Features](#what-ships) · [Architecture](#architecture) · [MCP quick start](#mcp-quick-start) · [Run locally](#run-locally) · [Roadmap](ROADMAP.md)
+
+</div>
+
+---
+
+Meshwick is a browser-based 3D blockout and asset studio built around a single, validated scene document. A human can work in the React/Three.js editor while an AI agent works through MCP — both use the same geometry, material, rigging, and export tools.
+
+It is not a wrapper around a hosted 3D generator. The modeling, CSG, validation, rigging, animation, LOD, and export pipeline are implemented in the project.
+
+![Meshwick studio showing the Temple Gate procedural layout, inspector, outliner, and viewport](docs/images/studio.png)
+
+<p align="center"><em>Temple Gate procedural layout in the studio. The Inspector exposes transforms, materials, rigging, sculpt verbs, and mesh checks.</em></p>
+
+## At a glance
+
+| Dimension | Detail |
+|---|---|
+| **Product** | Browser 3D asset studio and AI-agent tool surface |
+| **Interfaces** | React/Three.js editor + streamable-HTTP MCP server |
+| **Geometry** | Custom procedural mesh pipeline + Manifold-3D WASM for exact CSG |
+| **Exports** | GLB (including skinning and LOD), OBJ, STL, scene JSON |
+| **Storage** | Browser autosave, local project store, optional PostgreSQL |
+| **Quality** | Typecheck, ESLint, **154** Node tests, **59** TypeScript tests, production build |
+
+## What ships
+
+| Area | Capability |
+|---|---|
+| **Modeling** | Primitives, kits, lathes, extrusions, low-poly generators, image-to-3D, procedural scatter/path tools |
+| **Sculpting** | In-place subdivide, smooth, inflate, bend, taper, twist, spherify, crumple, melt, hammer, solidify, shatter, and more |
+| **Rigging** | Auto-weighted 2–12 bone chains, pose editing, weight heatmap, skinned GLB export |
+| **Animation** | Transform and material keyframes, timeline playback, glTF animation export |
+| **Look development** | PBR materials, procedural textures, game shaders, emissive/opacity controls, texture baking |
+| **Exact CSG** | Volume-correct union, difference, and intersection through a lazily loaded Manifold kernel, with a BSP fallback |
+| **Mesh contracts** | Topology, watertightness, triangle budget, ground contact, size tolerance, minimum wall, genus, and component count |
+| **Assets** | Browser-local prefab library, reusable groups, saved projects, scene import/export |
+| **LODs** | Named detail sets with distance switching and an `MSFT_lod` GLB chain |
+| **Agent access** | 67 typed MCP tools, resource URIs, prompt templates, live scene sync, viewport screenshots and turntables |
+
+## Engineering highlights
+
+### One scene, two authors
+
+The browser editor and MCP server are not separate implementations. Both dispatch into the same tool layer, so an agent's edit is a normal scene mutation: validated, undoable, and immediately visible in the open studio. MCP calls can carry a scene, or join a browser session for live collaboration.
+
+### Exact CSG in the browser
+
+Manifold compiles to WebAssembly and is loaded only when an exact boolean is requested. Generated meshes often contain duplicated seam vertices, so inputs are welded by quantized position before conversion. Open or non-manifold inputs are rejected with a clear error instead of silently producing broken geometry. `engine: "auto"` falls back to the existing BSP path when the kernel cannot accept a mesh.
+
+### Checks, not just statistics
+
+The contract engine is pure TypeScript, with no dependency on the renderer or CSG kernel. It evaluates blocking topology issues, optional watertightness, triangle budget, ground contact, axis size tolerance, and minimum wall thickness from 48 axis-aligned rays. Genus is derived from the Euler characteristic and is reported only for closed surfaces. A failed contract returns an inspectable report rather than a tool error.
+
+### A complete asset path
+
+Procedural source meshes can be sculpted in place, automatically weighted to a generated armature, posed and keyed, combined into LOD sets, and exported as a skinned GLB. The same pipeline backs OBJ/STL export and the browser's prefab library.
+
+![Meshwick contract check passing on a custom mesh, with minimum-wall validation](docs/images/check.png)
+
+<p align="center"><em>The Check panel running a 100 mm minimum-wall contract on a custom mesh alongside topology and triangle-budget checks.</em></p>
+
+## Architecture
+
+```mermaid
+flowchart LR
+    Agent["AI agent<br/>Claude · Cursor · custom"] -->|"MCP JSON-RPC"| API["/api/mcp"]
+    Human["Human in browser"] --> UI["React + Three.js studio"]
+
+    API --> Tools["67 typed scene tools"]
+    UI --> Tools
+
+    Tools --> Geo["Geometry pipeline<br/>kits · low-poly · sculpt"]
+    Tools --> CSG["Manifold WASM<br/>exact CSG"]
+    Tools --> Checks["Contract engine<br/>topology · walls · genus"]
+
+    Geo --> Scene[("Validated scene document")]
+    CSG --> Scene
+    Checks --> Report["Pass / fail report"]
+
+    Scene --> Export["GLB · OBJ · STL"]
+    Scene <--> Store[("Autosave · project store")]
+```
+
+| Layer | Main code |
+|---|---|
+| Editor and panels | `src/components/kiln/Studio.tsx`, `Viewport.tsx` |
+| Scene model and sanitization | `src/lib/kiln/types.ts` |
+| Tool dispatcher | `src/lib/kiln/ops.ts` |
+| Tool schemas and instructions | `src/lib/kiln/catalog.ts` |
+| MCP transport and sessions | `src/lib/kiln/mcp.ts`, `src/routes/api/mcp.ts` |
+| Exact CSG | `src/lib/kiln/manifold.ts` |
+| Contract checks | `src/lib/kiln/check.ts`, `diagnostics.ts` |
+| Rigging, animation, LOD | `src/lib/kiln/rigging.ts`, `animation.ts`, `lod.ts` |
+| Persistence | `src/lib/kiln/projects.server.ts`, `migrations/` |
+
+<sub>Internal module paths retain the original “kiln” namespace; the public product name is Meshwick.</sub>
+
+## MCP quick start
+
+Start the app, then point an MCP client at the streamable-HTTP endpoint:
+
+```json
+{
+  "mcpServers": {
+    "meshwick": {
+      "url": "http://localhost:8080/api/mcp"
+    }
+  }
+}
+```
+
+Client configuration keys vary by host; the endpoint is the stable part. Every tool is namespaced `meshwick_*`.
+
+Useful entry points:
+
+```text
+meshwick_compose       build a scene from a layout recipe or brief
+meshwick_check         run topology, budget, and wall contracts
+meshwick_boolean       exact union / difference / intersection
+meshwick_rig           create an auto-weighted armature
+meshwick_screenshot    capture the live viewport for visual review
+```
+
+A typical agent loop:
+
+1. Build or edit with `meshwick_compose` and the individual modeling tools.
+2. Validate with `meshwick_check` before export.
+3. Review visually with `meshwick_screenshot`.
+4. Save the project or export GLB/OBJ/STL.
+
+## Quality
+
+| Check | Result |
+|---|---|
+| `npm run typecheck` | Passes |
+| `npm run lint` | Passes |
+| `node --test scripts/kiln-*.test.mjs` | **154 / 154** |
+| `npm test` (TypeScript suites) | **59 / 59** |
+| `npm run build` | Passes, including the WASM bundle |
+
+The test suites cover geometry operations, generators, rigging, export-adjacent transforms, collision, exact CSG volumes, contract checks, and an end-to-end MCP tools/call round trip.
+
+## Run locally
+
+**Requirements:** Node.js 22+ and npm.
+
+```bash
+git clone https://github.com/OmarTools/kiln-3d-modeler.git
+cd kiln-3d-modeler
+npm ci
+npm run dev
+```
+
+Open **http://localhost:8080**. Core modeling works locally
+ without API keys. The optional “Forge with Grok” flow uses the configured MCP endpoint.
+
+For a PostgreSQL-backed project store instead of the local `.kiln` store, set `DATABASE_URL` before starting.
+
+```bash
+npm test
+npm run typecheck
+npm run build
+```
+
+## Repository map
+
+```text
+src/components/kiln/   React studio, viewport, inspector, panels
+src/lib/kiln/          scene model, geometry, rigging, MCP, checks
+src/routes/            TanStack Start routes and the MCP endpoint
+scripts/               Node test suites and project tooling
+migrations/            PostgreSQL schema
+docs/images/      README captures from the running app
+```
+
+## Roadmap
+
+Shipped and queued work is tracked in [ROADMAP.md](ROADMAP.md). The project is intentionally local-first: the browser studio and MCP surface are useful without a hosted account, with server persistence as an optional upgrade.
+
+---
+
+<div align="center">
+
+Built by **[Omar](https://github.com/OmarTools)** · [GitHub repository](https://github.com/OmarTools/kiln-3d-modeler)
+
+</div>
