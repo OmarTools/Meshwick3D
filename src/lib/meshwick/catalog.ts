@@ -74,7 +74,7 @@ export function catalogResource() {
   };
 }
 
-export const TOOLS: ToolSpec[] = [
+const RAW_TOOLS: ToolSpec[] = [
   {
     name: "meshwick_get_scene",
     description: "Summarize the current scene: names, ids, transforms, materials, shaders, and camera.",
@@ -106,7 +106,7 @@ export const TOOLS: ToolSpec[] = [
   },
   {
     name: "meshwick_add_kit",
-    description: `Add a authored prop kit: ${KITS.join(", ")}. Prefer kits over piles of boxes.`,
+    description: `Add an authored prop kit: ${KITS.join(", ")}. Prefer kits over piles of boxes.`,
     inputSchema: { type: "object", properties: { kit: { enum: [...KITS] }, ...place }, required: ["kit"] },
   },
   {
@@ -125,8 +125,16 @@ export const TOOLS: ToolSpec[] = [
       type: "object",
       properties: {
         preset: { enum: [...LOWPOLY] },
-        vertices: { type: "array", description: "[[x,y,z], ...] or a flat xyz list." },
-        faces: { type: "array", description: "[[i,j,k], ...] or a flat index list." },
+        vertices: {
+          type: "array",
+          items: { anyOf: [{ type: "number" }, { type: "array", items: { type: "number" }, minItems: 3, maxItems: 3 }] },
+          description: "[[x,y,z], ...] or a flat xyz list.",
+        },
+        faces: {
+          type: "array",
+          items: { anyOf: [{ type: "integer", minimum: 0 }, { type: "array", items: { type: "integer", minimum: 0 }, minItems: 3, maxItems: 3 }] },
+          description: "[[i,j,k], ...] or a flat index list.",
+        },
         ...place,
       },
     },
@@ -922,6 +930,103 @@ export const TOOLS: ToolSpec[] = [
     inputSchema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
   },
 ];
+
+/**
+ * Strict function-calling clients (Gemini, OpenAI strict mode) reject an `enum`
+ * with no `type`. Fill it in from the enum values so every host accepts the list.
+ */
+function normalizeSchema(node: unknown): unknown {
+  if (Array.isArray(node)) return node.map(normalizeSchema);
+  if (!node || typeof node !== "object") return node;
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(node)) out[key] = key === "enum" ? value : normalizeSchema(value);
+  if (Array.isArray(out.enum) && out.enum.length && out.type === undefined) {
+    const kinds = new Set(out.enum.map((value) => typeof value));
+    if (kinds.size === 1) {
+      const [kind] = [...kinds];
+      out.type = kind === "number" ? "number" : kind === "boolean" ? "boolean" : "string";
+    }
+  }
+  return out;
+}
+
+export const TOOLS: ToolSpec[] = RAW_TOOLS.map((tool) => ({ ...tool, inputSchema: normalizeSchema(tool.inputSchema) as Record<string, unknown> }));
+
+/** Tools that never change the scene. Everything else is treated as a mutation, so a new tool syncs to the open studio by default. */
+export const READ_ONLY_TOOL_NAMES: ReadonlySet<string> = new Set([
+  "meshwick_get_scene",
+  "meshwick_stats",
+  "meshwick_validate",
+  "meshwick_check",
+  "meshwick_bake_impostor",
+  "meshwick_silhouette",
+  "meshwick_budget",
+  "meshwick_screenshot",
+  "meshwick_turntable",
+  "meshwick_list_projects",
+  "meshwick_list_assets",
+]);
+
+/** Tools that only add things and never overwrite or remove existing work. */
+const ADDITIVE_TOOL_NAMES: ReadonlySet<string> = new Set([
+  "meshwick_add_primitive",
+  "meshwick_add_kit",
+  "meshwick_add_lathe",
+  "meshwick_add_extrude",
+  "meshwick_add_lowpoly",
+  "meshwick_add_character",
+  "meshwick_gear",
+  "meshwick_rope",
+  "meshwick_png_3d",
+  "meshwick_scatter",
+  "meshwick_path_array",
+  "meshwick_drape",
+  "meshwick_collision",
+  "meshwick_duplicate",
+  "meshwick_repeat",
+  "meshwick_add_light",
+  "meshwick_group",
+  "meshwick_create_lod",
+  "meshwick_auto_lod",
+  "meshwick_save_asset",
+  "meshwick_add_asset",
+]);
+
+/** Calling again with the same arguments leaves the result unchanged. */
+const IDEMPOTENT_TOOL_NAMES: ReadonlySet<string> = new Set([
+  "meshwick_load_scene",
+  "meshwick_clear",
+  "meshwick_set_environment",
+  "meshwick_set_transform",
+  "meshwick_set_pivot",
+  "meshwick_set_material",
+  "meshwick_set_shader",
+  "meshwick_camera",
+  "meshwick_rename",
+  "meshwick_ground",
+  "meshwick_delete",
+  "meshwick_delete_lod",
+  "meshwick_delete_asset",
+  "meshwick_load_project",
+  "meshwick_delete_project",
+]);
+
+/** MCP tool annotations so hosts can decide when to ask the user before running a tool. */
+export function toolAnnotations(name: string): Record<string, boolean> {
+  if (READ_ONLY_TOOL_NAMES.has(name)) return { readOnlyHint: true, openWorldHint: false };
+  return {
+    readOnlyHint: false,
+    destructiveHint: !ADDITIVE_TOOL_NAMES.has(name),
+    idempotentHint: IDEMPOTENT_TOOL_NAMES.has(name),
+    openWorldHint: false,
+  };
+}
+
+/** "meshwick_add_primitive" -> "Add primitive". */
+export function toolTitle(name: string): string {
+  const words = name.replace(/^meshwick_/, "").replace(/_/g, " ").trim();
+  return words ? words.charAt(0).toUpperCase() + words.slice(1) : name;
+}
 
 export const SERVER_INSTRUCTIONS = [
   "Meshwick is a browser 3D blockout studio. Tools build a scene document of kits, lowpoly meshes, primitives, lathes, extrudes, PBR materials, procedural textures, and game shaders.",

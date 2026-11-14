@@ -40,7 +40,7 @@ import { withPivot } from "@/lib/meshwick/pivot";
 import { canRigNode, createDefaultRig, resetRigPose, sampleRigPose, updateRigPose } from "@/lib/meshwick/rigging";
 import { SHADER_GROUPS, SHADERS, type ShaderId } from "@/lib/meshwick/shaders";
 import type { ProjectSummary } from "@/lib/meshwick/projects";
-import { describeScene, estimateTris, material, MAX_IMAGE_SOURCE, MAX_LOD_LEVELS, MAX_RIG_BONES, MAX_RIGS, mergeMaterial, sanitizeScene, NODE_CAP, type AnimationProperty, type CameraDoc, type EnvironmentId, type KitId, type MaterialSpec, type Primitive, type RecipeId, type SceneLod, type SceneNode, type SceneRig, type TextureKind, type ToolCall, type Vec3 } from "@/lib/meshwick/types";
+import { describeScene, estimateTris, material, MAX_IMAGE_SOURCE, MAX_LOD_LEVELS, MAX_RIG_BONES, MAX_RIGS, mergeMaterial, sanitizeScene, NODE_CAP, type AnimationProperty, type CameraDoc, type EnvironmentId, type KitId, type MaterialSpec, type Primitive, type RecipeId, type SceneDoc, type SceneLod, type SceneNode, type SceneRig, type TextureKind, type ToolCall, type Vec3 } from "@/lib/meshwick/types";
 import { deepestGroupForNodes, findLodForNode, groupNodeIds, nodeGroup, type SceneGroup } from "@/lib/meshwick/types";
 import { IMAGE_MODES, type ImageMode } from "@/lib/meshwick/image-mesh";
 import { EXTRUDES, KITS, LATHES, PRIMITIVES, TEXTURES } from "@/lib/meshwick/types";
@@ -74,6 +74,12 @@ const BRUSHES: { label: string; texture: TextureKind; mat: Partial<MaterialSpec>
   { label: "Moss", texture: "moss", mat: { color: "#5f7a45", texture: "moss", roughness: 0.92, metalness: 0 } },
   { label: "Sand", texture: "sand", mat: { color: "#e0c48a", texture: "sand", roughness: 0.95, metalness: 0 } },
 ];
+
+/** The session id is the only secret guarding a live session, so it comes from the CSPRNG, not Math.random. */
+function newSessionId(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  return `meshwick_${Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("")}`;
+}
 
 function stripImage(data: unknown) {
   if (!data || typeof data !== "object") return data;
@@ -201,7 +207,7 @@ export function Studio() {
     apply();
     media.addEventListener("change", apply);
     const existing = sessionStorage.getItem("meshwick.sid");
-    const id = existing && /^[a-zA-Z0-9_-]{8,64}$/.test(existing) ? existing : `meshwick_${Math.random().toString(36).slice(2, 12)}`;
+    const id = existing && /^[a-zA-Z0-9_-]{8,64}$/.test(existing) ? existing : newSessionId();
     sessionStorage.setItem("meshwick.sid", id);
     sid.current = id;
     setCaptureSession(id);
@@ -275,13 +281,21 @@ export function Studio() {
     ready = true;
     setMounted(true);
     let pulling = false;
+    // The scene is immutable, so an unchanged reference means unchanged text. Skip re-serialising
+    // a multi-megabyte scene on every tick when nothing happened.
+    let serializedFor: SceneDoc | null = null;
+    let serializedText = "";
     const timer = window.setInterval(() => {
       if (pulling || document.hidden) return;
       pulling = true;
       void (async () => {
         try {
           const live = useMeshwick.getState().scene;
-          const serialized = JSON.stringify(live);
+          if (live !== serializedFor) {
+            serializedText = JSON.stringify(live);
+            serializedFor = live;
+          }
+          const serialized = serializedText;
           const outgoing = serialized !== pushed.current ? live : null;
           const params: Record<string, unknown> = { rev: rev.current };
           if (outgoing) params.scene = outgoing;

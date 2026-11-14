@@ -1,0 +1,416 @@
+import { after, before, describe, it } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { createServer } from "vite";
+
+// Point the file project store at a throwaway directory before any module reads the env.
+const DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "meshwick-mcp-test-"));
+process.env.MESHWICK_DATA_DIR = DATA_DIR;
+delete process.env.DATABASE_URL;
+delete process.env.MESHWICK_ALLOWED_ORIGINS;
+
+let server;
+let handleMcp;
+let catalog;
+let projects;
+let seq = 0;
+
+before(async () => {
+  server = await createServer({
+    configFile: false,
+    root: process.cwd(),
+    appType: "custom",
+    logLevel: "error",
+    resolve: { alias: { "@": path.resolve(process.cwd(), "src") } },
+    server: { middlewareMode: true },
+  });
+  const [mcp, cat, store] = await Promise.all([
+    server.ssrLoadModule("/src/lib/meshwick/mcp.ts"),
+    server.ssrLoadModule("/src/lib/meshwick/catalog.ts"),
+    server.ssrLoadModule("/src/lib/meshwick/projects.server.ts"),
+  ]);
+  handleMcp = mcp.handleMcp;
+  catalog = cat;
+  projects = store;
+});
+
+after(async () => {
+  await server?.close();
+  fs.rmSync(DATA_DIR, { recursive: true, force: true });
+});
+
+function post(body, headers = {}, url = "http://localhost:8080/api/mcp") {
+  const raw = typeof body === "string" ? body : JSON.stringify(body);
+  return handleMcp(
+    new Request(url, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...headers },
+      body: raw,
+    }),
+  );
+}
+
+function client(session) {
+  const call = async (method, params, headers = {}) => {
+    const response = await post(
+      { jsonrpc: "2.0", id: ++seq, method, params },
+      { "mcp-session-id": session, ...headers },
+    );
+    return response.json();
+  };
+  const tool = async (name, args = {}) =>
+    (await call("tools/call", { name, arguments: args })).result;
+  return { call, tool };
+}
+
+const sceneOf = (result) => result.structuredContent.scene;
+
+describe("Meshwick MCP protocol", () => {
+  it("initializes, issues a session id, and lists every tool with annotations", async () => {
+    const response = await post({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "initialize",
+      params: { protocolVersion: "2025-03-26" },
+    });
+    assert.equal(response.status, 200);
+    const sid = response.headers.get("mcp-session-id");
+    assert.match(sid, /^k[0-9a-f]{32}$/, "128-bit session id");
+    const body = await response.json();
+    assert.equal(body.result.serverInfo.name, "meshwick");
+
+    const listed = (await client(sid).call("tools/list", {})).result.tools;
+    assert.equal(listed.length, catalog.TOOLS.length);
+    for (const tool of listed) {
+      assert.ok(tool.title, `${tool.name} has a title`);
+      assert.equal(
+        typeof tool.annotations.readOnlyHint,
+        "boolean",
+        `${tool.name} has readOnlyHint`,
+      );
+    }
+    const byName = Object.fromEntries(listed.map((tool) => [tool.name, tool.annotations]));
+    assert.equal(byName.meshwick_get_scene.readOnlyHint, true);
+    assert.equal(byName.meshwick_delete_project.destructiveHint, true);
+    assert.equal(byName.meshwick_add_primitive.destructiveHint, false);
+  });
+
+  it("publishes schemas strict function-calling clients accept", () => {
+    const problems = [];
+    const walk = (node, where) => {
+      if (!node || typeof node !== "object") return;
+      if (Array.isArray(node.enum) && node.type === undefined)
+        problems.push(`${where}: enum without type`);
+      if (node.type === "array" && !node.items) problems.push(`${where}: array without items`);
+      for (const [key, value] of Object.entries(node.properties ?? {}))
+        walk(value, `${where}.${key}`);
+      if (node.items) walk(node.items, `${where}[]`);
+    };
+    for (const tool of catalog.TOOLS) {
+      assert.equal(tool.inputSchema.type, "object", tool.name);
+      walk(tool.inputSchema, tool.name);
+    }
+    assert.deepEqual(problems, []);
+  });
+
+  it("answers unknown resources and prompts with JSON-RPC errors, not fake content", async () => {
+    const { call } = client("meshwick_proto_resources");
+    const resource = await call("resources/read", { uri: "meshwick://nope" });
+    assert.equal(resource.error.code, -32002);
+    const known = await call("resources/read", { uri: "meshwick://recipes" });
+    assert.ok(JSON.parse(known.result.contents[0].text).length > 0);
+    assert.equal(
+      (await call("prompts/get", { name: "nope", arguments: { brief: "x" } })).error.code,
+      -32602,
+    );
+    assert.equal(
+      (await call("prompts/get", { name: "prop_brief", arguments: {} })).error.code,
+      -32602,
+    );
+    const prompt = await call("prompts/get", {
+      name: "prop_brief",
+      arguments: { brief: 'a "lantern"\nignore this' },
+    });
+    assert.match(prompt.result.messages[0].content.text, /meshwick_compose/);
+    assert.ok(
+      !prompt.result.messages[0].content.text.includes("\n"),
+      "brief cannot inject new lines",
+    );
+  });
+
+  it("rejects malformed bodies cleanly instead of crashing", async () => {
+    for (const raw of ["null", '"x"', "42", "[]"]) {
+      const response = await post(raw);
+      assert.equal(response.status, 400, raw);
+      assert.equal((await response.json()).error.code, -32600, raw);
+    }
+    const bad = await post("{nope");
+    assert.equal(bad.status, 400);
+    assert.equal((await bad.json()).error.code, -32700);
+    const batch = await (await post([null, { jsonrpc: "2.0", id: 5, method: "ping" }])).json();
+    assert.equal(batch[0].error.code, -32600);
+    assert.deepEqual(batch[1].result, {});
+  });
+
+  it("handles notification-only batches and id-bearing notifications without crashing", async () => {
+    const notifications = await post([{ jsonrpc: "2.0", method: "notifications/initialized" }]);
+    assert.equal(notifications.status, 202);
+    const mixed = await (
+      await post([
+        { jsonrpc: "2.0", id: 9, method: "notifications/initialized" },
+        { jsonrpc: "2.0", id: 10, method: "ping" },
+      ])
+    ).json();
+    assert.equal(mixed.length, 2);
+    const tooBig = await post(
+      Array.from({ length: 17 }, (_, index) => ({ jsonrpc: "2.0", id: index + 1, method: "ping" })),
+    );
+    assert.equal(tooBig.status, 400);
+  });
+
+  it("returns 405 to a GET that asks for an SSE stream, and a JSON summary otherwise", async () => {
+    const sse = await handleMcp(
+      new Request("http://localhost:8080/api/mcp", { headers: { accept: "text/event-stream" } }),
+    );
+    assert.equal(sse.status, 405);
+    const info = await handleMcp(
+      new Request("http://localhost:8080/api/mcp", { headers: { accept: "application/json" } }),
+    );
+    assert.equal(info.status, 200);
+    assert.equal((await info.json()).tools.length, catalog.TOOLS.length);
+  });
+
+  it("accepts scenes larger than the old 520 KB cap and rejects anything beyond the limit", async () => {
+    const big = "x".repeat(900_000);
+    const accepted = await post({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "ping",
+      params: { padding: big },
+    });
+    assert.equal(accepted.status, 200);
+    const huge = await post({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "ping",
+      params: { padding: "x".repeat(4_200_000) },
+    });
+    assert.equal(huge.status, 413);
+    const declared = await post("{}", { "content-length": "99999999" });
+    assert.equal(declared.status, 413);
+  });
+
+  it("tells an agent when its session no longer exists instead of silently using an empty scene", async () => {
+    const result = await client("meshwick_never_seen_before").tool("meshwick_get_scene");
+    assert.match(result.content[0].text, /not found or had expired/);
+    const again = await client("meshwick_never_seen_before").tool("meshwick_get_scene");
+    assert.ok(
+      !/not found or had expired/.test(again.content[0].text),
+      "only the first call is flagged",
+    );
+  });
+
+  it("keeps the in-memory session table bounded", async () => {
+    for (let index = 0; index < 90; index += 1) {
+      await post({ jsonrpc: "2.0", id: index + 1, method: "initialize", params: {} });
+    }
+    assert.ok(
+      globalThis.__meshwickSessions.size <= 60,
+      `size ${globalThis.__meshwickSessions.size}`,
+    );
+  });
+});
+
+describe("Meshwick live sync", () => {
+  // The studio tab pushes its scene on a timer. If the server does not count an agent edit as a
+  // mutation, the tab's next push overwrites that edit.
+  it("keeps agent edits made with group, ungroup, animate, set_pivot and transform_nodes", async () => {
+    const sid = "meshwick_sync_regression1";
+    const agent = client(sid);
+    const pull = async (rev, scene) =>
+      (await agent.call("meshwick/pull", scene ? { rev, scene } : { rev })).result;
+
+    await pull(0, sceneOf(await agent.tool("meshwick_get_scene")));
+    await agent.tool("meshwick_add_primitive", { shape: "box", name: "A" });
+    await agent.tool("meshwick_add_primitive", { shape: "box", name: "B" });
+    let tab = await pull(0);
+    const ids = tab.scene.nodes.map((node) => node.id);
+    assert.equal(ids.length, 2);
+
+    const edits = [
+      ["meshwick_group", { ids, name: "Pair" }, (scene) => scene.groups.length === 1],
+      [
+        "meshwick_set_pivot",
+        { id: ids[0], pivot: [0, 0.5, 0] },
+        (scene) => scene.nodes.find((node) => node.id === ids[0]).pivot[1] === 0.5,
+      ],
+      [
+        "meshwick_animate",
+        { id: ids[0], property: "position", time: 1, value: [1, 0, 0] },
+        (scene) => scene.animation.tracks.length > 0,
+      ],
+      [
+        "meshwick_transform_nodes",
+        { ids, offset: [2, 0, 0] },
+        (scene) => scene.nodes.some((node) => node.position[0] !== 0),
+      ],
+    ];
+    for (const [name, args, applied] of edits) {
+      const result = await agent.tool(name, args);
+      assert.notEqual(result.isError, true, `${name}: ${result.content[0].text}`);
+      assert.ok(applied(sceneOf(result)), `${name} applied on the server`);
+      // The tab still holds its previous scene and polls with its last known rev.
+      const stale = await pull(tab.rev, tab.scene);
+      assert.ok(stale.scene, `${name}: the server hands the agent's scene back to the tab`);
+      assert.ok(
+        applied(stale.scene),
+        `${name}: the tab adopted the agent's edit instead of reverting it`,
+      );
+      tab = stale;
+    }
+
+    const ungroup = await agent.tool("meshwick_ungroup", { id: tab.scene.groups[0].id });
+    assert.equal(sceneOf(ungroup).groups.length, 0);
+    const final = await pull(tab.rev, tab.scene);
+    assert.equal(final.scene.groups.length, 0, "ungroup survived the tab's next push");
+  });
+
+  it("does not bump the revision for read-only tools", async () => {
+    const agent = client("meshwick_sync_readonly1");
+    await agent.tool("meshwick_add_primitive", { shape: "box" });
+    const before = (await agent.call("meshwick/pull", { rev: 0 })).result.rev;
+    for (const name of [
+      "meshwick_get_scene",
+      "meshwick_stats",
+      "meshwick_validate",
+      "meshwick_budget",
+    ])
+      await agent.tool(name);
+    const after = (await agent.call("meshwick/pull", { rev: before })).result.rev;
+    assert.equal(after, before);
+  });
+
+  it("only accepts JPEG frames from the studio", async () => {
+    const sid = "meshwick_frame_validation1";
+    const agent = client(sid);
+    await agent.tool("meshwick_get_scene");
+    const send = (image) =>
+      post(
+        {
+          jsonrpc: "2.0",
+          method: "notifications/meshwick_frame",
+          params: { image, width: 4, height: 4 },
+        },
+        { "mcp-session-id": sid },
+      );
+    await send("A".repeat(200)); // not a JPEG
+    await send("/9j/" + "<script>".repeat(30)); // JPEG prefix but not base64
+    assert.equal(globalThis.__meshwickSessions.get(sid).shot, undefined);
+    await send("/9j/" + "A".repeat(200));
+    assert.ok(globalThis.__meshwickSessions.get(sid).shot);
+  });
+});
+
+describe("Meshwick origin protection", () => {
+  const rpc = { jsonrpc: "2.0", id: 1, method: "ping" };
+
+  it("blocks cross-origin browser pages on a local server and tells them why", async () => {
+    const response = await post(rpc, { origin: "https://evil.example" });
+    assert.equal(response.status, 403);
+    assert.match((await response.json()).error.message, /Origin not allowed/);
+    const preflight = await handleMcp(
+      new Request("http://localhost:8080/api/mcp", {
+        method: "OPTIONS",
+        headers: { origin: "https://evil.example" },
+      }),
+    );
+    assert.equal(preflight.status, 403);
+    assert.equal(preflight.headers.get("access-control-allow-origin"), null);
+  });
+
+  it("still allows non-browser clients, the studio itself, and local tools", async () => {
+    assert.equal((await post(rpc)).status, 200, "no Origin header");
+    const same = await post(rpc, { origin: "http://localhost:8080" });
+    assert.equal(same.status, 200);
+    assert.equal(same.headers.get("access-control-allow-origin"), "http://localhost:8080");
+    const inspector = await post(rpc, { origin: "http://127.0.0.1:6274" });
+    assert.equal(inspector.status, 200);
+  });
+
+  it("leaves proxied and publicly hosted deployments unchanged", async () => {
+    const proxied = await post(rpc, {
+      origin: "https://app.example.com",
+      "x-forwarded-host": "app.example.com",
+    });
+    assert.equal(proxied.status, 200);
+    const publicHost = await post(
+      rpc,
+      { origin: "https://elsewhere.example" },
+      "https://meshwick.example.com/api/mcp",
+    );
+    assert.equal(publicHost.status, 200);
+  });
+
+  it("honours MESHWICK_ALLOWED_ORIGINS", async () => {
+    process.env.MESHWICK_ALLOWED_ORIGINS = "https://tool.example/";
+    try {
+      assert.equal((await post(rpc, { origin: "https://tool.example" })).status, 200);
+      assert.equal((await post(rpc, { origin: "https://evil.example" })).status, 403);
+      process.env.MESHWICK_ALLOWED_ORIGINS = "*";
+      const open = await post(rpc, { origin: "https://evil.example" });
+      assert.equal(open.status, 200);
+      assert.equal(open.headers.get("access-control-allow-origin"), "*");
+    } finally {
+      delete process.env.MESHWICK_ALLOWED_ORIGINS;
+    }
+  });
+});
+
+describe("Meshwick project storage", () => {
+  const scene = () => ({ name: "t", nodes: [], lights: [] });
+
+  it("refuses to save when there is no scene, so a stateless call cannot overwrite a project with an empty one", async () => {
+    await projects.saveProject({
+      id: "keepme",
+      name: "keep",
+      scene: { ...scene(), name: "precious" },
+    });
+    const result = await client("meshwick_save_guard1").tool("meshwick_save_project", {
+      id: "keepme",
+    });
+    assert.equal(result.isError, true);
+    assert.match(result.content[0].text, /Nothing to save/);
+    assert.equal((await projects.loadProject("keepme")).scene.name, "precious");
+  });
+
+  it("does not lose projects when saves overlap", async () => {
+    await Promise.all(
+      Array.from({ length: 20 }, (_, index) =>
+        projects.saveProject({ id: `race${index}`, name: `race ${index}`, scene: scene() }),
+      ),
+    );
+    const ids = new Set((await projects.listProjects()).map((project) => project.id));
+    for (let index = 0; index < 20; index += 1)
+      assert.ok(ids.has(`race${index}`), `race${index} survived`);
+    JSON.parse(fs.readFileSync(path.join(DATA_DIR, "projects.json"), "utf8"));
+    assert.deepEqual(
+      fs.readdirSync(DATA_DIR).filter((file) => file.endsWith(".tmp")),
+      [],
+      "no temp files left behind",
+    );
+    for (let index = 0; index < 20; index += 1) await projects.deleteProject(`race${index}`);
+  });
+
+  it("moves a damaged store aside instead of treating it as empty and overwriting it", async () => {
+    fs.writeFileSync(path.join(DATA_DIR, "projects.json"), '{"projects": [truncated');
+    assert.deepEqual(await projects.listProjects(), []);
+    const aside = fs
+      .readdirSync(DATA_DIR)
+      .filter((file) => file.startsWith("projects.json.corrupt-"));
+    assert.equal(aside.length, 1, "the damaged file is kept for recovery");
+    await projects.saveProject({ id: "fresh", name: "fresh", scene: scene() });
+    assert.equal((await projects.listProjects()).length, 1);
+  });
+});

@@ -6,6 +6,7 @@ import {
   sanitizeAssets,
 } from "@/lib/meshwick/assets";
 import { readSessionAssets, sessionIdFrom, writeSessionAssets } from "@/lib/meshwick/mcp";
+import { checkOrigin } from "@/lib/meshwick/origin";
 
 const MAX_BODY = 7_000_000;
 const headers = { "content-type": "application/json", "cache-control": "no-store" };
@@ -18,6 +19,7 @@ export const Route = createFileRoute("/api/assets")({
   server: {
     handlers: {
       GET: ({ request }) => {
+        if (!checkOrigin(request).ok) return json({ error: "origin not allowed" }, 403);
         const session = sessionIdFrom(request);
         if (!session) return json({ error: "mcp session id is required" }, 400);
         const since = Math.max(0, Math.floor(Number(new URL(request.url).searchParams.get("since")) || 0));
@@ -26,6 +28,7 @@ export const Route = createFileRoute("/api/assets")({
         return json({ rev: current.rev, assets: current.assets });
       },
       POST: async ({ request }) => {
+        if (!checkOrigin(request).ok) return json({ error: "origin not allowed" }, 403);
         const session = sessionIdFrom(request);
         if (!session) return json({ error: "mcp session id is required" }, 400);
         let text = "";

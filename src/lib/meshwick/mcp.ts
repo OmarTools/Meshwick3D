@@ -1,7 +1,8 @@
 import { turntableCameras } from "./camera";
-import { SERVER_INSTRUCTIONS, TOOLS, catalogResource } from "./catalog";
+import { READ_ONLY_TOOL_NAMES, SERVER_INSTRUCTIONS, TOOLS, catalogResource, toolAnnotations, toolTitle } from "./catalog";
 import { ASSET_TOOL_NAMES, applyAssetTool, assetSummary, sanitizeAssets, type PrefabAsset } from "./assets";
 import { applyBooleanTool, applyTool } from "./ops";
+import { applyCors, checkOrigin, forbiddenOrigin } from "./origin";
 import { buildRecipe } from "./recipes";
 import { RECIPES, defaultCamera, defaultScene, describeScene, estimateTris, sanitizeScene, type CameraDoc, type SceneDoc } from "./types";
 
@@ -22,9 +23,42 @@ type Bucket = { scene: SceneDoc; assets: PrefabAsset[]; assetRev: number; touche
 
 const globalRef = globalThis as typeof globalThis & { __meshwickSessions?: Map<string, Bucket> };
 
+const SESSION_TTL_MS = 30 * 60 * 1000;
+const MAX_SESSIONS = 60;
+const MAX_FRAME_CHARS = 340_000;
+/** The studio pushes the whole scene on every sync, and scenes may embed images and imported models, so this matches the project-save limit rather than a tiny cap. */
+const MAX_BODY_BYTES = 4_000_000;
+const MAX_BATCH = 16;
+
 function sessions(): Map<string, Bucket> {
   globalRef.__meshwickSessions ??= new Map();
   return globalRef.__meshwickSessions;
+}
+
+/** Drop expired sessions, then evict the least recently used until the cap holds. */
+function prune(keep?: string) {
+  const map = sessions();
+  const now = Date.now();
+  for (const [key, bucket] of map) {
+    if (key !== keep && now - bucket.touched > SESSION_TTL_MS) map.delete(key);
+  }
+  if (map.size <= MAX_SESSIONS) return;
+  const oldest = [...map.entries()].filter(([key]) => key !== keep).sort((a, b) => a[1].touched - b[1].touched);
+  for (const [key] of oldest) {
+    if (map.size <= MAX_SESSIONS) break;
+    map.delete(key);
+  }
+}
+
+/** Every write goes through here so no code path can grow the map without bound. */
+function put(id: string, bucket: Bucket) {
+  sessions().set(id, bucket);
+  prune(id);
+}
+
+/** Viewport frames are untrusted input that is later handed to a model as an image: accept only JPEG base64. */
+function isJpegBase64(image: string): boolean {
+  return image.length > 80 && image.length < MAX_FRAME_CHARS && image.startsWith("/9j/") && /^[A-Za-z0-9+/]+={0,2}$/.test(image);
 }
 
 function touch(
@@ -35,9 +69,8 @@ function touch(
   nextAssets?: PrefabAsset[],
   assetMutates = false,
 ) {
-  const map = sessions();
-  const prev = map.get(id);
-  map.set(id, {
+  const prev = sessions().get(id);
+  put(id, {
     scene,
     assets: nextAssets ?? prev?.assets ?? [],
     assetRev: assetMutates ? Math.max(Date.now(), (prev?.assetRev ?? 0) + 1) : prev?.assetRev ?? 0,
@@ -47,35 +80,31 @@ function touch(
     reel: prev?.reel,
     rev: (prev?.rev ?? 0) + (mutates ? 1 : 0),
   });
-  if (map.size > 60) {
-    const oldest = [...map.entries()].sort((a, b) => a[1].touched - b[1].touched)[0];
-    if (oldest) map.delete(oldest[0]);
-  }
 }
 
 /** Create or revive the bucket for a client-supplied or freshly issued session. */
 function ensureSession(id: string): Bucket {
-  const map = sessions();
-  const existing = map.get(id);
-  if (existing && Date.now() - existing.touched <= 30 * 60 * 1000) {
+  const existing = sessions().get(id);
+  if (existing && Date.now() - existing.touched <= SESSION_TTL_MS) {
     existing.touched = Date.now();
     return existing;
   }
   const next: Bucket = { scene: defaultScene(), assets: [], assetRev: 0, touched: Date.now(), rev: 0 };
-  map.set(id, next);
+  put(id, next);
   return next;
 }
 
 function newSessionId(): string {
-  const random = typeof crypto.randomUUID === "function" ? crypto.randomUUID().replace(/-/g, "").slice(0, 16) : Math.random().toString(36).slice(2, 12);
-  return `k${random}`;
+  // The id is the only secret guarding a live session, so use 128 bits of CSPRNG output.
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  return `k${Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("")}`;
 }
 
 function loadSession(id: string | null): SceneDoc | null {
   if (!id) return null;
   const bucket = sessions().get(id);
   if (!bucket) return null;
-  if (Date.now() - bucket.touched > 30 * 60 * 1000) {
+  if (Date.now() - bucket.touched > SESSION_TTL_MS) {
     sessions().delete(id);
     return null;
   }
@@ -130,57 +159,17 @@ function toolResult(scene: SceneDoc, note: string, isError = false) {
   };
 }
 
-const MUTATORS = new Set([
-  "meshwick_load_scene",
-  "meshwick_clear",
-  "meshwick_set_environment",
-  "meshwick_add_primitive",
-  "meshwick_add_kit",
-  "meshwick_add_lathe",
-  "meshwick_add_extrude",
-  "meshwick_add_lowpoly",
-  "meshwick_add_character",
-  "meshwick_gear",
-  "meshwick_rope",
-  "meshwick_png_3d",
-  "meshwick_displace",
-  "meshwick_palette",
-  "meshwick_sculpt",
-  "meshwick_cut",
-  "meshwick_shatter",
-  "meshwick_explode",
-  "meshwick_merge",
-  "meshwick_scatter",
-  "meshwick_path_array",
-  "meshwick_drape",
-  "meshwick_erode",
-  "meshwick_attach",
-  "meshwick_boolean",
-  "meshwick_collision",
-  "meshwick_paint_rule",
-  "meshwick_joint_fill",
-  "meshwick_set_transform",
-  "meshwick_set_material",
-  "meshwick_set_shader",
-  "meshwick_camera",
-  "meshwick_rename",
-  "meshwick_delete",
-  "meshwick_duplicate",
-  "meshwick_add_light",
-  "meshwick_recipe",
-  "meshwick_compose",
-  "meshwick_repeat",
-  "meshwick_ground",
-  "meshwick_create_lod",
-  "meshwick_auto_lod",
-  "meshwick_update_lod",
-  "meshwick_delete_lod",
-  "meshwick_rig",
-  "meshwick_pose",
-  "meshwick_add_asset",
-]);
+type Dispatched = { body: unknown; scene: SceneDoc | null; look?: boolean; mutates?: boolean; assets?: PrefabAsset[]; assetMutates?: boolean };
 
-async function dispatch(msg: Rpc, session: SceneDoc | null, sessionId: string | null): Promise<{ body: unknown; scene: SceneDoc | null; look?: boolean; mutates?: boolean; assets?: PrefabAsset[]; assetMutates?: boolean } | null> {
+/** Say so when a supplied session id no longer exists, so an agent does not believe it is editing earlier work. */
+function withNote(body: ReturnType<typeof toolResult>, note: string | null) {
+  if (!note) return body;
+  const first = body.content[0];
+  if (first && first.type === "text") first.text = `${note} ${first.text}`;
+  return body;
+}
+
+async function dispatch(msg: Rpc, session: SceneDoc | null, sessionId: string | null): Promise<Dispatched | null> {
   const id = msg.id;
   const method = msg.method ?? "";
   const params = msg.params ?? {};
@@ -188,11 +177,10 @@ async function dispatch(msg: Rpc, session: SceneDoc | null, sessionId: string | 
     const image = typeof params.image === "string" ? params.image : "";
     const width = Math.round(Number(params.width) || 0);
     const height = Math.round(Number(params.height) || 0);
-    if (sessionId && image.length > 80 && image.length < 340_000) {
-      const map = sessions();
-      const prev = map.get(sessionId);
+    if (sessionId && isJpegBase64(image)) {
+      const prev = sessions().get(sessionId);
       const shot: Shot = { at: Date.now(), mimeType: "image/jpeg", data: image, width, height };
-      map.set(sessionId, { scene: prev?.scene ?? session ?? defaultScene(), assets: prev?.assets ?? [], assetRev: prev?.assetRev ?? 0, touched: Date.now(), shot, lookAt: prev?.lookAt, reel: prev?.reel, rev: prev?.rev ?? 0 });
+      put(sessionId, { scene: prev?.scene ?? session ?? defaultScene(), assets: prev?.assets ?? [], assetRev: prev?.assetRev ?? 0, touched: Date.now(), shot, lookAt: prev?.lookAt, reel: prev?.reel, rev: prev?.rev ?? 0 });
     }
     return null;
   }
@@ -204,7 +192,7 @@ async function dispatch(msg: Rpc, session: SceneDoc | null, sessionId: string | 
     const step = typeof params.step === "string" ? params.step : "";
     const token = typeof params.token === "string" ? params.token : "";
     const image = typeof params.image === "string" ? params.image : "";
-    if (!reel || reel.token !== token || reel.steps[reel.index] !== step || image.length < 80 || image.length > 340_000) return null;
+    if (!reel || reel.token !== token || reel.steps[reel.index] !== step || !isJpegBase64(image)) return null;
     reel.shots.push({
       at: Date.now(),
       mimeType: "image/jpeg",
@@ -225,7 +213,7 @@ async function dispatch(msg: Rpc, session: SceneDoc | null, sessionId: string | 
     let accepted = false;
     if (sessionId && !bucket) {
       bucket = { scene: incoming ?? session ?? defaultScene(), assets: [], assetRev: 0, touched: Date.now(), rev: incoming ? 1 : 0 };
-      map.set(sessionId, bucket);
+      put(sessionId, bucket);
       accepted = Boolean(incoming);
     }
     if (bucket && incoming) {
@@ -274,7 +262,7 @@ async function dispatch(msg: Rpc, session: SceneDoc | null, sessionId: string | 
   }
   if (method === "ping") return { scene: session, body: {} };
   if (method === "tools/list") {
-    return { scene: session, body: { tools: TOOLS.map((tool) => ({ name: tool.name, description: tool.description, inputSchema: tool.inputSchema })) } };
+    return { scene: session, body: { tools: TOOLS.map((tool) => ({ name: tool.name, title: toolTitle(tool.name), description: tool.description, inputSchema: tool.inputSchema, annotations: toolAnnotations(tool.name) })) } };
   }
   if (method === "resources/list") {
     return {
@@ -292,17 +280,23 @@ async function dispatch(msg: Rpc, session: SceneDoc | null, sessionId: string | 
   }
   if (method === "resources/read") {
     const uri = String(params.uri ?? "");
-    let text = "Unknown resource";
+    let text: string | null = null;
     if (uri === "meshwick://guide") text = SERVER_INSTRUCTIONS;
     if (uri === "meshwick://catalog") text = JSON.stringify(catalogResource(), null, 2);
     if (uri === "meshwick://recipes") {
-      text = JSON.stringify(RECIPES.map((id) => ({ id, ...buildRecipe(id), nodes: undefined, lights: undefined, nodeCount: buildRecipe(id).nodes.length })));
+      text = JSON.stringify(
+        RECIPES.map((id) => {
+          const recipe = buildRecipe(id);
+          return { id, ...recipe, nodes: undefined, lights: undefined, nodeCount: recipe.nodes.length };
+        }),
+      );
     }
     if (uri === "meshwick://scene") text = describeScene(session ?? defaultScene());
     if (uri === "meshwick://assets") {
       const bucket = sessionId ? sessions().get(sessionId) : undefined;
       text = JSON.stringify((bucket?.assets ?? []).map(assetSummary), null, 2);
     }
+    if (text === null) return { scene: session, body: { __error: true, id, code: -32002, message: `Resource not found: ${uri}` } };
     const mimeType = uri === "meshwick://catalog" || uri === "meshwick://recipes" || uri === "meshwick://assets" ? "application/json" : "text/plain";
     return { scene: session, body: { contents: [{ uri, mimeType, text }] } };
   }
@@ -321,7 +315,10 @@ async function dispatch(msg: Rpc, session: SceneDoc | null, sessionId: string | 
     };
   }
   if (method === "prompts/get") {
-    const brief = String((params.arguments as { brief?: string } | undefined)?.brief ?? "a small prop");
+    if (params.name !== "prop_brief") return { scene: session, body: { __error: true, id, code: -32602, message: `Unknown prompt: ${String(params.name ?? "")}` } };
+    const rawBrief = (params.arguments as { brief?: unknown } | undefined)?.brief;
+    const brief = typeof rawBrief === "string" ? rawBrief.replace(/\s+/g, " ").trim().slice(0, 500) : "";
+    if (!brief) return { scene: session, body: { __error: true, id, code: -32602, message: "Missing required argument: brief" } };
     return {
       scene: session,
       body: {
@@ -331,7 +328,7 @@ async function dispatch(msg: Rpc, session: SceneDoc | null, sessionId: string | 
             role: "user",
             content: {
               type: "text",
-              text: `Build "${brief}" with meshwick_compose. Prefer kits. Y-up, base positions on y=0, stay inside x/z -6..6. Return the tool call only.`,
+              text: `Build ${JSON.stringify(brief)} with meshwick_compose. Prefer kits. Y-up, base positions on y=0, stay inside x/z -6..6. Return the tool call only.`,
             },
           },
         ],
@@ -340,41 +337,56 @@ async function dispatch(msg: Rpc, session: SceneDoc | null, sessionId: string | 
   }
   if (method === "tools/call") {
     const name = String(params.name ?? "");
-    const args = (params.arguments && typeof params.arguments === "object" ? params.arguments : {}) as Record<string, unknown>;
+    const rawArgs = params.arguments;
+    if (rawArgs !== undefined && rawArgs !== null && (typeof rawArgs !== "object" || Array.isArray(rawArgs))) {
+      return { scene: session, body: { __error: true, id, code: -32602, message: "arguments must be an object" } };
+    }
+    const args = (rawArgs ?? {}) as Record<string, unknown>;
     const known = TOOLS.some((tool) => tool.name === name);
     if (!known) {
       return { scene: session, body: toolResult(session ?? defaultScene(), `Unknown tool ${name}`, true) };
     }
+    const lostSession = Boolean(sessionId) && !session && !(args.scene && typeof args.scene === "object") && name !== "meshwick_load_scene";
+    const sessionNote = lostSession
+      ? `Session ${sessionId} was not found or had expired, so this call started from an empty scene. Pass scene to keep working statelessly.`
+      : null;
     const base = name === "meshwick_load_scene" ? (session ?? defaultScene()) : baseScene(args, session);
     const stripped = { ...args };
     if (name !== "meshwick_load_scene") delete stripped.scene;
-    if (ASSET_TOOL_NAMES.has(name)) {
-      const bucket = sessionId ? sessions().get(sessionId) : undefined;
-      const assetResult = applyAssetTool(base, bucket?.assets ?? [], name, stripped);
-      const triangles = assetResult.scene.nodes.reduce((sum, node) => sum + estimateTris(node), 0);
-      const body = {
-        content: [{ type: "text", text: assetResult.note }],
-        structuredContent: {
-          summary: assetResult.note,
+    try {
+      if (ASSET_TOOL_NAMES.has(name)) {
+        const bucket = sessionId ? sessions().get(sessionId) : undefined;
+        const assetResult = applyAssetTool(base, bucket?.assets ?? [], name, stripped);
+        const triangles = assetResult.scene.nodes.reduce((sum, node) => sum + estimateTris(node), 0);
+        const body = {
+          content: [{ type: "text", text: assetResult.note }],
+          structuredContent: {
+            summary: assetResult.note,
+            scene: assetResult.scene,
+            stats: { nodes: assetResult.scene.nodes.length, triangles },
+            assets: assetResult.assets.map(assetSummary),
+          },
+          isError: assetResult.ok === false,
+        };
+        return {
           scene: assetResult.scene,
-          stats: { nodes: assetResult.scene.nodes.length, triangles },
-          assets: assetResult.assets.map(assetSummary),
-        },
-        isError: assetResult.ok === false,
-      };
-      return {
-        scene: assetResult.scene,
-        body,
-        look: name === "meshwick_add_asset" && assetResult.ok !== false,
-        mutates: name === "meshwick_add_asset" && assetResult.ok !== false,
-        assets: assetResult.assets,
-        assetMutates: assetResult.assetMutates === true,
-      };
+          body: withNote(body as ReturnType<typeof toolResult>, sessionNote),
+          look: name === "meshwick_add_asset" && assetResult.ok !== false,
+          mutates: name === "meshwick_add_asset" && assetResult.ok !== false,
+          assets: assetResult.assets,
+          assetMutates: assetResult.assetMutates === true,
+        };
+      }
+      const result = name === "meshwick_boolean" ? await applyBooleanTool(base, stripped) : applyTool(base, name, stripped);
+      // Anything not declared read-only counts as a mutation, so a tool added later syncs to the open studio
+      // by default instead of being reverted by the tab's next push.
+      const readOnly = READ_ONLY_TOOL_NAMES.has(name);
+      const changes = !readOnly && result.ok !== false;
+      return { scene: result.scene, body: withNote(toolResult(result.scene, result.note, result.ok === false), sessionNote), look: !readOnly, mutates: changes };
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : "unexpected error";
+      return { scene: session, body: toolResult(session ?? defaultScene(), `${name} failed: ${reason}`, true) };
     }
-    const result = name === "meshwick_boolean" ? await applyBooleanTool(base, stripped) : applyTool(base, name, stripped);
-    const look = name !== "meshwick_get_scene" && name !== "meshwick_budget";
-    const mutates = MUTATORS.has(name) && result.ok !== false;
-    return { scene: result.scene, body: toolResult(result.scene, result.note, result.ok === false), look, mutates };
   }
   return { scene: session, body: { __error: true, id, code: -32601, message: `Method not found: ${method}` } };
 }
@@ -447,9 +459,8 @@ async function turntableResponse(msg: Rpc, request: Request): Promise<Response> 
     shots: [],
   };
   if (sessionId) {
-    const map = sessions();
-    const prev = map.get(sessionId);
-    map.set(sessionId, { scene, assets: prev?.assets ?? [], assetRev: prev?.assetRev ?? 0, touched: Date.now(), shot: prev?.shot, lookAt: prev?.lookAt, reel, rev: prev?.rev ?? 0 });
+    const prev = sessions().get(sessionId);
+    put(sessionId, { scene, assets: prev?.assets ?? [], assetRev: prev?.assetRev ?? 0, touched: Date.now(), shot: prev?.shot, lookAt: prev?.lookAt, reel, rev: prev?.rev ?? 0 });
   }
   const deadline = Date.now() + 9000;
   while (Date.now() < deadline) {
@@ -523,7 +534,10 @@ async function projectToolResponse(msg: Rpc, request: Request): Promise<Response
       );
     }
     if (name === "meshwick_save_project") {
-      const scene = args.scene && typeof args.scene === "object" ? sanitizeScene(args.scene) : loadSession(sessionId) ?? defaultScene();
+      const scene = args.scene && typeof args.scene === "object" ? sanitizeScene(args.scene) : loadSession(sessionId);
+      if (!scene) {
+        return errorText("Nothing to save: there is no live session scene. Pass scene, or connect with a session id so the studio scene is available.");
+      }
       const saved = await store.saveProject({
         id: typeof args.id === "string" ? args.id : undefined,
         name: typeof args.name === "string" ? args.name : scene.name,
@@ -538,7 +552,7 @@ async function projectToolResponse(msg: Rpc, request: Request): Promise<Response
       const loaded = await store.loadProject(id);
       if (!loaded) return errorText(`project ${id} not found`);
       const scene = sanitizeScene(loaded.scene);
-      if (sessionId) touch(sessionId, scene, false, true);
+      if (sessionId) touch(sessionId, scene, true, true);
       return ok(msg.id, toolResult(scene, `loaded project ${loaded.name} (${loaded.id})`), sessionId);
     }
     return null;
@@ -550,7 +564,7 @@ async function projectToolResponse(msg: Rpc, request: Request): Promise<Response
 /** The browser-local prefab library mirrored for this MCP session. */
 export function readSessionAssets(id: string): { assets: PrefabAsset[]; rev: number } {
   const bucket = sessions().get(id);
-  if (!bucket || Date.now() - bucket.touched > 30 * 60 * 1000) {
+  if (!bucket || Date.now() - bucket.touched > SESSION_TTL_MS) {
     if (bucket) sessions().delete(id);
     return { assets: [], rev: 0 };
   }
@@ -573,36 +587,90 @@ export function writeSessionAssets(
   return { assets: bucket.assets, rev: bucket.assetRev };
 }
 
-async function respond(msg: Rpc, request: Request): Promise<Response | null> {
-  const params = msg.params ?? {};
-  if (msg.method === "tools/call" && String(params.name ?? "") === "meshwick_screenshot" && msg.id !== undefined && msg.id !== null) {
-    return shotResponse(msg, request);
-  }
-  if (msg.method === "tools/call" && String(params.name ?? "") === "meshwick_turntable" && msg.id !== undefined && msg.id !== null) {
-    return turntableResponse(msg, request);
-  }
-  const projectResponse = await projectToolResponse(msg, request);
-  if (projectResponse) return projectResponse;
-  if (msg.id === undefined || msg.id === null) {
-    void dispatch(msg, loadSession(sessionIdFrom(request)), sessionIdFrom(request));
-    return null;
-  }
-  const sessionId = sessionIdFrom(request) ?? (msg.method === "initialize" ? newSessionId() : null);
-  if (sessionId && msg.method === "initialize") ensureSession(sessionId);
-  const session = loadSession(sessionId);
-  const result = await dispatch(msg, session, sessionId);
-  if (!result) return new Response(null, { status: 202, headers: cors });
-  if (sessionId && result.scene && msg.method !== "initialize") {
-    touch(sessionId, result.scene, Boolean(result.look), Boolean(result.mutates), result.assets, Boolean(result.assetMutates));
-  }
-  const body = result.body as { __error?: boolean; id?: unknown; code?: number; message?: string };
-  if (body && body.__error) return fail(msg.id, body.code ?? -32601, body.message ?? "error", sessionId);
-  return ok(msg.id, result.body, sessionId);
+function invalidRequest(message: string, id: unknown = null): Response {
+  return json({ jsonrpc: "2.0", id: id ?? null, error: { code: -32600, message } }, 400);
 }
 
-export async function handleMcp(request: Request): Promise<Response> {
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+function isRpcObject(value: unknown): value is Rpc {
+  return isPlainObject(value);
+}
+
+/** Returns a Response for requests, or null when the message needs no reply (notifications, client responses). */
+async function respond(msg: Rpc, request: Request): Promise<Response | null> {
+  const hasId = msg.id !== undefined && msg.id !== null;
+  if (typeof msg.method !== "string") {
+    // A JSON-RPC response from the client, or junk. Neither expects an answer.
+    return hasId && !("result" in msg) && !("error" in msg) ? invalidRequest("method must be a string", msg.id) : null;
+  }
+  if (hasId && typeof msg.id !== "string" && typeof msg.id !== "number") return invalidRequest("id must be a string or number");
+  const params: Record<string, unknown> = isPlainObject(msg.params) ? msg.params : {};
+  const message: Rpc = { ...msg, params };
+  const sessionId = sessionIdFrom(request);
+  if (message.method === "tools/call" && hasId) {
+    const toolName = String(params.name ?? "");
+    if (toolName === "meshwick_screenshot") return shotResponse(message, request);
+    if (toolName === "meshwick_turntable") return turntableResponse(message, request);
+  }
+  const projectResponse = await projectToolResponse(message, request);
+  if (projectResponse) return projectResponse;
+  if (!hasId) {
+    // Notifications get no reply, but they still run (the studio streams frames this way).
+    await dispatch(message, loadSession(sessionId), sessionId);
+    return null;
+  }
+  const activeId = sessionId ?? (message.method === "initialize" ? newSessionId() : null);
+  if (activeId && message.method === "initialize") ensureSession(activeId);
+  const session = loadSession(activeId);
+  const result = await dispatch(message, session, activeId);
+  // A request that dispatch treats as a notification still needs an answer when it carried an id.
+  if (!result) return ok(message.id, {}, activeId);
+  if (activeId && result.scene && message.method !== "initialize") {
+    touch(activeId, result.scene, Boolean(result.look), Boolean(result.mutates), result.assets, Boolean(result.assetMutates));
+  }
+  const body = result.body as { __error?: boolean; id?: unknown; code?: number; message?: string };
+  if (body && body.__error) return fail(message.id, body.code ?? -32601, body.message ?? "error", activeId);
+  return ok(message.id, result.body, activeId);
+}
+
+/** Read a request body without buffering more than `limit` bytes. Returns null when it is too large. */
+async function readBody(request: Request, limit: number): Promise<string | null> {
+  const declared = Number(request.headers.get("content-length"));
+  if (Number.isFinite(declared) && declared > limit) return null;
+  if (!request.body) return "";
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > limit) {
+      await reader.cancel().catch(() => {});
+      return null;
+    }
+    chunks.push(value);
+  }
+  const merged = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new TextDecoder().decode(merged);
+}
+
+async function handleMcpRequest(request: Request): Promise<Response> {
   if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
   if (request.method === "GET") {
+    // The transport allows a GET to open an SSE stream. This server has none, so a client asking for
+    // one must get 405 rather than a JSON body it cannot parse as a stream.
+    if ((request.headers.get("accept") ?? "").includes("text/event-stream")) {
+      return new Response(null, { status: 405, headers: { ...cors, allow: "POST, DELETE, OPTIONS" } });
+    }
     return json({
       name: "meshwick",
       version: "1.0.0",
@@ -619,14 +687,14 @@ export async function handleMcp(request: Request): Promise<Response> {
   }
   if (request.method !== "POST") return json({ error: "method not allowed" }, 405);
 
-  let text = "";
+  let text: string | null = "";
   try {
-    text = await request.text();
+    text = await readBody(request, MAX_BODY_BYTES);
   } catch {
     return json({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } }, 400);
   }
-  if (text.length > 520_000) {
-    return json({ jsonrpc: "2.0", id: null, error: { code: -32600, message: "Body too large" } }, 400);
+  if (text === null) {
+    return json({ jsonrpc: "2.0", id: null, error: { code: -32600, message: `Body too large (limit ${MAX_BODY_BYTES} bytes)` } }, 413);
   }
   let body: unknown;
   try {
@@ -635,14 +703,33 @@ export async function handleMcp(request: Request): Promise<Response> {
     return json({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } }, 400);
   }
   if (Array.isArray(body)) {
-    const responses = [];
-    for (const item of body.slice(0, 16)) {
-      const response = await respond(item as Rpc, request);
+    if (!body.length) return invalidRequest("Empty batch");
+    if (body.length > MAX_BATCH) return invalidRequest(`Batch too large (limit ${MAX_BATCH})`);
+    const responses: unknown[] = [];
+    for (const item of body) {
+      if (!isRpcObject(item)) {
+        responses.push({ jsonrpc: "2.0", id: null, error: { code: -32600, message: "Invalid Request" } });
+        continue;
+      }
+      const response = await respond(item, request);
       if (response) responses.push(await response.json());
     }
-    return json(responses);
+    // A batch of only notifications has nothing to return.
+    return responses.length ? json(responses) : new Response(null, { status: 202, headers: cors });
   }
-  const response = await respond(body as Rpc, request);
-  if (!response) return new Response(null, { status: 202, headers: cors });
-  return response;
+  if (!isRpcObject(body)) return invalidRequest("Invalid Request");
+  const response = await respond(body, request);
+  return response ?? new Response(null, { status: 202, headers: cors });
+}
+
+export async function handleMcp(request: Request): Promise<Response> {
+  const verdict = checkOrigin(request);
+  if (!verdict.ok) return forbiddenOrigin();
+  try {
+    return applyCors(await handleMcpRequest(request), verdict);
+  } catch (error) {
+    // Last line of defence: a bug in one tool must come back as a JSON-RPC error, never a bare 500 page.
+    const message = error instanceof Error ? error.message : "Internal error";
+    return applyCors(json({ jsonrpc: "2.0", id: null, error: { code: -32603, message: `Internal error: ${message}` } }, 500), verdict);
+  }
 }

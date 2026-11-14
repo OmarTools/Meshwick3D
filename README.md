@@ -12,7 +12,7 @@ Block out, sculpt, rig, animate, validate, and export game-ready meshes — by h
 [![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=111111)](https://react.dev/)
 [![Three.js](https://img.shields.io/badge/Three.js-r186-000000?logo=three.js&logoColor=white)](https://threejs.org/)
 [![MCP](https://img.shields.io/badge/MCP-streamable_HTTP-6B4FBB)](https://modelcontextprotocol.io/)
-[![Tests](https://img.shields.io/badge/tests-223_passing-2EA043)](#quality)
+[![Tests](https://img.shields.io/badge/tests-242_passing-2EA043)](#quality)
 
 [Features](#what-ships) · [Architecture](#architecture) · [MCP quick start](#mcp-quick-start) · [Run locally](#run-locally) · [Roadmap](ROADMAP.md)
 
@@ -37,7 +37,7 @@ It is not a wrapper around a hosted 3D generator. The modeling, CSG, validation,
 | **Geometry** | Custom procedural mesh pipeline + Manifold-3D WASM for exact CSG |
 | **Exports** | GLB (including skinning and LOD), OBJ, STL, scene JSON |
 | **Storage** | Browser autosave, local project store, optional PostgreSQL |
-| **Quality** | Typecheck, ESLint, **164** Node tests, **59** TypeScript tests, production build |
+| **Quality** | Typecheck, ESLint, **183** Node tests, **59** TypeScript tests, production build |
 
 ## What ships
 
@@ -126,7 +126,14 @@ Start the app, then point an MCP client at the streamable-HTTP endpoint:
 }
 ```
 
-Client configuration keys vary by host; the endpoint is the stable part. Every tool is namespaced `meshwick_*`.
+Client configuration keys vary by host; the endpoint is the stable part. Every tool is namespaced `meshwick_*`, carries MCP `readOnlyHint` / `destructiveHint` / `idempotentHint` annotations so hosts can decide when to ask before running it, and publishes a schema that strict function-calling clients accept.
+
+### Security and hosting notes
+
+- **Origin protection.** When the server is reached directly on `localhost`, a LAN IP, or a `.local` name, browser requests from other origins are refused with 403, so a web page you visit cannot list or delete your local projects. Non-browser MCP clients (no `Origin` header), the studio itself, and other `localhost` tools such as MCP Inspector are unaffected. Proxied and publicly hosted deployments keep the open behaviour. Set `MESHWICK_ALLOWED_ORIGINS` to a comma-separated list of origins to allow more, or to `*` to turn the check off.
+- **Session ids are secrets.** Anyone who has a session id (or a `?session=` join link) can read and edit that live scene. Ids are 128-bit random values; treat join links like passwords.
+- **Sessions live in server memory** (30-minute idle expiry, 60 sessions). That fits `npm run dev` and any long-running Node host. On serverless hosts such as Vercel, consecutive requests can land on different instances, so live sync and screenshots are unreliable there; pass `scene` on each call to stay stateless (`structuredContent.scene` is the next document). An agent whose session has expired is told so in the first reply.
+- **Projects** are stored in `.meshwick/` locally (writes are serialized and a damaged store is moved aside as `projects.json.corrupt-*` rather than overwritten) or in PostgreSQL when `DATABASE_URL` is set. There is no per-user auth on the project store.
 
 Useful entry points:
 
@@ -151,11 +158,13 @@ A typical agent loop:
 |---|---|
 | `npm run typecheck` | Passes |
 | `npm run lint` | Passes |
-| `node --test scripts/meshwick-*.test.mjs` | **164 / 164** |
-| `npm test` (TypeScript suites) | **59 / 59** |
+| `npm run test:meshwick` (Node suites) | **183 / 183** |
+| `npm run test:meshwick` (TypeScript suites) | **59 / 59** |
 | `npm run build` | Passes, including the WASM bundle |
 
-The test suites cover geometry operations, generators, rigging, export-adjacent transforms, collision, exact CSG volumes, contract checks, and an end-to-end MCP tools/call round trip.
+The test suites cover geometry operations, generators, rigging, export-adjacent transforms, collision, exact CSG volumes, contract checks, and the MCP layer itself: protocol compliance, malformed input, live-sync revisions, Origin protection, and project-store safety.
+
+`npm test` additionally runs the Grok App Builder platform tests, which expect the gitignored `.grok/` directory and fail on a plain clone. Use `npm run test:meshwick` for the Meshwick suites.
 
 ## Run locally
 

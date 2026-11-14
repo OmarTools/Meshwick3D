@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { checkOrigin } from "@/lib/meshwick/origin";
 import { deleteProject, listProjects, loadProject, saveProject } from "@/lib/meshwick/projects.server";
 
 const MAX_BODY = 3_000_000;
@@ -10,6 +11,11 @@ function json(body: unknown, status = 200): Response {
   });
 }
 
+/** Cross-origin pages must not read or change projects on a local server (see origin.ts). */
+function blocked(request: Request): Response | null {
+  return checkOrigin(request).ok ? null : json({ error: "origin not allowed" }, 403);
+}
+
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : "Project storage failed";
 }
@@ -18,6 +24,8 @@ export const Route = createFileRoute("/api/projects")({
   server: {
     handlers: {
       GET: async ({ request }: { request: Request }) => {
+        const denied = blocked(request);
+        if (denied) return denied;
         try {
           const id = new URL(request.url).searchParams.get("id");
           if (id) {
@@ -30,6 +38,8 @@ export const Route = createFileRoute("/api/projects")({
         }
       },
       POST: async ({ request }: { request: Request }) => {
+        const denied = blocked(request);
+        if (denied) return denied;
         try {
           const text = await request.text();
           if (text.length > MAX_BODY) return json({ error: "scene is too large to save" }, 413);
@@ -48,6 +58,8 @@ export const Route = createFileRoute("/api/projects")({
         }
       },
       DELETE: async ({ request }: { request: Request }) => {
+        const denied = blocked(request);
+        if (denied) return denied;
         try {
           const id = new URL(request.url).searchParams.get("id");
           if (!id) return json({ error: "id is required" }, 400);
