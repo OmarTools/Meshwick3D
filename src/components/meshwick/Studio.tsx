@@ -1719,11 +1719,35 @@ function CheckPanel({ node }: { node: SceneNode }) {
 function SculptPanel({ node }: { node: SceneNode }) {
   const [amount, setAmount] = useState(0.03);
   const [note, setNote] = useState("");
+  const maskInput = useRef<HTMLInputElement>(null);
   const tris = node.mesh ? node.mesh.indices.length / 3 : 0;
   const run = (op: string, extra: Record<string, unknown> = {}) => {
     const result = applyTool(useMeshwick.getState().scene, "meshwick_sculpt", { id: node.id, op, ...extra });
     if (result.ok !== false) useMeshwick.getState().commit(result.scene, node.id);
     setNote(result.note);
+  };
+  const clearMask = () => {
+    const result = applyTool(useMeshwick.getState().scene, "meshwick_image_mask", { id: node.id, clear: true });
+    if (result.ok !== false) useMeshwick.getState().commit(result.scene, node.id);
+    setNote(result.note);
+  };
+  const pinFromPng = (file: File) => {
+    if (file.type !== "image/png") {
+      setNote("Choose a PNG with transparency for the sculpt mask.");
+      return;
+    }
+    if (file.size > 2_000_000) {
+      setNote(`That PNG is ${(file.size / 1024 / 1024).toFixed(1)} MB. The limit is 2 MB.`);
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = applyTool(useMeshwick.getState().scene, "meshwick_image_mask", { id: node.id, image: String(reader.result) });
+      if (result.ok !== false) useMeshwick.getState().commit(result.scene, node.id);
+      setNote(result.note);
+    };
+    reader.onerror = () => setNote("Could not read that PNG.");
+    reader.readAsDataURL(file);
   };
   const fracture = (tool: string, extra: Record<string, unknown> = {}) => {
     const result = applyTool(useMeshwick.getState().scene, tool, { id: node.id, ...extra });
@@ -1763,10 +1787,27 @@ function SculptPanel({ node }: { node: SceneNode }) {
       </div>
       <div className="row-actions">
         <button type="button" className="btn" onClick={() => run("melt", { amount: 0.18 })}>Melt</button>
+        <button type="button" className="btn" onClick={() => run("melt", { amount: 0.18, resolidify: true })}>Melt + seal</button>
         <button type="button" className="btn" onClick={() => run("hammer", { amount: 0.12 })}>Hammer</button>
+        <button type="button" className="btn" onClick={() => run("hammer", { amount: 0.12, spray: 6 })}>Hammer + shards</button>
         <button type="button" className="btn" onClick={() => run("decimate", { ratio: 0.5 })}>Halve</button>
         <button type="button" className="btn" onClick={() => run("solidify", { amount: 0.03 })}>Solidify</button>
         <button type="button" className="btn" onClick={() => run("flatten", { amount: 0.6, axis: "y" })}>Flatten</button>
+      </div>
+      <div className="row-actions">
+        <button type="button" className="btn" onClick={() => maskInput.current?.click()}>Pin from PNG</button>
+        <button type="button" className="btn" onClick={clearMask}>Clear mask</button>
+        <input
+          ref={maskInput}
+          type="file"
+          accept="image/png"
+          hidden
+          onChange={(event) => {
+            const file = event.target.files?.[0];
+            if (file) pinFromPng(file);
+            event.target.value = "";
+          }}
+        />
       </div>
       <div className="row-actions">
         <button type="button" className="btn" onClick={() => fracture("meshwick_cut", { axis: "y" })}>Cut Y</button>

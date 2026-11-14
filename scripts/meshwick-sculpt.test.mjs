@@ -223,6 +223,18 @@ describe("Meshwick sculpt deformers", () => {
     assert.equal(after.length, before.length);
   });
 
+  it("resolidifies a melt into a closed shell", () => {
+    const dense = sculpt.sculptMesh(boxMesh(), { op: "subdivide", levels: 2 });
+    assert.ok(dense.mesh, dense.error);
+    const melted = sculpt.sculptMesh(dense.mesh, { op: "melt", amount: 0.25 });
+    assert.ok(melted.mesh, melted.error);
+    const sealed = sculpt.sculptMesh(dense.mesh, { op: "melt", amount: 0.25, resolidify: true, thickness: 0.03 });
+    assert.ok(sealed.mesh, sealed.error);
+    assert.equal(sealed.mesh.positions.length, melted.mesh.positions.length * 2, "outer and inner shell copies");
+    assert.ok(sealed.mesh.indices.length > melted.mesh.indices.length, "the shell is watertight instead of an open surface");
+    assert.equal(sealed.mesh.mask, undefined, "a rebuilt shell cannot keep the old vertex mask");
+  });
+
   it("decimates to a target and keeps the silhouette", () => {
     const dense = sculpt.sculptMesh(boxMesh(), { op: "subdivide", levels: 2 });
     assert.ok(dense.mesh, dense.error);
@@ -326,6 +338,29 @@ describe("Meshwick sculpt scene integration", () => {
     assert.ok(nextRig, "the rig survives decimation");
     assert.equal(nextRig.weightOverrides, undefined);
     assert.match(result.note, /painted weights reset/);
+  });
+
+  it("sprays shard nodes from a hammer strike", () => {
+    const added = applyTool(defaultScene(), "meshwick_add_lowpoly", { preset: "boulder" });
+    assert.ok(added.ok !== false, added.note);
+    const node = added.scene.nodes[0];
+    const result = applyTool(added.scene, "meshwick_sculpt", {
+      id: node.id,
+      op: "hammer",
+      amount: 0.2,
+      radius: 0.3,
+      spray: 6,
+      seed: 12,
+    });
+    assert.ok(result.ok !== false, result.note);
+    assert.equal(result.scene.nodes.length, added.scene.nodes.length + 6);
+    const shards = result.scene.nodes.filter((item) => item.name.includes("shard"));
+    assert.equal(shards.length, 6);
+    for (const shard of shards) {
+      assert.equal(shard.mesh.indices.length, 12, "each shard is a tetrahedron");
+      assert.equal(shard.material.color, node.material.color, "debris keeps the source material");
+    }
+    assert.match(result.note, /6 shards sprayed/);
   });
 
   it("rejects primitives, unknown nodes, and unknown ops", () => {

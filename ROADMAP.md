@@ -98,8 +98,8 @@ relief, voxel, voxel-stack, contour, lowpoly, times flags.
 - [x] `meshwick_displace` — apply that height field to an existing node along
       normals or Y (texture detail on a character beats generating a new blob)
 - [x] `meshwick_palette` — snap vertex colours to N colours with optional dither
-- [ ] `meshwick_image_mask` — reuse the alpha mask for sculpt pinning (only move the
-      pixels that are opaque)
+- [x] `meshwick_image_mask` — reuse the alpha mask for sculpt pinning (only move the
+      pixels that are opaque), with soft/hard thresholds, inversion, and a clear reset
 - [x] Greedy-mesh voxel output so higher resolutions stay under the triangle cap
 - [x] Origami mesh style from the aethersculpt archive (jittered grid,
       alternating diagonal folds, hard faceted normals)
@@ -119,7 +119,8 @@ relief, voxel, voxel-stack, contour, lowpoly, times flags.
       uneven drips pulled from the base rim (as a sculpt op)
 - [x] `meshwick_hammer` — localised dent at a strike point and radius, with a
       raised lip around the strike
-- [ ] Resolidify after melt, and a shard spray on hammer (the destruction half)
+- [x] Resolidify after melt (a sealed shell over the drips), and a shard spray on
+      hammer (the destruction half)
 - [x] `meshwick_solidify` — a closed shell of the given thickness, with rims
       stitched along open edges
 - [x] `meshwick_flatten` — squash toward a plane on any axis, with the plane placed

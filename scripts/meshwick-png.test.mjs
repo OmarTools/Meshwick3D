@@ -472,6 +472,54 @@ describe("Meshwick image-driven edits", () => {
     }
   });
 
+  it("pins transparent pixels for later sculpt operations and clears the mask", () => {
+    const { scene, node } = plateNode();
+    const masked = opsModule.applyTool(scene, "meshwick_image_mask", {
+      id: node.id,
+      image: cutoutPlate(),
+      threshold: 128,
+    });
+    assert.notEqual(masked.ok, false, masked.note);
+    const next = masked.scene.nodes.find((item) => item.id === node.id);
+    assert.equal(next.mesh.mask.length, node.mesh.positions.length / 3);
+    assert.ok(next.mesh.mask.some((value) => value > 0.99), "opaque pixels stay free");
+    assert.ok(next.mesh.mask.some((value) => value < 0.01), "transparent pixels are pinned");
+    const restored = typesModule.sanitizeScene(JSON.parse(JSON.stringify(masked.scene)));
+    assert.deepEqual(restored.nodes.find((item) => item.id === node.id).mesh.mask, next.mesh.mask, "the mask survives a project round trip");
+
+    const minX = Math.min(...node.mesh.positions.filter((_, index) => index % 3 === 0));
+    const maxX = Math.max(...node.mesh.positions.filter((_, index) => index % 3 === 0));
+    const spanX = maxX - minX;
+    const right = [];
+    for (let i = 0; i < node.mesh.positions.length; i += 3) {
+      if ((node.mesh.positions[i] - minX) / spanX > 0.8) right.push(i);
+    }
+    const shaped = opsModule.applyTool(masked.scene, "meshwick_sculpt", { id: node.id, op: "inflate", amount: 0.08 });
+    assert.notEqual(shaped.ok, false, shaped.note);
+    const after = shaped.scene.nodes.find((item) => item.id === node.id).mesh;
+    for (const i of right) {
+      assert.ok(Math.abs(after.positions[i] - node.mesh.positions[i]) < 1e-6, "pinned vertices do not move");
+      assert.ok(Math.abs(after.positions[i + 1] - node.mesh.positions[i + 1]) < 1e-6, "pinned vertices keep their height");
+    }
+
+    const cleared = opsModule.applyTool(shaped.scene, "meshwick_image_mask", { id: node.id, clear: true });
+    assert.notEqual(cleared.ok, false, cleared.note);
+    assert.equal(cleared.scene.nodes.find((item) => item.id === node.id).mesh.mask, undefined);
+  });
+
+  it("inverts the mask and drops it when the vertex order changes", () => {
+    const { scene, node } = plateNode();
+    const masked = opsModule.applyTool(scene, "meshwick_image_mask", { id: node.id, image: cutoutPlate(), invert: true });
+    assert.notEqual(masked.ok, false, masked.note);
+    const withMask = masked.scene.nodes.find((item) => item.id === node.id).mesh;
+    assert.ok(withMask.mask.some((value) => value > 0.99), "transparent side is free when inverted");
+    assert.ok(withMask.mask.some((value) => value < 0.01), "opaque side is pinned when inverted");
+
+    const divided = opsModule.applyTool(masked.scene, "meshwick_sculpt", { id: node.id, op: "decimate", ratio: 0.5 });
+    assert.notEqual(divided.ok, false, divided.note);
+    assert.equal(divided.scene.nodes.find((item) => item.id === node.id).mesh.mask, undefined);
+  });
+
   it("snaps vertex colours to a palette", () => {
     const { scene, node } = plateNode();
     const snapped = opsModule.applyTool(scene, "meshwick_palette", {

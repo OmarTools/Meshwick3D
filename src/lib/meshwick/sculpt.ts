@@ -30,6 +30,10 @@ export type SculptOptions = {
   target?: number;
   /** Flatten only: where the plane sits in the axis bounds, 0 (bottom) to 1 (top). Default 0. */
   offset?: number;
+  /** Melt only: seal the melted surface into a closed shell. */
+  resolidify?: boolean;
+  /** Melt resolidify shell thickness in metres. Defaults to a quarter of the melt amount. */
+  thickness?: number;
 };
 
 export type SculptResult = { mesh: PolyMesh } | { error: string };
@@ -206,17 +210,21 @@ export function sculptMesh(mesh: PolyMesh, options: SculptOptions): SculptResult
   const positions = [...mesh.positions];
   const indices = [...mesh.indices];
   const colors = mesh.colors ? [...mesh.colors] : undefined;
+  const sourceMask = mesh.mask && mesh.mask.length === positions.length / 3 ? mesh.mask : null;
+  const weightAt = (vertex: number) => (sourceMask ? clamp(sourceMask[vertex] ?? 1, 0, 1) : 1);
 
   const finish = (next: PolyMesh): SculptResult => {
-    const verts = next.positions.length / 3;
-    const tris = next.indices.length / 3;
+    // Keep a painted mask only when the vertex order survives the operation.
+    const shaped = sourceMask && next.positions.length === positions.length ? { ...next, mask: sourceMask } : next;
+    const verts = shaped.positions.length / 3;
+    const tris = shaped.indices.length / 3;
     if (verts > MAX_POLY_VERTICES) {
       return { error: `that would need ${verts.toLocaleString()} vertices; the cap is ${MAX_POLY_VERTICES.toLocaleString()}` };
     }
     if (tris > MAX_POLY_TRIANGLES) {
       return { error: `that would need ${tris.toLocaleString()} triangles; the cap is ${MAX_POLY_TRIANGLES.toLocaleString()}` };
     }
-    return { mesh: next };
+    return { mesh: shaped };
   };
 
   if (options.op === "subdivide") {
@@ -286,8 +294,10 @@ export function sculptMesh(mesh: PolyMesh, options: SculptOptions): SculptResult
       high = Math.max(high, positions[i + axis]);
     }
     const plane = low + (high - low) * clamp(numberOr(options.offset, 0), 0, 1);
-    for (let i = 0; i < positions.length; i += 3) {
-      positions[i + axis] = plane + (positions[i + axis] - plane) * factor;
+    for (let v = 0; v < positions.length / 3; v += 1) {
+      const i = v * 3 + axis;
+      const source = positions[i];
+      positions[i] = source + (plane + (source - plane) * factor - source) * weightAt(v);
     }
     return finish({ positions, indices, ...(colors ? { colors } : {}) });
   }
@@ -313,7 +323,15 @@ export function sculptMesh(mesh: PolyMesh, options: SculptOptions): SculptResult
   if (options.op === "smooth") {
     const iterations = Math.round(clamp(numberOr(options.iterations, 2), 1, 20));
     const relaxed = taubin(positions, adjacency(positions.length / 3, indices), iterations, 0.5, -0.53);
-    return finish({ positions: relaxed, indices, ...(colors ? { colors } : {}) });
+    const blended = [...relaxed];
+    for (let v = 0; v < positions.length / 3; v += 1) {
+      const weight = weightAt(v);
+      const i = v * 3;
+      blended[i] = positions[i] + (relaxed[i] - positions[i]) * weight;
+      blended[i + 1] = positions[i + 1] + (relaxed[i + 1] - positions[i + 1]) * weight;
+      blended[i + 2] = positions[i + 2] + (relaxed[i + 2] - positions[i + 2]) * weight;
+    }
+    return finish({ positions: blended, indices, ...(colors ? { colors } : {}) });
   }
 
   if (options.op === "inflate") {
@@ -323,7 +341,7 @@ export function sculptMesh(mesh: PolyMesh, options: SculptOptions): SculptResult
     for (let v = 0; v < positions.length / 3; v += 1) {
       const i = v * 3;
       const yNorm = (positions[i + 1] - box.min[1]) / height;
-      const weight = pin ? clamp((yNorm - 0.02) / 0.28, 0, 1) : 1;
+      const weight = (pin ? clamp((yNorm - 0.02) / 0.28, 0, 1) : 1) * weightAt(v);
       positions[i] += normals[i] * strength * weight;
       positions[i + 1] += normals[i + 1] * strength * weight;
       positions[i + 2] += normals[i + 2] * strength * weight;
@@ -334,21 +352,26 @@ export function sculptMesh(mesh: PolyMesh, options: SculptOptions): SculptResult
   if (options.op === "bend") {
     const radians = (clamp(amount, -180, 180) * Math.PI) / 180;
     const axis = options.axis === "x" ? "x" : "z";
-    for (let i = 0; i < positions.length; i += 3) {
+    for (let v = 0; v < positions.length / 3; v += 1) {
+      const i = v * 3;
+      const weight = weightAt(v);
       const t = (positions[i + 1] - box.min[1]) / height;
       const angle = radians * t;
       const cos = Math.cos(angle);
       const sin = Math.sin(angle);
+      const ox = positions[i];
+      const oy = positions[i + 1];
+      const oz = positions[i + 2];
       if (axis === "z") {
-        const dx = positions[i] - center[0];
-        const dy = positions[i + 1] - box.min[1];
-        positions[i] = center[0] + dx * cos - dy * sin;
-        positions[i + 1] = box.min[1] + dx * sin + dy * cos;
+        const dx = ox - center[0];
+        const dy = oy - box.min[1];
+        positions[i] = ox + (center[0] + dx * cos - dy * sin - ox) * weight;
+        positions[i + 1] = oy + (box.min[1] + dx * sin + dy * cos - oy) * weight;
       } else {
-        const dy = positions[i + 1] - box.min[1];
-        const dz = positions[i + 2] - center[2];
-        positions[i + 1] = box.min[1] + dy * cos - dz * sin;
-        positions[i + 2] = center[2] + dy * sin + dz * cos;
+        const dy = oy - box.min[1];
+        const dz = oz - center[2];
+        positions[i + 1] = oy + (box.min[1] + dy * cos - dz * sin - oy) * weight;
+        positions[i + 2] = oz + (center[2] + dy * sin + dz * cos - oz) * weight;
       }
     }
     return finish({ positions, indices, ...(colors ? { colors } : {}) });
@@ -356,26 +379,34 @@ export function sculptMesh(mesh: PolyMesh, options: SculptOptions): SculptResult
 
   if (options.op === "twist") {
     const radians = (clamp(amount, -360, 360) * Math.PI) / 180;
-    for (let i = 0; i < positions.length; i += 3) {
+    for (let v = 0; v < positions.length / 3; v += 1) {
+      const i = v * 3;
+      const weight = weightAt(v);
       const t = (positions[i + 1] - box.min[1]) / height;
       const angle = radians * t;
       const cos = Math.cos(angle);
       const sin = Math.sin(angle);
-      const dx = positions[i] - center[0];
-      const dz = positions[i + 2] - center[2];
-      positions[i] = center[0] + dx * cos - dz * sin;
-      positions[i + 2] = center[2] + dx * sin + dz * cos;
+      const ox = positions[i];
+      const oz = positions[i + 2];
+      const dx = ox - center[0];
+      const dz = oz - center[2];
+      positions[i] = ox + (center[0] + dx * cos - dz * sin - ox) * weight;
+      positions[i + 2] = oz + (center[2] + dx * sin + dz * cos - oz) * weight;
     }
     return finish({ positions, indices, ...(colors ? { colors } : {}) });
   }
 
   if (options.op === "taper") {
     const strength = clamp(amount, -0.9, 2);
-    for (let i = 0; i < positions.length; i += 3) {
+    for (let v = 0; v < positions.length / 3; v += 1) {
+      const i = v * 3;
+      const weight = weightAt(v);
       const t = (positions[i + 1] - box.min[1]) / height;
       const scale = 1 + strength * t;
-      positions[i] = center[0] + (positions[i] - center[0]) * scale;
-      positions[i + 2] = center[2] + (positions[i + 2] - center[2]) * scale;
+      const ox = positions[i];
+      const oz = positions[i + 2];
+      positions[i] = ox + (center[0] + (ox - center[0]) * scale - ox) * weight;
+      positions[i + 2] = oz + (center[2] + (oz - center[2]) * scale - oz) * weight;
     }
     return finish({ positions, indices, ...(colors ? { colors } : {}) });
   }
@@ -387,14 +418,16 @@ export function sculptMesh(mesh: PolyMesh, options: SculptOptions): SculptResult
       radius = Math.max(radius, Math.hypot(positions[i] - center[0], positions[i + 1] - center[1], positions[i + 2] - center[2]));
     }
     if (radius <= 0) return { error: "that mesh has no volume to spherify" };
-    for (let i = 0; i < positions.length; i += 3) {
+    for (let v = 0; v < positions.length / 3; v += 1) {
+      const i = v * 3;
+      const weight = weightAt(v) * k;
       const dx = positions[i] - center[0];
       const dy = positions[i + 1] - center[1];
       const dz = positions[i + 2] - center[2];
       const length = Math.hypot(dx, dy, dz) || 1;
-      positions[i] += ((center[0] + (dx / length) * radius) - positions[i]) * k;
-      positions[i + 1] += ((center[1] + (dy / length) * radius) - positions[i + 1]) * k;
-      positions[i + 2] += ((center[2] + (dz / length) * radius) - positions[i + 2]) * k;
+      positions[i] += ((center[0] + (dx / length) * radius) - positions[i]) * weight;
+      positions[i + 1] += ((center[1] + (dy / length) * radius) - positions[i + 1]) * weight;
+      positions[i + 2] += ((center[2] + (dz / length) * radius) - positions[i + 2]) * weight;
     }
     return finish({ positions, indices, ...(colors ? { colors } : {}) });
   }
@@ -403,7 +436,9 @@ export function sculptMesh(mesh: PolyMesh, options: SculptOptions): SculptResult
     const strength = clamp(amount, -1, 1);
     const seed = Math.round(numberOr(options.seed, 3));
     const cell = Math.max(0.02, height / 12);
-    for (let i = 0; i < positions.length; i += 3) {
+    for (let v = 0; v < positions.length / 3; v += 1) {
+      const i = v * 3;
+      const weight = weightAt(v);
       const t = clamp((positions[i + 1] - box.min[1]) / height, 0, 1);
       const noise = cellNoise(
         Math.floor(positions[i] / cell),
@@ -412,14 +447,21 @@ export function sculptMesh(mesh: PolyMesh, options: SculptOptions): SculptResult
         seed,
       );
       // Sag grows with height, and the mass slumps outward as it falls.
-      positions[i + 1] -= strength * Math.pow(t, 1.6) * (1 + 0.25 * noise);
-      positions[i] += (positions[i] - center[0]) * Math.abs(strength) * 0.12 * t;
-      positions[i + 2] += (positions[i + 2] - center[2]) * Math.abs(strength) * 0.12 * t;
+      positions[i + 1] -= strength * Math.pow(t, 1.6) * (1 + 0.25 * noise) * weight;
+      positions[i] += (positions[i] - center[0]) * Math.abs(strength) * 0.12 * t * weight;
+      positions[i + 2] += (positions[i + 2] - center[2]) * Math.abs(strength) * 0.12 * t * weight;
       // Drips: uneven spikes pulled down from the lowest rim.
       if (strength > 0 && t < 0.22 && noise > 0.15) {
         const falloff = 1 - t / 0.22;
-        positions[i + 1] -= strength * 0.5 * falloff * (0.4 + 0.6 * noise);
+        positions[i + 1] -= strength * 0.5 * falloff * (0.4 + 0.6 * noise) * weight;
       }
+    }
+    if (options.resolidify === true) {
+      const thickness = clamp(numberOr(options.thickness, Math.max(0.01, Math.abs(amount) * 0.25)), 0.005, 1);
+      return sculptMesh(
+        { positions, indices, ...(colors ? { colors } : {}) },
+        { op: "solidify", amount: thickness },
+      );
     }
     return finish({ positions, indices, ...(colors ? { colors } : {}) });
   }
@@ -434,16 +476,17 @@ export function sculptMesh(mesh: PolyMesh, options: SculptOptions): SculptResult
       const i = v * 3;
       const distance = Math.hypot(positions[i] - at[0], positions[i + 1] - at[1], positions[i + 2] - at[2]);
       if (distance > radius * 1.6) continue;
+      const weight = weightAt(v);
       if (distance <= radius) {
         // Push into the surface with a squared falloff so the centre dents deepest.
-        const push = depth * Math.pow(1 - distance / radius, 2);
+        const push = depth * Math.pow(1 - distance / radius, 2) * weight;
         positions[i] -= normals[i] * push;
         positions[i + 1] -= normals[i + 1] * push;
         positions[i + 2] -= normals[i + 2] * push;
       } else {
         // Lip around the strike, the way sheet metal bulges at a dent edge.
         const rim = (distance - radius) / (radius * 0.6);
-        const lift = depth * 0.22 * (1 - rim) * (1 - rim);
+        const lift = depth * 0.22 * (1 - rim) * (1 - rim) * weight;
         positions[i] += normals[i] * lift;
         positions[i + 1] += normals[i + 1] * lift;
         positions[i + 2] += normals[i + 2] * lift;
@@ -457,14 +500,15 @@ export function sculptMesh(mesh: PolyMesh, options: SculptOptions): SculptResult
   const strength = numberOr(options.amount, DEFAULT_AMOUNT.crumple);
   const seed = Math.round(numberOr(options.seed, 1));
   const cell = Math.max(0.02, height / 18);
-  for (let i = 0; i < positions.length; i += 3) {
+  for (let v = 0; v < positions.length / 3; v += 1) {
+    const i = v * 3;
     const noise = cellNoise(
       Math.floor(positions[i] / cell),
       Math.floor(positions[i + 1] / cell),
       Math.floor(positions[i + 2] / cell),
       seed,
     );
-    const offset = strength * noise;
+    const offset = strength * noise * weightAt(v);
     positions[i] += normals[i] * offset;
     positions[i + 1] += normals[i + 1] * offset;
     positions[i + 2] += normals[i + 2] * offset;

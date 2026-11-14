@@ -24,6 +24,15 @@ export type DisplaceOptions = {
 export type DisplaceResult = { mesh: PolyMesh; minimum: number; maximum: number } | { error: string };
 export type PaletteResult = { mesh: PolyMesh; used: number } | { error: string };
 
+export type MaskOptions = {
+  /** Alpha cutoff 1-255. 0 keeps the soft alpha as a partial mask. */
+  threshold?: number;
+  /** Pin transparent pixels instead of opaque ones. */
+  invert?: boolean;
+};
+
+export type MaskResult = { mesh: PolyMesh; pinned: number; free: number } | { error: string };
+
 function clampNumber(value: unknown, min: number, max: number, fallback: number): number {
   const n = typeof value === "number" && Number.isFinite(value) ? value : fallback;
   return Math.min(max, Math.max(min, n));
@@ -89,6 +98,48 @@ function vertexNormals(positions: readonly number[], indices: readonly number[])
     }
   }
   return normals;
+}
+
+/**
+ * Project a PNG alpha channel over the mesh's XZ bounds and store it as a
+ * per-vertex sculpt mask. Sculpt ops multiply their movement by this mask, so
+ * transparent pixels stay pinned while opaque pixels keep moving.
+ */
+export function maskMesh(mesh: PolyMesh, dataUrl: string, options: MaskOptions = {}): MaskResult {
+  let image: PngImage;
+  try {
+    image = decodePngData(dataUrl);
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : "unreadable image";
+    return { error: `could not decode PNG: ${reason}` };
+  }
+  if (mesh.positions.length < 3) return { error: "that mesh has no vertices to mask" };
+
+  const threshold = clampNumber(options.threshold, 0, 255, 0);
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minZ = Infinity;
+  let maxZ = -Infinity;
+  for (let i = 0; i < mesh.positions.length; i += 3) {
+    minX = Math.min(minX, mesh.positions[i]);
+    maxX = Math.max(maxX, mesh.positions[i]);
+    minZ = Math.min(minZ, mesh.positions[i + 2]);
+    maxZ = Math.max(maxZ, mesh.positions[i + 2]);
+  }
+  const spanX = maxX - minX;
+  const spanZ = maxZ - minZ;
+  const mask: number[] = [];
+  let pinned = 0;
+  for (let i = 0; i < mesh.positions.length; i += 3) {
+    const u = spanX > 1e-6 ? (mesh.positions[i] - minX) / spanX : 0.5;
+    const v = spanZ > 1e-6 ? (mesh.positions[i + 2] - minZ) / spanZ : 0.5;
+    let value = sampleBilinear(image, u, v, "alpha").alpha;
+    if (threshold > 0) value = value * 255 >= threshold ? 1 : 0;
+    if (options.invert === true) value = 1 - value;
+    mask.push(value);
+    if (value < 0.5) pinned += 1;
+  }
+  return { mesh: { ...mesh, mask }, pinned, free: mask.length - pinned };
 }
 
 export function displaceMesh(mesh: PolyMesh, dataUrl: string, options: DisplaceOptions = {}): DisplaceResult {

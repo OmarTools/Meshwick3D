@@ -5,7 +5,7 @@ import { buildCharacter, isCharacter } from "./character";
 import { cutMesh, isShatterStyle, shatterMesh } from "./fracture";
 import { decimateMesh } from "./decimate";
 import { imageToMesh, isImageMode } from "./image-mesh";
-import { displaceMesh, paletteMesh } from "./image-ops";
+import { displaceMesh, maskMesh, paletteMesh } from "./image-ops";
 import { explodeMesh, isExplodeMode, mergeMeshes } from "./explode";
 import { gearMesh, isGearStyle, ropeMesh } from "./generators";
 import { drapeMesh } from "./cloth";
@@ -406,6 +406,72 @@ function replaceWithPieces(
   };
 }
 
+function tetraShard(size: number, random: () => number): PolyMesh {
+  const points: Vec3[] = [
+    [-1, -1, -1],
+    [1, -1, 1],
+    [1, 1, -1],
+    [-1, 1, 1],
+  ];
+  const positions: number[] = [];
+  for (const point of points) {
+    const jitter = 0.75 + random() * 0.5;
+    positions.push(point[0] * size * jitter, point[1] * size * jitter, point[2] * size * jitter);
+  }
+  return { positions, indices: [0, 2, 1, 0, 1, 3, 0, 3, 2, 1, 2, 3] };
+}
+
+/** Throw small debris shards from a hammer strike without breaking the dented mesh. */
+function addHammerSpray(
+  scene: SceneDoc,
+  node: SceneNode,
+  mesh: PolyMesh,
+  count: number,
+  seed: number,
+  at?: Vec3,
+): { scene: SceneDoc; added: number } | null {
+  const room = NODE_CAP - scene.nodes.length;
+  const amount = Math.min(room, Math.max(1, Math.min(12, Math.round(count))));
+  if (amount <= 0) return null;
+  const random = seededRandom(seed);
+  const centre = meshCentre(mesh);
+  let top = -Infinity;
+  for (let i = 1; i < mesh.positions.length; i += 3) top = Math.max(top, mesh.positions[i]);
+  const local = at ?? [centre[0], Number.isFinite(top) ? top : centre[1], centre[2]];
+  const offset = rotateEuler([local[0] * node.scale[0], local[1] * node.scale[1], local[2] * node.scale[2]], node.rotation);
+  const origin: Vec3 = [node.position[0] + offset[0], node.position[1] + offset[1], node.position[2] + offset[2]];
+  const used = new Set(scene.nodes.map((item) => item.id));
+  const created: SceneNode[] = [];
+  for (let i = 0; i < amount; i += 1) {
+    let id = nid();
+    while (used.has(id)) id = nid();
+    used.add(id);
+    const angle = (i / amount) * Math.PI * 2 + random() * 0.8;
+    const radius = 0.12 + random() * 0.38;
+    const size = 0.65 + random() * 0.75;
+    created.push({
+      ...node,
+      id,
+      name: `${node.name} shard ${i + 1}`.slice(0, 48),
+      kind: "lowpoly",
+      shape: "custom",
+      params: {},
+      position: [
+        origin[0] + Math.cos(angle) * radius,
+        origin[1] + (random() - 0.3) * radius,
+        origin[2] + Math.sin(angle) * radius,
+      ],
+      rotation: [random() * 360, random() * 360, random() * 360],
+      scale: [size, size, size],
+      pivot: [0, 0, 0],
+      material: { ...node.material },
+      visible: true,
+      mesh: tetraShard(0.12, random),
+    });
+  }
+  return { scene: { ...scene, nodes: [...scene.nodes, ...created] }, added: created.length };
+}
+
 export async function applyBooleanTool(
   scene: SceneDoc,
   args: Record<string, unknown>,
@@ -637,6 +703,37 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
       return {
         scene: added.scene,
         note: `${node.name}: ${built.result.tris} tris from a ${built.result.cols}x${built.result.rows} grid (${mode}, ${built.result.width.toFixed(2)}x${built.result.height.toFixed(2)} m)`,
+      };
+    }
+    case "meshwick_image_mask": {
+      const node = find(scene, args.id);
+      if (!node) return { scene, note: "node not found", ok: false };
+      const mesh = meshOf(node);
+      if (!mesh) return { scene, note: "mask needs a lowpoly or character mesh", ok: false };
+      if (args.clear === true) {
+        if (!mesh.mask?.length) return { scene, note: `${node.name}: no sculpt mask to clear` };
+        const next = { ...mesh };
+        delete next.mask;
+        return {
+          scene: {
+            ...scene,
+            nodes: scene.nodes.map((item) => (item.id === node.id ? { ...item, shape: "custom", params: {}, mesh: next } : item)),
+          },
+          note: `${node.name}: sculpt mask cleared`,
+        };
+      }
+      if (typeof args.image !== "string" || !args.image.trim()) return { scene, note: "meshwick_image_mask needs a PNG data URL in image, or clear true", ok: false };
+      const masked = maskMesh(mesh, args.image, {
+        threshold: typeof args.threshold === "number" ? args.threshold : undefined,
+        invert: args.invert === true,
+      });
+      if ("error" in masked) return { scene, note: masked.error, ok: false };
+      return {
+        scene: {
+          ...scene,
+          nodes: scene.nodes.map((item) => (item.id === node.id ? { ...item, shape: "custom", params: {}, mesh: masked.mesh } : item)),
+        },
+        note: `${node.name}: ${masked.free} vertices free, ${masked.pinned} pinned by the PNG alpha mask`,
       };
     }
     case "meshwick_displace": {
@@ -1184,11 +1281,14 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
         ratio: typeof args.ratio === "number" ? args.ratio : undefined,
         target: typeof args.target === "number" ? args.target : undefined,
         offset: typeof args.offset === "number" ? args.offset : undefined,
+        resolidify: args.resolidify === true,
+        thickness: typeof args.thickness === "number" ? args.thickness : undefined,
       });
       if ("error" in shaped) return { scene, note: shaped.error, ok: false };
       let rigs = scene.rigs;
       let dropped = 0;
-      if (args.op === "subdivide" || args.op === "decimate" || args.op === "solidify") {
+      const rebuilt = args.op === "subdivide" || args.op === "decimate" || args.op === "solidify" || (args.op === "melt" && args.resolidify === true);
+      if (rebuilt) {
         dropped = scene.rigs.find((rig) => rig.nodeId === node.id)?.weightOverrides?.length ?? 0;
         rigs = scene.rigs.map((rig) => {
           if (rig.nodeId !== node.id || !rig.weightOverrides?.length) return rig;
@@ -1200,13 +1300,23 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
       const tris = shaped.mesh.indices.length / 3;
       const verts = shaped.mesh.positions.length / 3;
       const paint = dropped ? `, ${dropped} painted weights reset to automatic` : "";
+      let nextScene: SceneDoc = {
+        ...scene,
+        rigs,
+        nodes: scene.nodes.map((item) => (item.id === node.id ? { ...item, shape: "custom", params: {}, mesh: shaped.mesh } : item)),
+      };
+      let shards = 0;
+      if (args.op === "hammer" && typeof args.spray === "number" && args.spray >= 1) {
+        const sprayed = addHammerSpray(nextScene, node, shaped.mesh, args.spray, typeof args.seed === "number" ? args.seed : 7, vec3(args.at, -40, 40) ?? undefined);
+        if (sprayed) {
+          nextScene = sprayed.scene;
+          shards = sprayed.added;
+        }
+      }
+      const debris = shards ? `, ${shards} shards sprayed` : "";
       return {
-        scene: {
-          ...scene,
-          rigs,
-          nodes: scene.nodes.map((item) => (item.id === node.id ? { ...item, shape: "custom", params: {}, mesh: shaped.mesh } : item)),
-        },
-        note: `${node.name}: ${args.op} → ${tris.toLocaleString()} tris, ${verts.toLocaleString()} verts${paint}`,
+        scene: nextScene,
+        note: `${node.name}: ${args.op} → ${tris.toLocaleString()} tris, ${verts.toLocaleString()} verts${paint}${debris}`,
       };
     }
     case "meshwick_cut": {

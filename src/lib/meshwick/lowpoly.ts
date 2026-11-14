@@ -22,6 +22,8 @@ export type PolyMesh = {
   indices: number[];
   /** Optional per-vertex sRGB colour (three floats per vertex). */
   colors?: number[];
+  /** Optional per-vertex sculpt mask (one float per vertex): 0 pins, 1 moves freely. */
+  mask?: number[];
 };
 
 export const MAX_POLY_VERTICES = 6000;
@@ -132,7 +134,12 @@ export function sitMesh(mesh: PolyMesh): PolyMesh {
   if (!Number.isFinite(minY) || Math.abs(minY) < 1e-4) return mesh;
   const positions = mesh.positions.slice();
   for (let i = 1; i < positions.length; i += 3) positions[i] -= minY;
-  return { positions, indices: mesh.indices, ...(mesh.colors ? { colors: mesh.colors } : {}) };
+  return {
+    positions,
+    indices: mesh.indices,
+    ...(mesh.colors ? { colors: mesh.colors } : {}),
+    ...(mesh.mask ? { mask: mesh.mask } : {}),
+  };
 }
 
 function merge(parts: PolyMesh[]): PolyMesh {
@@ -488,14 +495,31 @@ function parseColors(value: unknown, vertexCount: number): number[] | undefined 
   return colors;
 }
 
+function parseMask(value: unknown, vertexCount: number): number[] | undefined {
+  if (!Array.isArray(value) || value.length !== vertexCount) return undefined;
+  const mask: number[] = [];
+  for (const item of value) {
+    const n = Number(item);
+    if (!Number.isFinite(n)) return undefined;
+    mask.push(Math.min(1, Math.max(0, n)));
+  }
+  return mask;
+}
+
 export function sanitizeMesh(value: unknown): PolyMesh | undefined {
   if (!value || typeof value !== "object") return undefined;
-  const raw = value as { positions?: unknown; indices?: unknown; colors?: unknown };
+  const raw = value as { positions?: unknown; indices?: unknown; colors?: unknown; mask?: unknown };
   const mesh = parseArrays(raw.positions, raw.indices);
   if (!mesh) return undefined;
-  const colors = parseColors(raw.colors, mesh.positions.length / 3);
+  const vertexCount = mesh.positions.length / 3;
+  const colors = parseColors(raw.colors, vertexCount);
+  const mask = parseMask(raw.mask, vertexCount);
   const seated = sitMesh(mesh);
-  return colors ? { ...seated, colors } : seated;
+  return {
+    ...seated,
+    ...(colors ? { colors } : {}),
+    ...(mask ? { mask } : {}),
+  };
 }
 
 export function parseCustomMesh(vertices: unknown, faces: unknown): PolyMesh | null {
