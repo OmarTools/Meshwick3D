@@ -10,6 +10,7 @@ let imageMesh;
 let opsModule;
 let typesModule;
 let imageOps;
+let presetModule;
 
 function chunk(type, data) {
   const length = Buffer.alloc(4);
@@ -96,18 +97,20 @@ before(async () => {
     server: { middlewareMode: true },
   });
   const load = (id) => server.ssrLoadModule(id);
-  const [png, mesh, ops, types, edits] = await Promise.all([
+  const [png, mesh, ops, types, edits, presets] = await Promise.all([
     load("/src/lib/meshwick/png.ts"),
     load("/src/lib/meshwick/image-mesh.ts"),
     load("/src/lib/meshwick/ops.ts"),
     load("/src/lib/meshwick/types.ts"),
     load("/src/lib/meshwick/image-ops.ts"),
+    load("/src/lib/meshwick/image-presets.ts"),
   ]);
   pngModule = png;
   imageMesh = mesh;
   opsModule = ops;
   typesModule = types;
   imageOps = edits;
+  presetModule = presets;
 });
 
 after(async () => {
@@ -181,6 +184,56 @@ describe("Meshwick image to mesh", () => {
     assert.equal(sharp.ok, true, sharp.note);
     const total = (mesh) => frontHeights(mesh).reduce((sum, value) => sum + value, 0);
     assert.ok(total(sharp.result.mesh) < total(soft.result.mesh), "a higher exponent pulls the peak inward");
+  });
+
+  it("adds balloon seam crinkles without breaking the mesh budget", () => {
+    const plain = imageMesh.imageToMesh(gradientPlate(), { mode: "balloon", thickness: 0.5, resolution: 40 });
+    const seamed = imageMesh.imageToMesh(gradientPlate(), { mode: "balloon", thickness: 0.5, resolution: 40, seam: 1 });
+    assert.equal(plain.ok, true, plain.note);
+    assert.equal(seamed.ok, true, seamed.note);
+    const plainHeights = frontHeights(plain.result.mesh);
+    const seamedHeights = frontHeights(seamed.result.mesh);
+    let maxDelta = 0;
+    for (let index = 0; index < plainHeights.length; index += 1) {
+      maxDelta = Math.max(maxDelta, Math.abs(seamedHeights[index] - plainHeights[index]));
+    }
+    assert.ok(maxDelta > 0.01, `seam raises a crinkle ring (max delta ${maxDelta.toFixed(3)})`);
+    const total = (heights) => heights.reduce((sum, value) => sum + value, 0);
+    assert.ok(total(seamedHeights) > total(plainHeights), "the seam adds material");
+    assert.ok(seamed.result.tris <= 8000, "triangles stay under the cap");
+    assert.ok(seamed.result.mesh.positions.length / 3 <= 6000, "vertices stay under the cap");
+  });
+
+  it("welds a raised membrane rim around the balloon silhouette", () => {
+    const plain = imageMesh.imageToMesh(gradientPlate(), { mode: "balloon", thickness: 0.5 });
+    const welded = imageMesh.imageToMesh(gradientPlate(), { mode: "balloon", thickness: 0.5, weld: 1 });
+    assert.equal(welded.ok, true, welded.note);
+    const floor = Math.min(...frontHeights(welded.result.mesh));
+    assert.ok(floor > 0.2, `the edge is welded above the base (floor ${floor.toFixed(3)})`);
+    assert.ok(floor > Math.min(...frontHeights(plain.result.mesh)), "the plain balloon still tapers to the base");
+  });
+
+  it("builds every bundled image preset", () => {
+    assert.equal(presetModule.IMAGE_PRESET_SPECS.length, 5);
+    for (const preset of presetModule.IMAGE_PRESET_SPECS) {
+      assert.match(preset.image, /^data:image\/png;base64,/);
+      const result = imageMesh.imageToMesh(preset.image, {
+        mode: preset.mode,
+        thickness: preset.thickness,
+        resolution: preset.resolution,
+        bevel: preset.bevel,
+        inflate: preset.inflate,
+        seam: preset.seam,
+        weld: preset.weld,
+        palette: preset.palette,
+      });
+      assert.equal(result.ok, true, `${preset.id}: ${result.note}`);
+      assert.ok(result.result.tris > 40, `${preset.id} has geometry`);
+      assert.ok(result.result.tris <= 8000, `${preset.id} stays under the triangle cap`);
+      assert.ok(result.result.mesh.positions.length / 3 <= 6000, `${preset.id} stays under the vertex cap`);
+      const colours = new Set(result.result.mesh.colors.map((value) => value.toFixed(3)));
+      assert.ok(colours.size >= 3, `${preset.id} keeps its palette`);
+    }
   });
 
   it("smooths a luminance relief without changing its footprint", () => {
@@ -369,6 +422,18 @@ describe("Meshwick image to mesh", () => {
     assert.equal(node.name, "Sign");
     assert.ok(node.mesh && node.mesh.indices.length > 0);
     assert.match(result.note, /tris/);
+  });
+
+  it("adds a bundled preset without a separate image", () => {
+    const scene = typesModule.defaultScene();
+    const result = opsModule.applyTool(scene, "meshwick_png_3d", { preset: "mylar-star-balloon" });
+    assert.notEqual(result.ok, false, result.note);
+    const node = result.scene.nodes[result.scene.nodes.length - 1];
+    assert.equal(node.name, "Mylar Star Balloon");
+    assert.ok(node.mesh && node.mesh.indices.length > 0);
+    const unknown = opsModule.applyTool(scene, "meshwick_png_3d", { preset: "nope" });
+    assert.equal(unknown.ok, false);
+    assert.match(unknown.note, /unknown image preset/);
   });
 
   it("rejects a call without an image", () => {

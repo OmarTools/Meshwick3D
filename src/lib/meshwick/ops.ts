@@ -5,6 +5,7 @@ import { buildCharacter, isCharacter } from "./character";
 import { cutMesh, isShatterStyle, shatterMesh } from "./fracture";
 import { decimateMesh } from "./decimate";
 import { imageToMesh, isImageMode } from "./image-mesh";
+import { getImagePreset } from "./image-presets";
 import { displaceMesh, maskMesh, paletteMesh } from "./image-ops";
 import { explodeMesh, isExplodeMode, mergeMeshes } from "./explode";
 import { gearMesh, isGearStyle, ropeMesh } from "./generators";
@@ -666,27 +667,34 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
     }
     case "meshwick_png_3d": {
       if (scene.nodes.length >= NODE_CAP) return { scene, note: `node cap reached (${NODE_CAP})`, ok: false };
-      if (typeof args.image !== "string" || !args.image.trim()) return { scene, note: "meshwick_png_3d needs a PNG data URL in image", ok: false };
-      const mode = typeof args.mode === "string" && isImageMode(args.mode) ? args.mode : "relief";
-      const built = imageToMesh(args.image, {
+      const preset = typeof args.preset === "string" ? getImagePreset(args.preset) : undefined;
+      if (args.preset !== undefined && !preset) return { scene, note: "unknown image preset", ok: false };
+      const image = typeof args.image === "string" && args.image.trim() ? args.image : preset?.image;
+      if (!image) return { scene, note: "meshwick_png_3d needs a PNG data URL in image, or a preset", ok: false };
+      const mode = typeof args.mode === "string" && isImageMode(args.mode) ? args.mode : preset?.mode ?? "relief";
+      const built = imageToMesh(image, {
         mode,
         size: typeof args.size === "number" ? args.size : undefined,
-        thickness: typeof args.thickness === "number" ? args.thickness : undefined,
-        resolution: typeof args.resolution === "number" ? args.resolution : undefined,
+        thickness: typeof args.thickness === "number" ? args.thickness : preset?.thickness,
+        resolution: typeof args.resolution === "number" ? args.resolution : preset?.resolution,
         threshold: typeof args.threshold === "number" ? args.threshold : undefined,
         erosion: typeof args.erosion === "number" ? args.erosion : undefined,
-        inflate: typeof args.inflate === "number" ? args.inflate : undefined,
+        inflate: typeof args.inflate === "number" ? args.inflate : preset?.inflate,
+        seam: typeof args.seam === "number" ? args.seam : preset?.seam,
+        weld: typeof args.weld === "number" ? args.weld : preset?.weld,
         smoothingSteps: typeof args.smoothingSteps === "number" ? args.smoothingSteps : undefined,
-        bevel: typeof args.bevel === "number" ? args.bevel : undefined,
+        bevel: typeof args.bevel === "number" ? args.bevel : preset?.bevel,
         decimate: typeof args.decimate === "number" ? args.decimate : undefined,
-        palette: Array.isArray(args.palette) ? args.palette.filter((color): color is string => typeof color === "string") : undefined,
+        palette: Array.isArray(args.palette)
+          ? args.palette.filter((color): color is string => typeof color === "string")
+          : preset?.palette,
       });
       if (!built.ok) return { scene, note: built.note, ok: false };
       const count = scene.nodes.length;
       const slot: Vec3 = [((count % 4) - 1.5) * 1.5, 0, Math.floor(count / 4) * 1.5];
       const node: SceneNode = {
         id: nid(),
-        name: cleanName(args.name, `PNG ${mode}`),
+        name: cleanName(args.name, preset?.label ?? `PNG ${mode}`),
         kind: "lowpoly",
         shape: "custom",
         params: {},

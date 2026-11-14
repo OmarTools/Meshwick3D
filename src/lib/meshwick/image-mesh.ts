@@ -33,6 +33,10 @@ export type ImageMeshOptions = {
   erosion?: number;
   /** Balloon inflation exponent, 0.5..4. Higher values pull the peak inward. */
   inflate?: number;
+  /** Balloon only: seam-crinkle strength near the silhouette, 0..1. */
+  seam?: number;
+  /** Balloon only: raise the silhouette into a welded membrane rim, 0..1. */
+  weld?: number;
   /** Height-field relaxation passes, 0..8. Smooth mode defaults to 4. */
   smoothingSteps?: number;
   /** Bevel width as a fraction of one grid cell, 0..0.9. Default 0.35. */
@@ -238,6 +242,8 @@ function heightsFor(
   cellSize: number,
   distance: { distance: Float32Array; max: number },
   inflate: number,
+  seam: number,
+  weld: number,
 ): Float32Array {
   const { solid, lum } = grid;
   const heights = new Float32Array(solid.length);
@@ -252,7 +258,22 @@ function heightsFor(
       heights[i] = thickness * (0.12 + 0.88 * lum[i]);
     } else if (mode === "balloon") {
       const normalized = Math.min(1, distance.distance[i] / distance.max);
-      heights[i] = thickness * (0.05 + 0.95 * Math.pow(normalized, inflate));
+      let height = thickness * (0.05 + 0.95 * Math.pow(normalized, inflate));
+      if (seam > 0) {
+        // A noisy ring just inside the silhouette reads as the stitched seam.
+        const col = i % grid.cols;
+        const row = Math.floor(i / grid.cols);
+        const ring = Math.max(0, 1 - Math.abs(normalized - 0.2) / 0.16);
+        const ripple = 0.5 + 0.5 * Math.sin(col * 2.31 + row * 1.73 + Math.sin(col * 0.61) * 1.9);
+        height += thickness * seam * ring * ripple * 0.22;
+      }
+      if (weld > 0) {
+        // Hold a lip across the outer band so the balloon reads as a welded
+        // membrane even when the source resolution is coarse.
+        const rim = Math.max(0, 1 - normalized / 0.3);
+        height = Math.max(height, thickness * weld * (0.45 + 0.55 * rim));
+      }
+      heights[i] = height;
     } else if (mode === "origami") {
       // Paper folds: luminance gives a shallow relief, and buildOrigami adds the
       // alternating diagonal creases on top.
@@ -954,6 +975,8 @@ export function imageToMesh(dataUrl: string, options: ImageMeshOptions = {}): Im
   const threshold = Math.round(clampNumber(options.threshold, 1, 255, 128));
   const erosion = Math.round(clampNumber(options.erosion, 0, 6, 0));
   const inflate = clampNumber(options.inflate, 0.5, 4, 1.25);
+  const seam = clampNumber(options.seam, 0, 1, 0);
+  const weld = clampNumber(options.weld, 0, 1, 0);
   const smoothingSteps = Math.round(clampNumber(options.smoothingSteps, 0, 8, mode === "smooth" ? 4 : 0));
   const decimateRatio = options.decimate === undefined && mode !== "lowpoly"
     ? null
@@ -986,7 +1009,7 @@ export function imageToMesh(dataUrl: string, options: ImageMeshOptions = {}): Im
 
     const cellSize = size / Math.max(grid.cols, grid.rows);
     const distance = mode === "balloon" ? chamferDistance(grid) : { distance: new Float32Array(grid.solid.length), max: 1 };
-    let heights = heightsFor(grid, mode, thickness, cellSize, distance, inflate);
+    let heights = heightsFor(grid, mode, thickness, cellSize, distance, inflate, seam, weld);
     if (smoothingSteps > 0 && mode !== "voxel" && mode !== "voxel-stack" && mode !== "contour" && mode !== "origami") {
       heights = smoothHeights(grid, heights, smoothingSteps);
     }

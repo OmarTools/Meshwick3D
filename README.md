@@ -12,7 +12,7 @@ Block out, sculpt, rig, animate, validate, and export game-ready meshes — by h
 [![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=111111)](https://react.dev/)
 [![Three.js](https://img.shields.io/badge/Three.js-r186-000000?logo=three.js&logoColor=white)](https://threejs.org/)
 [![MCP](https://img.shields.io/badge/MCP-streamable_HTTP-6B4FBB)](https://modelcontextprotocol.io/)
-[![Tests](https://img.shields.io/badge/tests-246_passing-2EA043)](#quality)
+[![Tests](https://img.shields.io/badge/tests-250_passing-2EA043)](#quality)
 
 [Features](#what-ships) · [Architecture](#architecture) · [MCP quick start](#mcp-quick-start) · [Run locally](#run-locally) · [Roadmap](ROADMAP.md)
 
@@ -37,7 +37,7 @@ It is not a wrapper around a hosted 3D generator. The modeling, CSG, validation,
 | **Geometry** | Custom procedural mesh pipeline + Manifold-3D WASM for exact CSG |
 | **Exports** | GLB (including skinning and LOD), OBJ, STL, scene JSON |
 | **Storage** | Browser autosave, local project store, optional PostgreSQL |
-| **Quality** | Typecheck, ESLint, **187** Node tests, **59** TypeScript tests, production build |
+| **Quality** | Typecheck, ESLint, **191** Node tests, **59** TypeScript tests, production build |
 
 ## What ships
 
@@ -45,6 +45,7 @@ It is not a wrapper around a hosted 3D generator. The modeling, CSG, validation,
 |---|---|
 | **Modeling** | Primitives, kits, lathes, extrusions, low-poly generators, image-to-3D, procedural scatter/path tools |
 | **Sculpting** | In-place subdivide, smooth, inflate, bend, taper, twist, spherify, crumple, melt (with optional resolidify), hammer (with shard spray), solidify, and PNG alpha-mask pinning |
+| **Image to 3D** | Ten silhouette modes, including balloon inflation with seam crinkles and a welded membrane rim, plus five ready-made PNG presets |
 | **Rigging** | Auto-weighted 2–12 bone chains, pose editing, weight heatmap, skinned GLB export |
 | **Animation** | Transform and material keyframes, timeline playback, glTF animation export |
 | **Look development** | PBR materials, procedural textures, game shaders, emissive/opacity controls, texture baking |
@@ -158,7 +159,7 @@ A typical agent loop:
 |---|---|
 | `npm run typecheck` | Passes |
 | `npm run lint` | Passes |
-| `npm run test:meshwick` (Node suites) | **187 / 187** |
+| `npm run test:meshwick` (Node suites) | **191 / 191** |
 | `npm run test:meshwick` (TypeScript suites) | **59 / 59** |
 | `npm run build` | Passes, including the WASM bundle |
 

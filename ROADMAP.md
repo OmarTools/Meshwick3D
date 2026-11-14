@@ -108,8 +108,9 @@ relief, voxel, voxel-stack, contour, lowpoly, times flags.
 
 - [x] `circuit` procedural texture — ported from the polyforge archive; the
       design also ships as a shader
-- [ ] Balloon seam crinkles and membrane weld from the aethersculpt
-      `balloonMesh` (a seam ring along the silhouette with noise along it)
+- [x] Balloon seam crinkles and membrane weld — `seam` adds a noisy ring
+      just inside the silhouette; `weld` raises a thin rim so the balloon reads
+      as a welded membrane
 - [x] Optional emission and opacity fields on the material schema — ported
       from polyforge's material model
 
@@ -182,9 +183,11 @@ relief, voxel, voxel-stack, contour, lowpoly, times flags.
 
 ### Content
 
-- [ ] Aethersculpt's five image-driven presets (Cyber AstroBot, Kawaii Dino,
+- [x] Aethersculpt's five image-driven presets (Cyber AstroBot, Kawaii Dino,
       Retro 8-Bit Knight, Imperial Phoenix Medallion, Mylar Star Balloon) as
-      `meshwick_png_3d` templates once the contour and bevel modes land
+      self-contained `meshwick_png_3d` templates. The source art was not in the
+      archive, so the bundled PNGs are procedural template art tuned to each
+      silhouette.
 
 ## Archive reference
 

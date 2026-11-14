@@ -34,6 +34,7 @@ import { ASSET_BYTES_LIMIT, ASSET_LIMIT, assetFromScene, assetLibraryBytes, inst
 import { useAssetLibrary } from "@/lib/meshwick/asset-store";
 import { localBox } from "@/lib/meshwick/bounds";
 import { applyBooleanTool, applyTool } from "@/lib/meshwick/ops";
+import { IMAGE_PRESET_SPECS } from "@/lib/meshwick/image-presets";
 import { planAsset } from "@/lib/meshwick/plan-asset";
 import { localPlan, normalizeModelPlan } from "@/lib/meshwick/planner";
 import { withPivot } from "@/lib/meshwick/pivot";
@@ -181,6 +182,8 @@ export function Studio() {
   const [imageSmoothing, setImageSmoothing] = useState(4);
   const [imageBevel, setImageBevel] = useState(0.35);
   const [imageInflate, setImageInflate] = useState(1.25);
+  const [imageSeam, setImageSeam] = useState(0);
+  const [imageWeld, setImageWeld] = useState(0);
   const [imageDecimate, setImageDecimate] = useState(0.35);
   const [imagePalette, setImagePalette] = useState("");
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
@@ -470,7 +473,11 @@ export function Studio() {
     const args: Record<string, unknown> = { image: dataUrl, mode: imageMode, name };
     if (imageMode === "smooth") args.smoothingSteps = imageSmoothing;
     if (imageMode === "bevel") args.bevel = imageBevel;
-    if (imageMode === "balloon") args.inflate = imageInflate;
+    if (imageMode === "balloon") {
+      args.inflate = imageInflate;
+      if (imageSeam > 0) args.seam = imageSeam;
+      if (imageWeld > 0) args.weld = imageWeld;
+    }
     if (imageMode === "lowpoly") args.decimate = imageDecimate;
     const palette = imagePalette.split(/[\s,]+/).filter(Boolean);
     if (palette.length) args.palette = palette;
@@ -935,6 +942,11 @@ export function Studio() {
                   items={[{ id: "soldier", label: "soldier" }]}
                   onPick={() => addCall({ tool: "meshwick_add_character", arguments: { preset: "soldier" } })}
                 />
+                <Shelf
+                  title="Image presets"
+                  items={IMAGE_PRESET_SPECS.map(({ id, label }) => ({ id, label }))}
+                  onPick={(id) => addCall({ tool: "meshwick_png_3d", arguments: { preset: id } })}
+                />
                 <p className="kicker">Image to 3D</p>
                 <div className="row-actions">
                   <select
@@ -988,17 +1000,41 @@ export function Studio() {
                     </label>
                   ) : null}
                   {imageMode === "balloon" ? (
-                    <label className="field">
-                      Balloon power
-                      <input
-                        type="number"
-                        min={0.5}
-                        max={4}
-                        step={0.05}
-                        value={imageInflate}
-                        onChange={(event) => setImageInflate(Number(event.target.value))}
-                      />
-                    </label>
+                    <>
+                      <label className="field">
+                        Balloon power
+                        <input
+                          type="number"
+                          min={0.5}
+                          max={4}
+                          step={0.05}
+                          value={imageInflate}
+                          onChange={(event) => setImageInflate(Number(event.target.value))}
+                        />
+                      </label>
+                      <label className="field">
+                        Seam crinkles
+                        <input
+                          type="number"
+                          min={0}
+                          max={1}
+                          step={0.05}
+                          value={imageSeam}
+                          onChange={(event) => setImageSeam(Number(event.target.value))}
+                        />
+                      </label>
+                      <label className="field">
+                        Membrane weld
+                        <input
+                          type="number"
+                          min={0}
+                          max={1}
+                          step={0.05}
+                          value={imageWeld}
+                          onChange={(event) => setImageWeld(Number(event.target.value))}
+                        />
+                      </label>
+                    </>
                   ) : null}
                   {imageMode === "lowpoly" ? (
                     <label className="field">
