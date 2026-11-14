@@ -430,7 +430,7 @@ test("is idempotent", () => {
 });
 
 test("uses the app name in the injected title tag", () => {
-  const out = injectGrokPwaHead("<html><head></head></html>", { appName: "Wild Race" });
+  const out = injectGrokPwaHead("<html><head></head></html>", { appName: "Wild Race", site: {} });
   assert.match(out, /apple-mobile-web-app-title" content="Wild Race"/);
 });
 
@@ -484,14 +484,14 @@ test("strips install params from the app link", () => {
 });
 
 test("names the install page from host slug", () => {
-  assert.equal(appNameFromHost("localhost:8080"), "Grok App");
-  assert.equal(appNameFromHost("172.17.154.217:8080"), "Grok App");
+  assert.equal(appNameFromHost("localhost:8080"), "Meshwick");
+  assert.equal(appNameFromHost("172.17.154.217:8080"), "Meshwick");
   assert.equal(appNameFromHost("wild-race.grok.me"), "Wild Race");
 });
 
 test("rejects hosts that are not plain slugs", () => {
-  assert.equal(appNameFromHost("<script>alert(1)</script>"), "Grok App");
-  assert.equal(appNameFromHost('"><img src=x onerror=1>.grok.me'), "Grok App");
+  assert.equal(appNameFromHost("<script>alert(1)</script>"), "Meshwick");
+  assert.equal(appNameFromHost('"><img src=x onerror=1>.grok.me'), "Meshwick");
 });
 
 test("renders install page markup", () => {
@@ -513,6 +513,11 @@ test("renders the manifest with the per-app name", () => {
   assert.equal(manifest.name, "Wild Race");
   assert.equal(manifest.short_name, "Wild Race");
   assert.equal(manifest.icons[0].src, "/__grok/icon-180.png");
+  assert.deepEqual(
+    manifest.icons.map((icon) => icon.sizes),
+    ["180x180", "192x192", "512x512"],
+  );
+  assert.match(manifest.description, /AI-native browser 3D asset studio/);
 });
 
 // Tripwires: the deployed-app path only works if Nitro scans server/ — an
@@ -529,7 +534,9 @@ test("nitro middleware and its bundled assets exist", () => {
   assert.match(middleware, /install-page\.html\?raw/);
   assert.match(middleware, /virtual:grok-og-identity/);
   readFileSync(join(TEMPLATE_ROOT, "scripts/install-page.html"));
-  readFileSync(join(TEMPLATE_ROOT, "public/__grok/icon-180.png"));
+  for (const icon of ["icon-180.png", "icon-192.png", "icon-512.png"]) {
+    readFileSync(join(TEMPLATE_ROOT, "public/__grok", icon));
+  }
   readFileSync(join(TEMPLATE_ROOT, "public/__grok/install/styles.css"));
 });
 
