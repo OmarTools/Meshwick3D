@@ -74,7 +74,9 @@ import {
   type Vec3,
 } from "./types";
 
-export type ApplyResult = { scene: SceneDoc; note: string; ok?: boolean };
+export type ComposeStep = { tool: string; note: string; created: string[] };
+
+export type ApplyResult = { scene: SceneDoc; note: string; ok?: boolean; steps?: ComposeStep[] };
 
 function nid(): string {
   return `n${Math.random().toString(36).slice(2, 8)}`;
@@ -476,7 +478,7 @@ function addHammerSpray(
 export async function applyBooleanTool(
   scene: SceneDoc,
   args: Record<string, unknown>,
-): Promise<{ scene: SceneDoc; note: string; ok?: boolean }> {
+): Promise<ApplyResult> {
   const engine = args.engine === "bsp" ? "bsp" : args.engine === "manifold" ? "manifold" : "auto";
   if (engine === "bsp") return applyTool(scene, "meshwick_boolean", args);
   if (!isBooleanOp(args.op)) return { scene, note: "meshwick_boolean op must be union, subtract, or intersect", ok: false };
@@ -1944,26 +1946,45 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
     }
     case "meshwick_compose": {
       if (depth > 0) return { scene, note: "nested compose ignored", ok: false };
-      const next = args.replace === true ? { ...scene, nodes: [], lights: [], groups: [], animation: defaultAnimation(), lods: [], rigs: [] } : scene;
       const ops = Array.isArray(args.operations) ? args.operations.slice(0, 24) : [];
+      if (!ops.length) return { scene, note: "no operations; scene unchanged", ok: false };
+
+      // Compose is a transaction: build from a replacement copy, but keep the
+      // caller's scene untouched until every step succeeds. A failed step must
+      // not leak a partial build into the session.
+      const next = args.replace === true ? { ...scene, nodes: [], lights: [], groups: [], animation: defaultAnimation(), lods: [], rigs: [] } : scene;
       const notes: string[] = [];
-      const failures: string[] = [];
+      const steps: ComposeStep[] = [];
       let current = next;
-      for (const raw of ops) {
-        const call: ToolCall | null = coerceCall(raw);
-        if (!call || call.tool === "meshwick_compose") continue;
+
+      for (let index = 0; index < ops.length; index += 1) {
+        const call: ToolCall | null = coerceCall(ops[index]);
+        if (!call) {
+          return { scene, note: `compose rolled back at step ${index + 1}/${ops.length}: invalid operation`, ok: false };
+        }
+        if (call.tool === "meshwick_compose") {
+          return { scene, note: `compose rolled back at step ${index + 1}/${ops.length}: nested compose is not allowed`, ok: false };
+        }
+        const before = new Set(current.nodes.map((node) => node.id));
         const result = applyTool(current, call.tool, call.arguments, depth + 1);
+        const created = result.scene.nodes.filter((node) => !before.has(node.id)).map((node) => node.id);
+        if (result.ok === false) {
+          return {
+            scene,
+            note: `compose rolled back at step ${index + 1}/${ops.length}: ${result.note}`,
+            ok: false,
+          };
+        }
         current = result.scene;
         notes.push(result.note);
-        if (result.ok === false) failures.push(result.note);
+        steps.push({ tool: call.tool, note: result.note, created });
       }
+
       if (typeof args.name === "string" && args.name.trim()) {
         current = { ...current, name: cleanName(args.name, current.name) };
       }
-      if (!ops.length) return { scene: current, note: "no operations", ok: false };
       const summary = notes.filter(Boolean).slice(0, 8).join("; ");
-      const suffix = failures.length ? ` — failed: ${failures.slice(0, 4).join("; ")}` : "";
-      return { scene: current, note: (summary || `composed ${ops.length}`) + suffix, ok: failures.length === 0 };
+      return { scene: current, note: summary || `composed ${ops.length}`, ok: true, steps };
     }
     case "meshwick_screenshot":
     case "meshwick_turntable":

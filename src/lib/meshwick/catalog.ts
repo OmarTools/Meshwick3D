@@ -879,7 +879,7 @@ const RAW_TOOLS: ToolSpec[] = [
   },
   {
     name: "meshwick_compose",
-    description: "Apply up to 24 tool calls in order. Pass scene to stay stateless. Set replace true to clear first. Do not put screenshots or project save/load inside compose.",
+    description: "Apply up to 24 tool calls in order as one transaction. If any step fails, the scene is restored and nothing is committed. Pass scene to stay stateless. Set replace true to clear first only when the whole batch succeeds. Do not put screenshots or project save/load inside compose.",
     inputSchema: {
       type: "object",
       properties: {

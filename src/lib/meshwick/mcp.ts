@@ -382,7 +382,9 @@ async function dispatch(msg: Rpc, session: SceneDoc | null, sessionId: string | 
       // by default instead of being reverted by the tab's next push.
       const readOnly = READ_ONLY_TOOL_NAMES.has(name);
       const changes = !readOnly && result.ok !== false;
-      return { scene: result.scene, body: withNote(toolResult(result.scene, result.note, result.ok === false), sessionNote), look: !readOnly, mutates: changes };
+      const body = withNote(toolResult(result.scene, result.note, result.ok === false), sessionNote);
+      if (result.steps) (body.structuredContent as Record<string, unknown>).compose = result.steps;
+      return { scene: result.scene, body, look: !readOnly, mutates: changes };
     } catch (error) {
       const reason = error instanceof Error ? error.message : "unexpected error";
       return { scene: session, body: toolResult(session ?? defaultScene(), `${name} failed: ${reason}`, true) };

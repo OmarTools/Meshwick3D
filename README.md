@@ -37,7 +37,7 @@ It is not a wrapper around a hosted 3D generator. The modeling, CSG, validation,
 | **Geometry** | Custom procedural mesh pipeline + Manifold-3D WASM for exact CSG |
 | **Exports** | GLB (including skinning and LOD), OBJ, STL, scene JSON |
 | **Storage** | Browser autosave, local project store, optional PostgreSQL |
-| **Quality** | Typecheck, ESLint, **191** Node tests, **59** TypeScript tests, production build |
+| **Quality** | Typecheck, ESLint, **192** Node tests, **59** TypeScript tests, production build |
 
 ## What ships
 
@@ -159,7 +159,7 @@ A typical agent loop:
 |---|---|
 | `npm run typecheck` | Passes |
 | `npm run lint` | Passes |
-| `npm run test:meshwick` (Node suites) | **191 / 191** |
+| `npm run test:meshwick` (Node suites) | **192 / 192** |
 | `npm run test:meshwick` (TypeScript suites) | **59 / 59** |
 | `npm run build` | Passes, including the WASM bundle |
 

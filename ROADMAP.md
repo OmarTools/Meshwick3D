@@ -70,12 +70,44 @@ queued items are the remaining planned slices.
 - [x] **Image-driven edits** — `meshwick_displace` pushes a mesh along normals or Y
       from a PNG height field, and `meshwick_palette` snaps vertex colours to a hex
       palette with optional dither; both keep vertex order, so rigs survive
+- [x] **Transactional compose** — `meshwick_compose` commits all steps or none,
+      returns created ids, and no longer leaks a partial batch into an MCP
+      session
 
 ## Next
 
 Ordered roughly by quality gained per unit of work. Sub-items are the details
 worth remembering; source archives for the image work sit in
 `~/Downloads/tools` (aethersculpt-3d, polyforge-3d).
+
+### Atelier Foundry workflow pass
+
+A separate React/Express modeler reviewed as a reference, not merged. Its useful
+overlap is workflow: transactional batches, agent call history, CAD profile
+drawing, face-level assembly checks, and texture-map export.
+
+- [x] Atomic `meshwick_compose` — all steps commit together; any failed or
+      invalid step restores the input scene; `replace` does not clear on an
+      empty batch; successful calls return per-step notes and created node ids.
+- [ ] Agent activity log — record tool, args, status, duration, summary, and a
+      bounded snapshot/diff per mutating call; let the Wire pane revert a call.
+      Do not retain 80 full scene clones; Meshwick scenes can embed images.
+- [ ] CAD profile sketcher — draw and drag lathe and extrude profiles, edit
+      holes, bevel, and segments, apply as new or update selected in place, and
+      expose the profile to MCP. Start with lathe, then extrude.
+- [ ] Inspector geometry controls — expose existing primitive width, height,
+      radius, bevel, and segment params; add an in-place geometry update tool.
+- [ ] Assembly QA — snap a node flush to a target face, report floating parts
+      and overlapping world boxes, and include per-node bounds and triangle
+      counts in the scene summary. Improve on Atelier's AABB-only math.
+- [ ] Texture Lab — export albedo, tangent-space normal, and packed
+      metallic-roughness maps; then optionally wire normal and roughness into
+      the material schema and GLB export.
+- [ ] Asset thumbnails — capture a small viewport thumbnail when saving a
+      prefab, with a byte cap inside the existing asset library budget.
+- [ ] Optional: pixel texture painter, arbitrary-axis ring arrays, and extra
+      MCP prompts. Skip Atelier's single-global-scene server, open CORS, and
+      16/32-only pixel UI.
 
 ### Image to model — `meshwick_png_3d`
 

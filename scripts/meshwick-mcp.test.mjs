@@ -277,6 +277,70 @@ describe("Meshwick live sync", () => {
     assert.equal(final.scene.groups.length, 0, "ungroup survived the tab's next push");
   });
 
+  it("commits compose as one transaction and rolls back every step on failure", async () => {
+    const agent = client("meshwick_compose_atomic1");
+    const seeded = await agent.tool("meshwick_compose", {
+      name: "Keep me",
+      operations: [{ tool: "meshwick_add_primitive", arguments: { shape: "box", name: "keeper" } }],
+    });
+    assert.notEqual(seeded.isError, true, seeded.content[0].text);
+    const before = sceneOf(seeded);
+    assert.equal(before.name, "Keep me");
+    assert.equal(before.nodes.length, 1);
+
+    const failed = await agent.tool("meshwick_compose", {
+      replace: true,
+      name: "must not stick",
+      operations: [
+        { tool: "meshwick_set_environment", arguments: { environment: "night" } },
+        { tool: "meshwick_add_primitive", arguments: { shape: "sphere", name: "doomed" } },
+        { tool: "meshwick_boolean", arguments: { op: "union", a: "missing-a", b: "missing-b" } },
+      ],
+    });
+    assert.equal(failed.isError, true);
+    assert.match(failed.content[0].text, /rolled back at step 3/);
+    assert.deepEqual(sceneOf(failed), before, "the failed response returns the untouched scene");
+
+    const afterFailure = sceneOf(await agent.tool("meshwick_get_scene"));
+    assert.deepEqual(afterFailure.nodes, before.nodes, "no partial nodes survive");
+    assert.equal(afterFailure.name, before.name, "the name is not partially applied");
+    assert.equal(afterFailure.environment, before.environment, "environment changes roll back too");
+
+    const empty = await agent.tool("meshwick_compose", { replace: true, operations: [] });
+    assert.equal(empty.isError, true);
+    assert.equal(sceneOf(empty).nodes.length, 1, "an empty replace does not clear the scene");
+
+    const invalid = await agent.tool("meshwick_compose", {
+      operations: [
+        { tool: "meshwick_add_primitive", arguments: { shape: "box", name: "also-doomed" } },
+        {},
+      ],
+    });
+    assert.equal(invalid.isError, true);
+    assert.match(invalid.content[0].text, /step 2.*invalid operation/i);
+    assert.deepEqual(sceneOf(await agent.tool("meshwick_get_scene")).nodes, before.nodes);
+
+    const success = await agent.tool("meshwick_compose", {
+      replace: true,
+      name: "Fresh",
+      operations: [
+        { tool: "meshwick_set_environment", arguments: { environment: "night" } },
+        { tool: "meshwick_add_primitive", arguments: { shape: "cylinder", name: "only" } },
+      ],
+    });
+    assert.notEqual(success.isError, true, success.content[0].text);
+    const fresh = sceneOf(success);
+    assert.equal(fresh.name, "Fresh");
+    assert.equal(fresh.environment, "night");
+    assert.equal(fresh.nodes.length, 1, "replace commits only after every step succeeds");
+    assert.equal(fresh.nodes[0].name, "only");
+    assert.deepEqual(
+      success.structuredContent.compose.map((step) => step.tool),
+      ["meshwick_set_environment", "meshwick_add_primitive"],
+    );
+    assert.deepEqual(success.structuredContent.compose[1].created, [fresh.nodes[0].id]);
+  });
+
   it("does not bump the revision for read-only tools", async () => {
     const agent = client("meshwick_sync_readonly1");
     await agent.tool("meshwick_add_primitive", { shape: "box" });
