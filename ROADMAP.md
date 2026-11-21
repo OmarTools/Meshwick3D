@@ -95,8 +95,10 @@ drawing, face-level assembly checks, and texture-map export.
 - [ ] CAD profile sketcher — draw and drag lathe and extrude profiles, edit
       holes, bevel, and segments, apply as new or update selected in place, and
       expose the profile to MCP. Start with lathe, then extrude.
-- [ ] Inspector geometry controls — expose existing primitive width, height,
-      radius, bevel, and segment params; add an in-place geometry update tool.
+- [x] Inspector geometry controls — expose the dimensions each primitive
+      actually renders with (width/height/depth, radius, top/base radius,
+      inner/tube, and capsule length) and add `meshwick_update_geometry` for
+      in-place edits. Tessellation stays fixed per primitive for now.
 - [ ] Assembly QA — snap a node flush to a target face, report floating parts
       and overlapping world boxes, and include per-node bounds and triangle
       counts in the scene summary. Improve on Atelier's AABB-only math.

@@ -44,7 +44,7 @@ import type { ProjectSummary } from "@/lib/meshwick/projects";
 import { describeScene, estimateTris, material, MAX_IMAGE_SOURCE, MAX_LOD_LEVELS, MAX_RIG_BONES, MAX_RIGS, mergeMaterial, sanitizeScene, NODE_CAP, type AnimationProperty, type CameraDoc, type EnvironmentId, type KitId, type MaterialSpec, type Primitive, type RecipeId, type SceneDoc, type SceneLod, type SceneNode, type SceneRig, type TextureKind, type ToolCall, type Vec3 } from "@/lib/meshwick/types";
 import { deepestGroupForNodes, findLodForNode, groupNodeIds, nodeGroup, type SceneGroup } from "@/lib/meshwick/types";
 import { IMAGE_MODES, type ImageMode } from "@/lib/meshwick/image-mesh";
-import { EXTRUDES, KITS, LATHES, PRIMITIVES, TEXTURES } from "@/lib/meshwick/types";
+import { defaultParams, EXTRUDES, KITS, LATHES, PRIMITIVE_MAX, PRIMITIVE_MIN, PRIMITIVE_PARAM_KEYS, PRIMITIVES, TEXTURES } from "@/lib/meshwick/types";
 import { LOWPOLY, type LowpolyId } from "@/lib/meshwick/lowpoly";
 import { patchVec, selectedNode, useMeshwick, type Gizmo, type WeightPreview } from "@/lib/meshwick/store";
 import { bakeNodeTexture } from "./bake-texture";
@@ -53,6 +53,18 @@ import { exportGlb, exportJson, exportObj, exportStl, slugName } from "./export-
 import { useAssetLibrarySync } from "./use-asset-sync";
 
 type Panel = "library" | "tree" | "inspect" | "agent";
+
+const PRIMITIVE_PARAM_LABELS: Record<string, string> = {
+  width: "Width",
+  height: "Height",
+  depth: "Depth",
+  radius: "Radius",
+  radiusTop: "Top radius",
+  radiusBottom: "Base radius",
+  inner: "Inner radius",
+  tube: "Tube radius",
+  length: "Length",
+};
 
 const LAYOUTS: { id: RecipeId; label: string }[] = [
   { id: "desert_camp", label: "Desert camp" },
@@ -1855,6 +1867,40 @@ function SculptPanel({ node }: { node: SceneNode }) {
   );
 }
 
+function PrimitiveGeometryPanel({ node }: { node: SceneNode }) {
+  const defaults = defaultParams(node.shape as Primitive, 1);
+  const keys = PRIMITIVE_PARAM_KEYS[node.shape as Primitive] ?? [];
+  if (!keys.length) return null;
+  const setDimension = (key: string, raw: string) => {
+    if (raw === "") return;
+    const value = Number(raw);
+    if (!Number.isFinite(value)) return;
+    useMeshwick.getState().patchNode(node.id, (current) => {
+      const params = { ...current.params, [key]: Math.min(PRIMITIVE_MAX, Math.max(PRIMITIVE_MIN, value)) };
+      if (current.shape === "ring") params.inner = Math.min(params.inner ?? 0.3, (params.radius ?? 0.45) * 0.95);
+      return { ...current, params };
+    }, true);
+  };
+  return (
+    <fieldset className="vecs">
+      <legend>Geometry</legend>
+      {keys.map((key) => (
+        <label key={key}>
+          {PRIMITIVE_PARAM_LABELS[key] ?? key}
+          <input
+            type="number"
+            min={PRIMITIVE_MIN}
+            max={PRIMITIVE_MAX}
+            step={0.05}
+            value={Number((node.params[key] ?? defaults[key] ?? 0.5).toFixed(3))}
+            onChange={(event) => setDimension(key, event.target.value)}
+          />
+        </label>
+      ))}
+    </fieldset>
+  );
+}
+
 function Inspector({ node }: { node: SceneNode }) {
   const scene = useMeshwick((state) => state.scene);
   const pivotPick = useMeshwick((state) => state.pivotPick);
@@ -1971,6 +2017,7 @@ function Inspector({ node }: { node: SceneNode }) {
           setPivot(next);
         }}
       />
+      {node.kind === "primitive" && <PrimitiveGeometryPanel node={node} />}
       <div className="row-actions">
         <button type="button" className={pivotPick ? "btn btn-primary" : "btn"} onClick={() => setPivotPick(!pivotPick)}>
           <Crosshair /> {pivotPick ? "Click the mesh…" : "Pick pivot"}

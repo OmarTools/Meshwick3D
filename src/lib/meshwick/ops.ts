@@ -57,6 +57,9 @@ import {
   isRecipe,
   material,
   mergeMaterial,
+  PRIMITIVE_MAX,
+  PRIMITIVE_MIN,
+  PRIMITIVE_PARAM_KEYS,
   normalizeLods,
   sanitizeScene,
   vec3,
@@ -169,10 +172,40 @@ function withDims(shape: Primitive, args: Record<string, unknown>): Record<strin
   }
   for (const key of Object.keys(params)) {
     const n = params[key];
-    if (n !== undefined) params[key] = Math.min(24, Math.max(0.02, n));
+    if (n !== undefined) params[key] = Math.min(PRIMITIVE_MAX, Math.max(PRIMITIVE_MIN, n));
   }
   if (shape === "ring") params.inner = Math.min(params.inner ?? 0.3, (params.radius ?? 0.45) * 0.95);
   return params;
+}
+
+type PrimitiveGeometryUpdate = { params: Record<string, number> } | { error: string };
+
+/** Merge only the dimensions the primitive actually uses, clamped to the same range as creation. */
+function primitiveGeometry(
+  shape: Primitive,
+  current: Record<string, number>,
+  args: Record<string, unknown>,
+): PrimitiveGeometryUpdate {
+  const allowed = PRIMITIVE_PARAM_KEYS[shape];
+  const next = { ...current };
+  let changed = false;
+  for (const [key, raw] of Object.entries(args)) {
+    if (key === "id" || key === "scene" || key === "session") continue;
+    const radiusAlias = shape === "cylinder" && key === "radius";
+    if (!allowed.includes(key) && !radiusAlias) return { error: key + " is not a " + shape + " parameter" };
+    if (typeof raw !== "number" || !Number.isFinite(raw)) return { error: key + " must be a finite number" };
+    const value = Math.min(PRIMITIVE_MAX, Math.max(PRIMITIVE_MIN, raw));
+    if (radiusAlias) {
+      next.radiusTop = value;
+      next.radiusBottom = value;
+    } else {
+      next[key] = value;
+    }
+    changed = true;
+  }
+  if (!changed) return { error: "pass at least one geometry parameter" };
+  if (shape === "ring") next.inner = Math.min(next.inner ?? 0.3, (next.radius ?? 0.45) * 0.95);
+  return { params: next };
 }
 
 function place(args: Record<string, unknown>, fallback: Vec3): Vec3 {
@@ -1396,6 +1429,18 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
           scale: vec3(args.scale, -30, 30) ?? current.scale,
         })),
         note: `moved ${node.name}`,
+      };
+    }
+    case "meshwick_update_geometry": {
+      const node = find(scene, args.id);
+      if (!node) return { scene, note: "node not found", ok: false };
+      if (node.kind !== "primitive") return { scene, note: node.kind + " geometry is not editable here", ok: false };
+      const result = primitiveGeometry(node.shape as Primitive, node.params, args);
+      if ("error" in result) return { scene, note: result.error, ok: false };
+      const changed = Object.keys(args).filter((key) => !["id", "scene", "session"].includes(key));
+      return {
+        scene: mapNode(scene, node.id, (current) => ({ ...current, params: result.params })),
+        note: "geometry " + node.name + " (" + changed.join(", ") + ")",
       };
     }
     case "meshwick_set_pivot": {

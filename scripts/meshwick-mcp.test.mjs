@@ -341,6 +341,46 @@ describe("Meshwick live sync", () => {
     assert.deepEqual(success.structuredContent.compose[1].created, [fresh.nodes[0].id]);
   });
 
+  it("updates primitive dimensions in place and rejects unsupported geometry", async () => {
+    const agent = client("meshwick_geometry_update1");
+    const added = await agent.tool("meshwick_add_primitive", { shape: "box", width: 1, height: 1, depth: 1 });
+    assert.notEqual(added.isError, true, added.content[0].text);
+    const original = sceneOf(added).nodes[0];
+
+    const updated = await agent.tool("meshwick_update_geometry", {
+      id: original.id,
+      width: 2.5,
+      height: 0.5,
+      depth: 3,
+    });
+    assert.notEqual(updated.isError, true, updated.content[0].text);
+    const resized = sceneOf(updated).nodes[0];
+    assert.deepEqual(resized.params, { width: 2.5, height: 0.5, depth: 3 });
+    assert.deepEqual(resized.position, original.position, "geometry updates keep the node transform");
+
+    const sphere = await agent.tool("meshwick_add_primitive", { shape: "sphere" });
+    const sphereId = sceneOf(sphere).nodes.find((node) => node.shape === "sphere").id;
+    const wrong = await agent.tool("meshwick_update_geometry", { id: sphereId, width: 2 });
+    assert.equal(wrong.isError, true);
+    assert.match(wrong.content[0].text, /width is not a sphere parameter/);
+
+    const noParams = await agent.tool("meshwick_update_geometry", { id: original.id });
+    assert.equal(noParams.isError, true);
+
+    const clamped = await agent.tool("meshwick_update_geometry", { id: original.id, width: 100 });
+    assert.equal(sceneOf(clamped).nodes.find((node) => node.id === original.id).params.width, 24);
+
+    const lathe = await agent.tool("meshwick_add_lathe", { preset: "vase" });
+    const latheId = sceneOf(lathe).nodes.find((node) => node.kind === "lathe").id;
+    const unsupported = await agent.tool("meshwick_update_geometry", { id: latheId, radius: 1 });
+    assert.equal(unsupported.isError, true);
+    assert.match(unsupported.content[0].text, /lathe geometry is not editable/);
+
+    const missing = await agent.tool("meshwick_update_geometry", { id: "missing-node", width: 1 });
+    assert.equal(missing.isError, true);
+    assert.equal(missing.content[0].text, "node not found");
+  });
+
   it("does not bump the revision for read-only tools", async () => {
     const agent = client("meshwick_sync_readonly1");
     await agent.tool("meshwick_add_primitive", { shape: "box" });

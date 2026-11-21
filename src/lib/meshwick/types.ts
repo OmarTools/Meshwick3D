@@ -563,6 +563,23 @@ export function defaultParams(shape: Primitive, size = 1): Record<string, number
   }
 }
 
+/** Dimensions each primitive actually renders with. */
+export const PRIMITIVE_PARAM_KEYS: Record<Primitive, readonly string[]> = {
+  box: ["width", "height", "depth"],
+  sphere: ["radius"],
+  cylinder: ["radiusTop", "radiusBottom", "height"],
+  cone: ["radius", "height"],
+  torus: ["radius", "tube"],
+  plane: ["width", "depth"],
+  capsule: ["radius", "length"],
+  icosa: ["radius"],
+  ring: ["radius", "inner"],
+  dodeca: ["radius"],
+};
+
+export const PRIMITIVE_MIN = 0.02;
+export const PRIMITIVE_MAX = 24;
+
 export function vec2(value: unknown, min: number, max: number): [number, number] | null {
   if (!Array.isArray(value) || value.length < 2) return null;
   const nums = value.slice(0, 2).map((n) => Number(n));

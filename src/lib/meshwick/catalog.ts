@@ -589,6 +589,27 @@ const RAW_TOOLS: ToolSpec[] = [
     inputSchema: { type: "object", properties: { id: { type: "string" }, position: vec, rotation: vec, scale: vec }, required: ["id"] },
   },
   {
+    name: "meshwick_update_geometry",
+    description:
+      "Resize an existing primitive in place without moving it. Pass only dimensions its shape uses: box/plane width, height, depth; sphere/icosa/dodeca and ring radius; cylinder radiusTop, radiusBottom, height (radius sets both); cone radius, height; torus radius, tube; capsule radius, length. Ring inner stays below radius. Values clamp to 0.02-24 meters. Kits, lathes, extrudes, lowpoly meshes, and imported models are rejected.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "string" },
+        width: { type: "number", minimum: 0.02, maximum: 24 },
+        height: { type: "number", minimum: 0.02, maximum: 24 },
+        depth: { type: "number", minimum: 0.02, maximum: 24 },
+        radius: { type: "number", minimum: 0.02, maximum: 24, description: "Cylinder alias sets both top and base radius." },
+        radiusTop: { type: "number", minimum: 0.02, maximum: 24 },
+        radiusBottom: { type: "number", minimum: 0.02, maximum: 24 },
+        inner: { type: "number", minimum: 0.02, maximum: 24, description: "Ring inner radius." },
+        tube: { type: "number", minimum: 0.02, maximum: 24, description: "Torus tube radius." },
+        length: { type: "number", minimum: 0.02, maximum: 24, description: "Capsule length." },
+      },
+      required: ["id"],
+    },
+  },
+  {
     name: "meshwick_animate",
     description:
       "Set a keyframe on a node at a time in seconds. Transform properties are position, rotation (degrees), and scale; color and opacity animate the material. The value defaults to the node's current value. Transform tracks export to glTF; color and opacity preview in Meshwick. Set duration to change the clip length.",
@@ -1021,6 +1042,7 @@ const IDEMPOTENT_TOOL_NAMES: ReadonlySet<string> = new Set([
   "meshwick_clear",
   "meshwick_set_environment",
   "meshwick_set_transform",
+  "meshwick_update_geometry",
   "meshwick_set_pivot",
   "meshwick_set_material",
   "meshwick_set_shader",
@@ -1055,6 +1077,7 @@ export const SERVER_INSTRUCTIONS = [
   "Meshwick is a browser 3D blockout studio. Tools build a scene document of kits, lowpoly meshes, primitives, lathes, extrudes, PBR materials, procedural textures, and game shaders.",
   "Y is up. Units are meters. Node position is the base center on the ground (y=0). Keep layouts inside x/z -6..6 and prefer yaw-only rotation.",
   "Prefer meshwick_add_lowpoly when the brief asks for lowpoly or faceted models, meshwick_add_kit for quick props, and meshwick_recipe for a whole layout. Use meshwick_repeat for rows, grids, and rings and meshwick_ground to settle a blockout on y=0. Groups are nested logical assemblies: meshwick_group makes one, optionally under a parent, and a selected subset inside a group becomes a child assembly; meshwick_transform_nodes moves, rotates, or scales a whole subtree as a unit, and meshwick_ungroup dissolves one group while promoting its children. Mutations update the session; when the URL carries ?session=<id> from the Meshwick Wire pane, edits appear in the open studio live. Otherwise pass arguments.scene on every mutating call so it is stateless; structuredContent.scene is the next document.",
+  "Use meshwick_update_geometry to resize a primitive in place; it updates width/height/depth/radius/top/base/inner/tube/length without moving the node.",
   "Textures are procedural ids (wood, planks, stone, brick, metal, rust, cloth, clay, hex, sand, moss, lava, stripes), not image files.",
   "Imported GLB/OBJ nodes expose materialSlots with id, name, color, and an optional override. Pass slot to meshwick_set_material to replace one imported material; untouched slots keep the source material. Slot overrides export as separate glTF materials.",
   "LOD sets combine existing meshes into distance-switched detail levels: meshwick_create_lod takes ids ordered highest to lowest and optional distances in meters, while meshwick_auto_lod decimates one unrigged lowpoly or custom mesh into a whole set with the source as the highest level. Meshwick renders one active level, selecting a level previews it, and GLB export writes an MSFT_lod chain. meshwick_update_lod tunes names/distances; meshwick_delete_lod unlinks without deleting meshes.",
