@@ -11,7 +11,7 @@ export const Route = createRootRoute({
       { title: "Meshwick" },
       {
         name: "description",
-        content: "Meshwick — an AI-native browser 3D asset studio. Block out, sculpt, rig, animate, validate, and export game-ready meshes with 70 MCP tools, exact Manifold CSG, and mesh contracts.",
+        content: "Meshwick — an AI-native browser 3D asset studio. Block out, sculpt, rig, animate, validate, and export game-ready meshes with 72 MCP tools, exact Manifold CSG, and mesh contracts.",
       },
       { name: "theme-color", content: "#14120f" },
     ],

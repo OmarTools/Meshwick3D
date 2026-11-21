@@ -39,6 +39,7 @@ import { planAsset } from "@/lib/meshwick/plan-asset";
 import { localPlan, normalizeModelPlan } from "@/lib/meshwick/planner";
 import { withPivot } from "@/lib/meshwick/pivot";
 import { canRigNode, createDefaultRig, resetRigPose, sampleRigPose, updateRigPose } from "@/lib/meshwick/rigging";
+import type { ActivityView } from "@/lib/meshwick/activity";
 import { SHADER_GROUPS, SHADERS, type ShaderId } from "@/lib/meshwick/shaders";
 import type { ProjectSummary } from "@/lib/meshwick/projects";
 import { describeScene, estimateTris, material, MAX_IMAGE_SOURCE, MAX_LOD_LEVELS, MAX_RIG_BONES, MAX_RIGS, mergeMaterial, sanitizeScene, NODE_CAP, type AnimationProperty, type CameraDoc, type EnvironmentId, type KitId, type MaterialSpec, type Primitive, type RecipeId, type SceneDoc, type SceneLod, type SceneNode, type SceneRig, type TextureKind, type ToolCall, type Vec3 } from "@/lib/meshwick/types";
@@ -187,6 +188,7 @@ export function Studio() {
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("Shelf adds are instant. Forge and layouts run the MCP endpoint.");
   const [wireText, setWireText] = useState("The wire log fills after a forge or a raw call.");
+  const [activity, setActivity] = useState<ActivityView[]>([]);
   const [copied, setCopied] = useState(false);
   const [shotUrl, setShotUrl] = useState("");
   const [sub, setSub] = useState<"brief" | "wire">("brief");
@@ -206,6 +208,7 @@ export function Studio() {
   const sid = useRef("meshwick_local");
   const pushed = useRef("");
   const rev = useRef<number | null>(null);
+  const activityRev = useRef<number | null>(null);
   const autoSaveTimer = useRef<number | null>(null);
   const autoSaved = useRef("");
   const fileRef = useRef<HTMLInputElement>(null);
@@ -313,6 +316,7 @@ export function Studio() {
           const serialized = serializedText;
           const outgoing = serialized !== pushed.current ? live : null;
           const params: Record<string, unknown> = { rev: rev.current };
+          if (activityRev.current !== null) params.activityRev = activityRev.current;
           if (outgoing) params.scene = outgoing;
           const response = await fetch("/api/mcp", {
             method: "POST",
@@ -325,9 +329,13 @@ export function Studio() {
             token?: string;
             camera?: CameraDoc;
             rev?: number;
+            activityRev?: number;
+            activity?: ActivityView[];
             scene?: unknown;
           };
           if (typeof payload?.rev === "number") rev.current = payload.rev;
+          if (typeof payload?.activityRev === "number") activityRev.current = payload.activityRev;
+          if (Array.isArray(payload?.activity)) setActivity(payload.activity);
           if (payload?.scene) {
             const adopted = sanitizeScene(payload.scene);
             const next = JSON.stringify(adopted);
@@ -692,6 +700,47 @@ export function Studio() {
     setBusy(false);
     setSub("wire");
     if (!wide) setPanel("agent");
+  }
+
+  async function revertActivity(entry: ActivityView) {
+    if (!entry.revertible) {
+      setStatus(entry.revertNote ?? "This call has no retained snapshot to revert.");
+      return;
+    }
+    setStatus(`Reverting ${entry.tool}…`);
+    try {
+      const response = await fetch("/api/mcp", {
+        method: "POST",
+        headers: { "content-type": "application/json", accept: "application/json", "mcp-session-id": sid.current },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: Date.now(),
+          method: "tools/call",
+          params: { name: "meshwick_revert_activity", arguments: { id: entry.id } },
+        }),
+      });
+      const data = await response.json();
+      setWireText(JSON.stringify(stripImage(data), null, 2));
+      const result = data?.result;
+      const note = result?.content?.find((item: { type?: string; text?: string }) => item?.type === "text")?.text;
+      if (result?.isError) {
+        setStatus(typeof note === "string" ? note : "Could not revert that call.");
+        return;
+      }
+      const next = result?.structuredContent?.scene;
+      if (!next) throw new Error(data?.error?.message || "MCP returned no scene");
+      const clean = sanitizeScene(next);
+      pushed.current = JSON.stringify(clean);
+      rev.current = null;
+      useMeshwick.getState().commit(clean, null);
+      const log = result?.structuredContent?.activity;
+      if (Array.isArray(log)) setActivity(log as ActivityView[]);
+      if (typeof result?.structuredContent?.activityRev === "number") activityRev.current = result.structuredContent.activityRev;
+      setStatus(typeof note === "string" ? note : `Reverted ${entry.tool}.`);
+      setSub("wire");
+    } catch (error) {
+      setStatus(`Could not revert: ${error instanceof Error ? error.message : "request failed"}`);
+    }
   }
 
   async function grab() {
@@ -1344,6 +1393,8 @@ export function Studio() {
                       setWireText(JSON.stringify(stripImage(await response.json()), null, 2));
                     }}
                     onShot={() => void grab()}
+                    onRevert={(entry) => void revertActivity(entry)}
+                    activity={activity}
                     shotUrl={shotUrl}
                   />
                 )}
@@ -2865,19 +2916,23 @@ function AnimationTimeline({ node }: { node: SceneNode | null }) {
 function WirePane({
   sid,
   wireText,
+  activity,
   copied,
   shotUrl,
   onCopy,
   onRun,
   onShot,
+  onRevert,
 }: {
   sid: string;
   wireText: string;
+  activity: ActivityView[];
   copied: boolean;
   shotUrl: string;
   onCopy: () => void;
   onRun: () => void;
   onShot: () => void;
+  onRevert: (entry: ActivityView) => void;
 }) {
   return (
     <div className="wire">
@@ -2885,6 +2940,32 @@ function WirePane({
         Agents call <code>meshwick_camera</code>, then <code>meshwick_screenshot</code>. The JPEG is the live viewport, so this tab has to stay open. The copied config carries this session, so an agent edits and captures the same live scene.
       </p>
       <p className="mono">session {sid}</p>
+      <div className="activity">
+        <div className="timeline-head">
+          <p className="kicker">Agent activity</p>
+          <span className="timeline-meta">{activity.length ? `${activity.length} calls` : "none"}</span>
+        </div>
+        {activity.length ? (
+          [...activity].reverse().map((entry) => (
+            <div key={entry.id} className={entry.status === "error" ? "activity-row is-error" : "activity-row"}>
+              <div className="activity-main">
+                <strong>{entry.tool}</strong>
+                <span className="activity-meta">
+                  {entry.status === "error" ? "error" : `${entry.durationMs} ms`} · rev {entry.revBefore} → {entry.revAfter}
+                </span>
+                <p>{entry.summary}</p>
+                <code className="activity-args" title={entry.args}>{entry.args}</code>
+                {!entry.revertible && entry.revertNote && <span className="activity-note">{entry.revertNote}</span>}
+              </div>
+              {entry.revertible && (
+                <button type="button" className="text-btn" onClick={() => onRevert(entry)}>Revert</button>
+              )}
+            </div>
+          ))
+        ) : (
+          <p className="muted">No agent calls recorded yet.</p>
+        )}
+      </div>
       {shotUrl && <img className="shot" src={shotUrl} alt="Latest viewport capture" />}
       <div className="row-actions">
         <button type="button" className="btn" onClick={onShot}><Camera /> Capture</button>

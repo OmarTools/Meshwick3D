@@ -89,9 +89,12 @@ drawing, face-level assembly checks, and texture-map export.
 - [x] Atomic `meshwick_compose` — all steps commit together; any failed or
       invalid step restores the input scene; `replace` does not clear on an
       empty batch; successful calls return per-step notes and created node ids.
-- [ ] Agent activity log — record tool, args, status, duration, summary, and a
-      bounded snapshot/diff per mutating call; let the Wire pane revert a call.
-      Do not retain 80 full scene clones; Meshwick scenes can embed images.
+- [x] Agent activity log — record tool, bounded args, status, duration,
+      summary, revisions, and a pre-call scene snapshot for mutating calls;
+      `meshwick_activity` lists the log, `meshwick_revert_activity` restores a
+      call, and the Wire pane shows the list with a Revert action. Snapshots
+      are size-capped and evicted oldest-first, so no session retains 80 full
+      scene clones or large embedded images.
 - [ ] CAD profile sketcher — draw and drag lathe and extrude profiles, edit
       holes, bevel, and segments, apply as new or update selected in place, and
       expose the profile to MCP. Start with lathe, then extrude.

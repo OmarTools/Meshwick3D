@@ -2,6 +2,7 @@ import { turntableCameras } from "./camera";
 import { READ_ONLY_TOOL_NAMES, SERVER_INSTRUCTIONS, TOOLS, catalogResource, toolAnnotations, toolTitle } from "./catalog";
 import { ASSET_TOOL_NAMES, applyAssetTool, assetSummary, sanitizeAssets, type PrefabAsset } from "./assets";
 import { applyBooleanTool, applyTool } from "./ops";
+import { activityView, addActivity, argsSummary, createActivity, nextActivityId, type ActivityEntry } from "./activity";
 import { applyCors, checkOrigin, forbiddenOrigin } from "./origin";
 import { buildRecipe } from "./recipes";
 import { RECIPES, defaultCamera, defaultScene, describeScene, estimateTris, sanitizeScene, type CameraDoc, type SceneDoc } from "./types";
@@ -19,7 +20,7 @@ type Reel = {
   restore?: CameraDoc;
 };
 
-type Bucket = { scene: SceneDoc; assets: PrefabAsset[]; assetRev: number; touched: number; shot?: Shot; lookAt?: number; reel?: Reel; rev: number };
+type Bucket = { scene: SceneDoc; assets: PrefabAsset[]; assetRev: number; touched: number; shot?: Shot; lookAt?: number; reel?: Reel; rev: number; activity: ActivityEntry[]; activityRev: number };
 
 const globalRef = globalThis as typeof globalThis & { __meshwickSessions?: Map<string, Bucket> };
 
@@ -79,6 +80,8 @@ function touch(
     lookAt: look ? Date.now() : prev?.lookAt,
     reel: prev?.reel,
     rev: (prev?.rev ?? 0) + (mutates ? 1 : 0),
+    activity: prev?.activity ?? [],
+    activityRev: prev?.activityRev ?? 0,
   });
 }
 
@@ -89,7 +92,7 @@ function ensureSession(id: string): Bucket {
     existing.touched = Date.now();
     return existing;
   }
-  const next: Bucket = { scene: defaultScene(), assets: [], assetRev: 0, touched: Date.now(), rev: 0 };
+  const next: Bucket = { scene: defaultScene(), assets: [], assetRev: 0, touched: Date.now(), rev: 0, activity: [], activityRev: 0 };
   put(id, next);
   return next;
 }
@@ -159,7 +162,16 @@ function toolResult(scene: SceneDoc, note: string, isError = false) {
   };
 }
 
-type Dispatched = { body: unknown; scene: SceneDoc | null; look?: boolean; mutates?: boolean; assets?: PrefabAsset[]; assetMutates?: boolean };
+type Dispatched = { body: unknown; scene: SceneDoc | null; before?: SceneDoc | null; look?: boolean; mutates?: boolean; assets?: PrefabAsset[]; assetMutates?: boolean };
+
+function bodySummary(body: unknown): string {
+  if (!body || typeof body !== "object") return "";
+  const structured = (body as { structuredContent?: { summary?: unknown } }).structuredContent;
+  if (structured && typeof structured.summary === "string") return structured.summary;
+  const content = (body as { content?: Array<{ text?: unknown }> }).content;
+  const first = content?.[0];
+  return first && typeof first.text === "string" ? first.text : "";
+}
 
 /** Say so when a supplied session id no longer exists, so an agent does not believe it is editing earlier work. */
 function withNote(body: ReturnType<typeof toolResult>, note: string | null) {
@@ -180,7 +192,7 @@ async function dispatch(msg: Rpc, session: SceneDoc | null, sessionId: string | 
     if (sessionId && isJpegBase64(image)) {
       const prev = sessions().get(sessionId);
       const shot: Shot = { at: Date.now(), mimeType: "image/jpeg", data: image, width, height };
-      put(sessionId, { scene: prev?.scene ?? session ?? defaultScene(), assets: prev?.assets ?? [], assetRev: prev?.assetRev ?? 0, touched: Date.now(), shot, lookAt: prev?.lookAt, reel: prev?.reel, rev: prev?.rev ?? 0 });
+      put(sessionId, { scene: prev?.scene ?? session ?? defaultScene(), assets: prev?.assets ?? [], assetRev: prev?.assetRev ?? 0, touched: Date.now(), shot, lookAt: prev?.lookAt, reel: prev?.reel, rev: prev?.rev ?? 0, activity: prev?.activity ?? [], activityRev: prev?.activityRev ?? 0 });
     }
     return null;
   }
@@ -209,10 +221,12 @@ async function dispatch(msg: Rpc, session: SceneDoc | null, sessionId: string | 
     let bucket = sessionId ? map.get(sessionId) : undefined;
     const clientRev =
       typeof params.rev === "number" && Number.isFinite(params.rev) ? Math.max(0, Math.floor(params.rev)) : null;
+    const clientActivityRev =
+      typeof params.activityRev === "number" && Number.isFinite(params.activityRev) ? Math.max(0, Math.floor(params.activityRev)) : null;
     const incoming = params.scene && typeof params.scene === "object" ? sanitizeScene(params.scene) : null;
     let accepted = false;
     if (sessionId && !bucket) {
-      bucket = { scene: incoming ?? session ?? defaultScene(), assets: [], assetRev: 0, touched: Date.now(), rev: incoming ? 1 : 0 };
+      bucket = { scene: incoming ?? session ?? defaultScene(), assets: [], assetRev: 0, touched: Date.now(), rev: incoming ? 1 : 0, activity: [], activityRev: 0 };
       put(sessionId, bucket);
       accepted = Boolean(incoming);
     }
@@ -227,10 +241,15 @@ async function dispatch(msg: Rpc, session: SceneDoc | null, sessionId: string | 
       }
     }
     const rev = bucket?.rev ?? 0;
+    const activityRev = bucket?.activityRev ?? 0;
+    const activity =
+      clientActivityRev === null || clientActivityRev !== activityRev
+        ? activityView(bucket?.activity ?? [])
+        : undefined;
     // Only hand a scene back when the agent/server side is ahead of the tab.
     const adopt =
       !accepted && bucket && (clientRev === null ? bucket.rev > 0 : bucket.rev > clientRev) ? bucket.scene : null;
-    const sync = { rev, ...(adopt ? { scene: adopt } : {}) };
+    const sync = { rev, activityRev, ...(activity ? { activity } : {}), ...(adopt ? { scene: adopt } : {}) };
     const bound = bucket?.scene ?? session;
     const reel = bucket?.reel;
     if (!reel) return { scene: bound, body: { step: null, ...sync } };
@@ -353,6 +372,39 @@ async function dispatch(msg: Rpc, session: SceneDoc | null, sessionId: string | 
     const base = name === "meshwick_load_scene" ? (session ?? defaultScene()) : baseScene(args, session);
     const stripped = { ...args };
     if (name !== "meshwick_load_scene") delete stripped.scene;
+
+    if (name === "meshwick_activity") {
+      const bucket = sessionId ? sessions().get(sessionId) : undefined;
+      const entries = bucket?.activity ?? [];
+      const note = entries.length ? entries.length + " recorded agent calls" : "No agent activity recorded yet.";
+      const body = toolResult(session ?? defaultScene(), note);
+      const structured = body.structuredContent as Record<string, unknown>;
+      structured.activity = activityView(entries);
+      structured.activityRev = bucket?.activityRev ?? 0;
+      return { scene: session, before: session, body };
+    }
+
+    if (name === "meshwick_revert_activity") {
+      const activityId = typeof args.id === "string" ? args.id.trim() : "";
+      const bucket = sessionId ? sessions().get(sessionId) : undefined;
+      const entry = bucket?.activity.find((item) => item.id === activityId);
+      if (!bucket || !entry) return { scene: base, before: base, body: toolResult(base, "activity entry not found", true) };
+      if (!entry.before) {
+        return {
+          scene: base,
+          before: base,
+          body: toolResult(base, entry.revertNote ?? "this activity entry has no retained scene snapshot", true),
+        };
+      }
+      const restored = entry.before;
+      const body = toolResult(restored, "reverted " + entry.tool + " (" + entry.id + ")");
+      const structured = body.structuredContent as Record<string, unknown>;
+      structured.reverted = entry.id;
+      structured.activity = activityView(bucket.activity);
+      structured.activityRev = bucket.activityRev;
+      return { scene: restored, before: base, body, look: true, mutates: true };
+    }
+
     try {
       if (ASSET_TOOL_NAMES.has(name)) {
         const bucket = sessionId ? sessions().get(sessionId) : undefined;
@@ -370,6 +422,7 @@ async function dispatch(msg: Rpc, session: SceneDoc | null, sessionId: string | 
         };
         return {
           scene: assetResult.scene,
+          before: base,
           body: withNote(body as ReturnType<typeof toolResult>, sessionNote),
           look: name === "meshwick_add_asset" && assetResult.ok !== false,
           mutates: name === "meshwick_add_asset" && assetResult.ok !== false,
@@ -384,10 +437,10 @@ async function dispatch(msg: Rpc, session: SceneDoc | null, sessionId: string | 
       const changes = !readOnly && result.ok !== false;
       const body = withNote(toolResult(result.scene, result.note, result.ok === false), sessionNote);
       if (result.steps) (body.structuredContent as Record<string, unknown>).compose = result.steps;
-      return { scene: result.scene, body, look: !readOnly, mutates: changes };
+      return { scene: result.scene, before: base, body, look: !readOnly, mutates: changes };
     } catch (error) {
       const reason = error instanceof Error ? error.message : "unexpected error";
-      return { scene: session, body: toolResult(session ?? defaultScene(), `${name} failed: ${reason}`, true) };
+      return { scene: session, before: base, body: toolResult(session ?? defaultScene(), `${name} failed: ${reason}`, true) };
     }
   }
   return { scene: session, body: { __error: true, id, code: -32601, message: `Method not found: ${method}` } };
@@ -462,7 +515,7 @@ async function turntableResponse(msg: Rpc, request: Request): Promise<Response> 
   };
   if (sessionId) {
     const prev = sessions().get(sessionId);
-    put(sessionId, { scene, assets: prev?.assets ?? [], assetRev: prev?.assetRev ?? 0, touched: Date.now(), shot: prev?.shot, lookAt: prev?.lookAt, reel, rev: prev?.rev ?? 0 });
+    put(sessionId, { scene, assets: prev?.assets ?? [], assetRev: prev?.assetRev ?? 0, touched: Date.now(), shot: prev?.shot, lookAt: prev?.lookAt, reel, rev: prev?.rev ?? 0, activity: prev?.activity ?? [], activityRev: prev?.activityRev ?? 0 });
   }
   const deadline = Date.now() + 9000;
   while (Date.now() < deadline) {
@@ -627,11 +680,38 @@ async function respond(msg: Rpc, request: Request): Promise<Response | null> {
   const activeId = sessionId ?? (message.method === "initialize" ? newSessionId() : null);
   if (activeId && message.method === "initialize") ensureSession(activeId);
   const session = loadSession(activeId);
+  const revBefore = activeId ? sessions().get(activeId)?.rev ?? 0 : 0;
+  const started = Date.now();
   const result = await dispatch(message, session, activeId);
+  const durationMs = Date.now() - started;
   // A request that dispatch treats as a notification still needs an answer when it carried an id.
   if (!result) return ok(message.id, {}, activeId);
   if (activeId && result.scene && message.method !== "initialize") {
     touch(activeId, result.scene, Boolean(result.look), Boolean(result.mutates), result.assets, Boolean(result.assetMutates));
+    if (message.method === "tools/call") {
+      const bucket = sessions().get(activeId);
+      if (bucket) {
+        const body = result.body as { isError?: boolean };
+        const rawArgs = params.arguments;
+        const args = rawArgs && typeof rawArgs === "object" && !Array.isArray(rawArgs) ? (rawArgs as Record<string, unknown>) : {};
+        bucket.activity = addActivity(
+          bucket.activity,
+          createActivity({
+            id: nextActivityId(bucket.activity),
+            tool: String(params.name ?? "unknown"),
+            args: argsSummary(args),
+            status: body.isError === true ? "error" : "ok",
+            durationMs,
+            summary: bodySummary(result.body) || "No summary",
+            mutates: Boolean(result.mutates),
+            revBefore,
+            revAfter: bucket.rev,
+            before: result.before ?? null,
+          }),
+        );
+        bucket.activityRev += 1;
+      }
+    }
   }
   const body = result.body as { __error?: boolean; id?: unknown; code?: number; message?: string };
   if (body && body.__error) return fail(message.id, body.code ?? -32601, body.message ?? "error", activeId);

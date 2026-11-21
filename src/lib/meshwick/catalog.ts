@@ -82,6 +82,18 @@ const RAW_TOOLS: ToolSpec[] = [
     inputSchema: { type: "object", properties: {} },
   },
   {
+    name: "meshwick_activity",
+    description:
+      "List recent agent tool calls for this MCP session. Each entry includes the tool, bounded arguments, status, duration, summary, scene revisions, and whether a bounded pre-call snapshot is available for revert.",
+    inputSchema: { type: "object", properties: {} },
+  },
+  {
+    name: "meshwick_revert_activity",
+    description:
+      "Restore the live session scene to the state before a recorded tool call. Get the id from meshwick_activity or meshwick/pull. Later calls are discarded; calls without a retained snapshot are rejected.",
+    inputSchema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
+  },
+  {
     name: "meshwick_load_scene",
     description: "Replace the working scene with a full scene document.",
     inputSchema: { type: "object", properties: { scene: { type: "object" } }, required: ["scene"] },
@@ -999,6 +1011,7 @@ export const TOOLS: ToolSpec[] = RAW_TOOLS.map((tool) => ({ ...tool, inputSchema
 /** Tools that never change the scene. Everything else is treated as a mutation, so a new tool syncs to the open studio by default. */
 export const READ_ONLY_TOOL_NAMES: ReadonlySet<string> = new Set([
   "meshwick_get_scene",
+  "meshwick_activity",
   "meshwick_stats",
   "meshwick_validate",
   "meshwick_check",
@@ -1078,6 +1091,7 @@ export const SERVER_INSTRUCTIONS = [
   "Y is up. Units are meters. Node position is the base center on the ground (y=0). Keep layouts inside x/z -6..6 and prefer yaw-only rotation.",
   "Prefer meshwick_add_lowpoly when the brief asks for lowpoly or faceted models, meshwick_add_kit for quick props, and meshwick_recipe for a whole layout. Use meshwick_repeat for rows, grids, and rings and meshwick_ground to settle a blockout on y=0. Groups are nested logical assemblies: meshwick_group makes one, optionally under a parent, and a selected subset inside a group becomes a child assembly; meshwick_transform_nodes moves, rotates, or scales a whole subtree as a unit, and meshwick_ungroup dissolves one group while promoting its children. Mutations update the session; when the URL carries ?session=<id> from the Meshwick Wire pane, edits appear in the open studio live. Otherwise pass arguments.scene on every mutating call so it is stateless; structuredContent.scene is the next document.",
   "Use meshwick_update_geometry to resize a primitive in place; it updates width/height/depth/radius/top/base/inner/tube/length without moving the node.",
+  "Every MCP session records recent tool calls. meshwick/pull returns activity summaries, meshwick_activity lists them, and meshwick_revert_activity restores the scene before a recorded call when its bounded snapshot is still retained.",
   "Textures are procedural ids (wood, planks, stone, brick, metal, rust, cloth, clay, hex, sand, moss, lava, stripes), not image files.",
   "Imported GLB/OBJ nodes expose materialSlots with id, name, color, and an optional override. Pass slot to meshwick_set_material to replace one imported material; untouched slots keep the source material. Slot overrides export as separate glTF materials.",
   "LOD sets combine existing meshes into distance-switched detail levels: meshwick_create_lod takes ids ordered highest to lowest and optional distances in meters, while meshwick_auto_lod decimates one unrigged lowpoly or custom mesh into a whole set with the source as the highest level. Meshwick renders one active level, selecting a level previews it, and GLB export writes an MSFT_lod chain. meshwick_update_lod tunes names/distances; meshwick_delete_lod unlinks without deleting meshes.",

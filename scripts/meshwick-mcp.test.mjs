@@ -381,6 +381,46 @@ describe("Meshwick live sync", () => {
     assert.equal(missing.content[0].text, "node not found");
   });
 
+  it("records agent activity, bounds the pull payload, and reverts a call", async () => {
+    const agent = client("meshwick_activity_log1");
+    const first = await agent.tool("meshwick_add_primitive", { shape: "box", name: "first" });
+    assert.notEqual(first.isError, true, first.content[0].text);
+    const second = await agent.tool("meshwick_add_primitive", { shape: "sphere", name: "second" });
+    assert.notEqual(second.isError, true, second.content[0].text);
+
+    const listed = await agent.tool("meshwick_activity");
+    const entries = listed.structuredContent.activity;
+    assert.equal(entries.length, 2);
+    const add = entries.find((entry) => entry.tool === "meshwick_add_primitive");
+    assert.ok(add);
+    assert.equal(add.status, "ok");
+    assert.equal(add.revertible, true);
+    assert.equal(typeof add.durationMs, "number");
+    assert.match(add.args, /shape/);
+    assert.equal(add.revBefore, 0);
+    assert.equal(add.revAfter, 1);
+
+    const reverted = await agent.tool("meshwick_revert_activity", { id: add.id });
+    assert.notEqual(reverted.isError, true, reverted.content[0].text);
+    assert.equal(sceneOf(reverted).nodes.length, 0, "revert restores the scene before the selected call");
+
+    const after = await agent.tool("meshwick_activity");
+    const afterEntries = after.structuredContent.activity;
+    assert.ok(afterEntries.some((entry) => entry.tool === "meshwick_revert_activity"));
+    const readOnly = afterEntries.find((entry) => entry.tool === "meshwick_activity");
+    assert.ok(readOnly);
+    assert.equal(readOnly.revertible, false);
+    const notRevertible = await agent.tool("meshwick_revert_activity", { id: readOnly.id });
+    assert.equal(notRevertible.isError, true);
+    assert.match(notRevertible.content[0].text, /no retained scene snapshot/);
+
+    const pull = await agent.call("meshwick/pull", { rev: 0 });
+    assert.ok(Array.isArray(pull.result.activity));
+    assert.equal(typeof pull.result.activityRev, "number");
+    const unchanged = await agent.call("meshwick/pull", { rev: pull.result.rev, activityRev: pull.result.activityRev });
+    assert.equal(unchanged.result.activity, undefined, "unchanged activity is not resent to the studio");
+  });
+
   it("does not bump the revision for read-only tools", async () => {
     const agent = client("meshwick_sync_readonly1");
     await agent.tool("meshwick_add_primitive", { shape: "box" });
