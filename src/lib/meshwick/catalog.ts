@@ -646,7 +646,7 @@ const RAW_TOOLS: ToolSpec[] = [
   {
     name: "meshwick_snap_face",
     description:
-      "Snap a node flush to a target node's nearest face, or to the ground. The node moves as a whole; rotation and scale are unchanged. target is a node id or \"ground\" (the default). face picks left/right/front/back/top/bottom; omit it to use the nearest face the node is already outside of. gap leaves that much clear space in meters, and align (default true) centres the node on the target face's other two axes.",
+      "Snap a node flush to a target node's nearest face, or to the ground. The node moves as a whole; rotation and scale are unchanged. target is a node id or \"ground\" (the default). face picks left/right/front/back/top/bottom in the target's own axes, so a rotated prop seats against its real oriented face plane rather than its world bounding box: right/left are its local X faces, top/bottom its local Y faces, and back/front its local Z faces. Omit face to use the nearest face the node is already outside of. gap leaves that much clear space along the face normal in meters, and align (default true) centres the node on the target face's other two axes.",
     inputSchema: {
       type: "object",
       properties: {

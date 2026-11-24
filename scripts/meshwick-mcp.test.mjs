@@ -476,6 +476,45 @@ describe("Meshwick live sync", () => {
     assert.equal(badFace.isError, true);
   });
 
+  it("snaps to a rotated target's oriented face", async () => {
+    const agent = client("meshwick_snap_face1_rotated");
+    const target = await agent.tool("meshwick_add_primitive", { shape: "box", rotation: [0, 45, 0] });
+    const targetId = sceneOf(target).nodes[0].id;
+    const source = await agent.tool("meshwick_add_primitive", { shape: "box", position: [2.5, 0, 0] });
+    const sourceId = sceneOf(source).nodes.find((node) => node.position[0] === 2.5).id;
+    const before = sceneOf(source).nodes.find((node) => node.id === sourceId);
+
+    const moved = await agent.tool("meshwick_snap_face", { id: sourceId, target: targetId, face: "right", gap: 0.25, align: false });
+    assert.notEqual(moved.isError, true, moved.content[0].text);
+    const scene = sceneOf(moved);
+    const assembly = await server.ssrLoadModule("/src/lib/meshwick/assembly.ts");
+    const targetBox = assembly.orientedBox(scene.nodes.find((node) => node.id === targetId));
+    const frame = assembly.boxFace(targetBox, "right");
+    const sourceBox = assembly.orientedBox(scene.nodes.find((node) => node.id === sourceId));
+    const separation =
+      (sourceBox.center[0] - frame.point[0]) * frame.normal[0] +
+      (sourceBox.center[1] - frame.point[1]) * frame.normal[1] +
+      (sourceBox.center[2] - frame.point[2]) * frame.normal[2] -
+      assembly.boxSupport(sourceBox, frame.normal);
+    assert.ok(Math.abs(separation - 0.25) < 1e-6, `gap along the rotated face normal is ${separation}`);
+
+    const placed = scene.nodes.find((node) => node.id === sourceId);
+    const across = (placed.position[0] - before.position[0]) * targetBox.axes[2][0] + (placed.position[2] - before.position[2]) * targetBox.axes[2][2];
+    assert.ok(Math.abs(across) < 1e-6, "align false moves only along the face normal");
+    assert.equal(placed.position[1], 0);
+    assert.ok(Math.abs(placed.position[2]) > 0.1, "the seat follows the rotated face, not the world AABB");
+
+    const aligned = await agent.tool("meshwick_snap_face", { id: sourceId, target: targetId, face: "right", gap: 0.1 });
+    const alignedBox = assembly.orientedBox(sceneOf(aligned).nodes.find((node) => node.id === sourceId));
+    for (const axis of frame.across) {
+      const offset =
+        (alignedBox.center[0] - frame.point[0]) * axis[0] +
+        (alignedBox.center[1] - frame.point[1]) * axis[1] +
+        (alignedBox.center[2] - frame.point[2]) * axis[2];
+      assert.ok(Math.abs(offset) < 1e-6, `align centres on the rotated face (${offset})`);
+    }
+  });
+
   it("reports floating parts, overlaps, and per-node bounds", async () => {
     const agent = client("meshwick_assembly_qa1");
     const base = await agent.tool("meshwick_add_primitive", { shape: "box", position: [0, 0, 0] });

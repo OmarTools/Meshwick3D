@@ -3,7 +3,13 @@ import { rotateEuler } from "./pivot";
 import { estimateTris, type SceneDoc, type SceneNode, type Vec3 } from "./types";
 
 /** An oriented box in world space: the shape a rotated node actually occupies. */
-type OrientedBox = { center: Vec3; half: Vec3; axes: [Vec3, Vec3, Vec3] };
+export type OrientedBox = { center: Vec3; half: Vec3; axes: [Vec3, Vec3, Vec3] };
+
+export const BOX_FACES = ["left", "right", "front", "back", "top", "bottom"] as const;
+export type BoxFace = (typeof BOX_FACES)[number];
+
+/** A world-space box face: outward normal, a point on the plane, and its in-plane axes. */
+export type FaceFrame = { normal: Vec3; point: Vec3; across: [Vec3, Vec3] };
 
 export type AssemblyPart = {
   id: string;
@@ -83,12 +89,32 @@ export function orientedBox(node: SceneNode): OrientedBox {
   };
 }
 
-function projectedRadius(box: OrientedBox, axis: Vec3): number {
+/** Half-width of an oriented box measured along an arbitrary world axis. */
+export function boxSupport(box: OrientedBox, axis: Vec3): number {
   return (
     box.half[0] * Math.abs(dot(axis, box.axes[0])) +
     box.half[1] * Math.abs(dot(axis, box.axes[1])) +
     box.half[2] * Math.abs(dot(axis, box.axes[2]))
   );
+}
+
+/**
+ * Face plane in the target's own axes. A face on a rotated box follows its
+ * rotation, so right/left are its local X faces, top/bottom its local Y faces,
+ * and back/front its local Z faces.
+ */
+export function boxFace(box: OrientedBox, face: BoxFace): FaceFrame {
+  const index = face === "left" || face === "right" ? 0 : face === "bottom" || face === "top" ? 1 : 2;
+  const sign = face === "right" || face === "top" || face === "back" ? 1 : -1;
+  const normal: Vec3 = [box.axes[index][0] * sign, box.axes[index][1] * sign, box.axes[index][2] * sign];
+  const point: Vec3 = [
+    box.center[0] + normal[0] * box.half[index],
+    box.center[1] + normal[1] * box.half[index],
+    box.center[2] + normal[2] * box.half[index],
+  ];
+  const across: [Vec3, Vec3] =
+    index === 0 ? [box.axes[1], box.axes[2]] : index === 1 ? [box.axes[0], box.axes[2]] : [box.axes[0], box.axes[1]];
+  return { normal, point, across };
 }
 
 /**
@@ -104,7 +130,7 @@ export function boxGap(a: OrientedBox, b: OrientedBox): { gap: number; axis: Vec
   for (const raw of axes) {
     const axis = unit(raw);
     if (!axis) continue;
-    const separation = Math.abs(dot(delta, axis)) - projectedRadius(a, axis) - projectedRadius(b, axis);
+    const separation = Math.abs(dot(delta, axis)) - boxSupport(a, axis) - boxSupport(b, axis);
     if (separation > gap) {
       gap = separation;
       bestAxis = axis;

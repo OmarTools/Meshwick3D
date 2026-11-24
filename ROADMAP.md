@@ -108,8 +108,10 @@ drawing, face-level assembly checks, and texture-map export.
       inner/tube, and capsule length) and add `meshwick_update_geometry` for
       in-place edits. Tessellation stays fixed per primitive for now.
 - [x] Assembly QA — `meshwick_snap_face` seats a node flush to a named or
-      nearest target face (or the ground) with an optional gap and centres it on
-      the face, keeping rotation and scale. `meshwick_assembly_qa` reports
+      nearest target face (or the ground) with an optional gap measured along
+      the face normal and centres it on the face, keeping rotation and scale.
+      Faces follow the target's rotation (local X/Y/Z), so a 45° prop seats
+      against its real oriented face plane instead of a world AABB. `meshwick_assembly_qa` reports
       per-part world bounds, size, triangles, contacts, floating parts,
       below-ground parts, and overlapping pairs with penetration depth. Contact
       and overlap use a fitted oriented box per node and a 15-axis SAT, so a

@@ -10,7 +10,7 @@ import { displaceMesh, maskMesh, paletteMesh } from "./image-ops";
 import { explodeMesh, isExplodeMode, mergeMeshes } from "./explode";
 import { gearMesh, isGearStyle, ropeMesh } from "./generators";
 import { baseProfile } from "./profiles";
-import { assemblyReport, assemblySummary, isLodAlternate } from "./assembly";
+import { assemblyReport, assemblySummary, BOX_FACES, boxFace, boxSupport, isLodAlternate, orientedBox, type BoxFace } from "./assembly";
 import { buildTextureLab, LAB_PATTERNS, type LabPattern } from "./texture-lab";
 import { drapeMesh } from "./cloth";
 import { erodeMesh, isErodeMode } from "./erode";
@@ -89,6 +89,10 @@ export type ApplyResult = { scene: SceneDoc; note: string; ok?: boolean; steps?:
 
 function nid(): string {
   return `n${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function dot3(a: Vec3, b: Vec3): number {
+  return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 }
 
 function gid(): string {
@@ -1538,9 +1542,10 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
       if (!node) return { scene, note: "node not found", ok: false };
       const gap = clamp(args.gap, -2, 2, 0);
       const align = args.align !== false;
-      const box = nodeWorldBox(node);
+      const source = orientedBox(node);
       if (args.target === undefined || args.target === "ground") {
-        const delta = gap - box.min[1];
+        const bottom = source.center[1] - boxSupport(source, [0, 1, 0]);
+        const delta = gap - bottom;
         if (Math.abs(delta) < 1e-4) return { scene, note: `${node.name} already sits at ground level` };
         return {
           scene: mapNode(scene, node.id, (current) => ({ ...current, position: [current.position[0], current.position[1] + delta, current.position[2]] })),
@@ -1550,45 +1555,43 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
       const targetNode = find(scene, args.target);
       if (!targetNode) return { scene, note: "target node not found", ok: false };
       if (targetNode.id === node.id) return { scene, note: "cannot snap a node to itself", ok: false };
-      type Face = "left" | "right" | "front" | "back" | "top" | "bottom";
-      const faces: Face[] = ["left", "right", "front", "back", "top", "bottom"];
       const requested = typeof args.face === "string" ? args.face : "";
-      if (requested && !faces.includes(requested as Face)) {
+      if (requested && !(BOX_FACES as readonly string[]).includes(requested)) {
         return { scene, note: "face must be left, right, front, back, top, or bottom", ok: false };
       }
-      const target = nodeWorldBox(targetNode);
-      const options: Array<{ face: Face; delta: number; outside: number }> = [
-        { face: "right", delta: target.max[0] + gap - box.min[0], outside: box.min[0] - target.max[0] },
-        { face: "left", delta: target.min[0] - gap - box.max[0], outside: target.min[0] - box.max[0] },
-        { face: "top", delta: target.max[1] + gap - box.min[1], outside: box.min[1] - target.max[1] },
-        { face: "bottom", delta: target.min[1] - gap - box.max[1], outside: target.min[1] - box.max[1] },
-        { face: "back", delta: target.max[2] + gap - box.min[2], outside: box.min[2] - target.max[2] },
-        { face: "front", delta: target.min[2] - gap - box.max[2], outside: target.min[2] - box.max[2] },
-      ];
+      const target = orientedBox(targetNode);
+      const options = BOX_FACES.map((face) => {
+        const frame = boxFace(target, face);
+        const offset: Vec3 = [
+          source.center[0] - frame.point[0],
+          source.center[1] - frame.point[1],
+          source.center[2] - frame.point[2],
+        ];
+        const outside = dot3(offset, frame.normal) - boxSupport(source, frame.normal);
+        return { face, frame, outside, delta: gap - outside };
+      });
       const separated = options.filter((item) => item.outside > 1e-4);
       const chosen = requested
-        ? options.find((item) => item.face === requested)!
+        ? options.find((item) => item.face === (requested as BoxFace))!
         : (separated.length ? separated : options).reduce((best, item) => (item.outside < best.outside ? item : best));
-      const center: Vec3 = [(box.min[0] + box.max[0]) / 2, (box.min[1] + box.max[1]) / 2, (box.min[2] + box.max[2]) / 2];
-      const targetCenter: Vec3 = [
-        (target.min[0] + target.max[0]) / 2,
-        (target.min[1] + target.max[1]) / 2,
-        (target.min[2] + target.max[2]) / 2,
-      ];
       const position: Vec3 = [node.position[0], node.position[1], node.position[2]];
-      const horizontal = chosen.face === "left" || chosen.face === "right";
-      const vertical = chosen.face === "top" || chosen.face === "bottom";
-      position[horizontal ? 0 : vertical ? 1 : 2] += chosen.delta;
+      const moved: Vec3 = [
+        source.center[0] + chosen.frame.normal[0] * chosen.delta,
+        source.center[1] + chosen.frame.normal[1] * chosen.delta,
+        source.center[2] + chosen.frame.normal[2] * chosen.delta,
+      ];
+      position[0] += moved[0] - source.center[0];
+      position[1] += moved[1] - source.center[1];
+      position[2] += moved[2] - source.center[2];
       if (align) {
-        if (horizontal) {
-          position[1] += targetCenter[1] - center[1];
-          position[2] += targetCenter[2] - center[2];
-        } else if (vertical) {
-          position[0] += targetCenter[0] - center[0];
-          position[2] += targetCenter[2] - center[2];
-        } else {
-          position[0] += targetCenter[0] - center[0];
-          position[1] += targetCenter[1] - center[1];
+        for (const axis of chosen.frame.across) {
+          const shift = dot3(chosen.frame.point, axis) - dot3(moved, axis);
+          position[0] += shift * axis[0];
+          position[1] += shift * axis[1];
+          position[2] += shift * axis[2];
+          moved[0] += shift * axis[0];
+          moved[1] += shift * axis[1];
+          moved[2] += shift * axis[2];
         }
       }
       return {
