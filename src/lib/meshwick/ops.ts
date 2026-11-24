@@ -9,6 +9,7 @@ import { getImagePreset } from "./image-presets";
 import { displaceMesh, maskMesh, paletteMesh } from "./image-ops";
 import { explodeMesh, isExplodeMode, mergeMeshes } from "./explode";
 import { gearMesh, isGearStyle, ropeMesh } from "./generators";
+import { baseProfile } from "./profiles";
 import { drapeMesh } from "./cloth";
 import { erodeMesh, isErodeMode } from "./erode";
 import { attachToBone } from "./attach";
@@ -61,6 +62,7 @@ import {
   PRIMITIVE_MIN,
   PRIMITIVE_PARAM_KEYS,
   normalizeLods,
+  sanitizeProfile,
   sanitizeScene,
   vec3,
   type AnimationValue,
@@ -1441,6 +1443,52 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
       return {
         scene: mapNode(scene, node.id, (current) => ({ ...current, params: result.params })),
         note: "geometry " + node.name + " (" + changed.join(", ") + ")",
+      };
+    }
+    case "meshwick_set_profile": {
+      const node = find(scene, args.id);
+      if (args.id !== undefined && !node) return { scene, note: "node not found", ok: false };
+      if (args.id === undefined && !Array.isArray(args.points)) return { scene, note: "pass points for a new profile", ok: false };
+      const kind: "lathe" | "extrude" | null = node
+        ? node.kind === "lathe" || node.kind === "extrude"
+          ? node.kind
+          : null
+        : args.kind === "lathe" || args.kind === "extrude"
+          ? args.kind
+          : null;
+      if (!kind) {
+        return { scene, ok: false, note: node ? node.kind + " nodes have no editable profile" : "kind must be lathe or extrude" };
+      }
+      if (kind === "lathe" && (args.holes !== undefined || args.depth !== undefined || args.bevel !== undefined)) {
+        return { scene, ok: false, note: "holes, depth, and bevel apply to extrude profiles" };
+      }
+      const requested = typeof args.preset === "string" ? args.preset : "";
+      const presetValid = requested !== "" && (kind === "lathe" ? isLathe(requested) : isExtrude(requested));
+      if (requested !== "" && !presetValid) return { scene, ok: false, note: "unknown " + kind + " preset" };
+      const preset = presetValid ? requested : node ? node.shape : kind === "lathe" ? "vase" : "house";
+      const start = node?.profile && !presetValid ? node.profile : baseProfile(kind, presetValid || !node ? preset : node.shape);
+      const profile = sanitizeProfile(
+        {
+          points: args.points ?? start.points,
+          holes: args.holes ?? start.holes,
+          depth: args.depth ?? start.depth,
+          bevel: args.bevel ?? start.bevel,
+          segments: args.segments ?? start.segments,
+        },
+        kind,
+      );
+      if (!profile) return { scene, ok: false, note: "a profile needs 2-32 finite points and holes of 3-32 points each" };
+      const counts = profile.points.length + " points" + (profile.holes?.length ? ", " + profile.holes.length + " hole" + (profile.holes.length === 1 ? "" : "s") : "");
+      if (!node) {
+        const created: SceneNode = {
+          ...makeNode(kind, preset, preset, args, kind === "lathe" ? material({ roughness: 0.4 }) : material(), {}, [0, 0, 0]),
+          profile,
+        };
+        return addNode(scene, created);
+      }
+      return {
+        scene: mapNode(scene, node.id, (current) => ({ ...current, shape: presetValid ? preset : current.shape, profile })),
+        note: `profile ${node.name} (${counts})`,
       };
     }
     case "meshwick_set_pivot": {

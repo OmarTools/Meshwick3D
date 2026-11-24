@@ -95,9 +95,14 @@ drawing, face-level assembly checks, and texture-map export.
       call, and the Wire pane shows the list with a Revert action. Snapshots
       are size-capped and evicted oldest-first, so no session retains 80 full
       scene clones or large embedded images.
-- [ ] CAD profile sketcher — draw and drag lathe and extrude profiles, edit
-      holes, bevel, and segments, apply as new or update selected in place, and
-      expose the profile to MCP. Start with lathe, then extrude.
+- [x] CAD profile sketcher — the Inspector draws a selected lathe silhouette
+      or extruded outline on a drag pad: points can be dragged, clicked in, and
+      removed, extrudes get holes, depth, bevel, and curve segments, lathes get
+      radial segments, and a reset returns to the preset. `meshwick_set_profile`
+      exposes the same profile to MCP, either creating a lathe/extrude node from
+      a sketch or updating one in place, and nodes keep `profile` through save,
+      pull, bounds, triangle estimates, and GLB/scene export. The panel can also
+      apply the current sketch as a new node.
 - [x] Inspector geometry controls — expose the dimensions each primitive
       actually renders with (width/height/depth, radius, top/base radius,
       inner/tube, and capsule length) and add `meshwick_update_geometry` for

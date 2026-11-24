@@ -1,20 +1,10 @@
 import { kitParts, type Part } from "./kits";
-import { latheProfile } from "./profiles";
+import { extrudeProfile, latheProfile } from "./profiles";
 import { lowpolyMesh } from "./lowpoly";
 import { rotateEuler } from "./pivot";
 import type { SceneNode, Vec3 } from "./types";
 
 export type Box = { min: Vec3; max: Vec3 };
-
-/** Authored silhouettes in geometries.ts. Keep these in sync with the shapes. */
-const EXTRUDE_SIZE: Record<string, Vec3> = {
-  house: [1.4, 1.22, 1.15],
-  wall: [2.2, 1.15, 0.18],
-  star: [1.24, 1.24, 0.16],
-  gem: [0.56, 0.96, 0.36],
-  plaque: [1.1, 0.7, 0.08],
-  wedge: [1.4, 0.7, 0.8],
-};
 
 
 function corners(box: Box): Vec3[] {
@@ -99,11 +89,23 @@ function partBox(part: Part): Box {
   }
 }
 
-function latheBox(preset: string): Box {
-  const points = latheProfile(preset);
+function latheBox(node: SceneNode): Box {
+  const points = node.profile?.points ?? latheProfile(node.shape);
   const r = Math.max(...points.map(([x]) => x));
   const h = Math.max(...points.map(([, y]) => y));
   return { min: [-r, 0, -r], max: [r, h, r] };
+}
+
+/** A drawn outline keeps its proportions; the geometry is base-seated and x-centred. */
+function extrudeBox(node: SceneNode): Box {
+  const base = extrudeProfile(node.shape);
+  const points = node.profile?.points ?? base.points;
+  const depth = node.profile?.depth ?? base.depth;
+  const xs = points.map(([x]) => x);
+  const ys = points.map(([, y]) => y);
+  const width = Math.max(...xs) - Math.min(...xs);
+  const height = Math.max(...ys) - Math.min(...ys);
+  return { min: [-width / 2, 0, -depth / 2], max: [width / 2, height, depth / 2] };
 }
 
 function lowpolyBox(node: SceneNode): Box {
@@ -137,11 +139,8 @@ export function localBox(node: SceneNode): Box {
     }
     return acc ?? { min: [-0.6, 0, -0.6], max: [0.6, 1.4, 0.6] };
   }
-  if (node.kind === "lathe") return latheBox(node.shape);
-  if (node.kind === "extrude") {
-    const size = EXTRUDE_SIZE[node.shape] ?? [1.2, 0.8, 0.4];
-    return { min: [-size[0] / 2, 0, -size[2] / 2], max: [size[0] / 2, size[1], size[2] / 2] };
-  }
+  if (node.kind === "lathe") return latheBox(node);
+  if (node.kind === "extrude") return extrudeBox(node);
   if (node.kind === "lowpoly") return lowpolyBox(node);
 
   const p = node.params;

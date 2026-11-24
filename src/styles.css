@@ -67,7 +67,7 @@
     var(--color-bg);
   box-shadow: inset 0 0 0 2px var(--color-fg);
 }
-.name-input, .project-name, .field input, .field select, .brief, .vecs input, .uv-row input {
+.name-input, .project-name, .field input, .field select, .brief, .vecs input, .profile-numbers input, .uv-row input {
   background: var(--color-bg);
   color: var(--color-fg);
   border: 1px solid var(--color-line);
@@ -363,6 +363,23 @@
 .vecs legend { grid-column: 1 / -1; color: var(--color-muted); font-size: 0.75rem; padding: 0; }
 .vecs label { display: flex; flex-direction: column; gap: 0.2rem; min-width: 0; color: var(--color-muted); font-size: 0.72rem; }
 .vecs input { width: 100%; min-width: 0; }
+
+.profile-field { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.5rem; }
+.profile-field legend { color: var(--color-muted); font-size: 0.75rem; padding: 0; }
+.profile-pad { border: 1px solid var(--color-line); border-radius: var(--radius-sm); background: var(--color-bg); overflow: hidden; }
+.profile-pad svg { display: block; width: 100%; height: 10rem; touch-action: none; cursor: crosshair; }
+.profile-pad line { stroke: var(--color-line); stroke-width: 1; opacity: 0.5; vector-effect: non-scaling-stroke; }
+.profile-pad .profile-fill { fill: var(--color-copper); fill-opacity: 0.22; stroke: var(--color-copper); stroke-width: 2; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.profile-pad .profile-axis { stroke: var(--color-muted); stroke-width: 1; stroke-dasharray: 5 4; opacity: 0.7; vector-effect: non-scaling-stroke; }
+.profile-pad .profile-handle { fill: var(--color-bg); stroke: var(--color-copper); stroke-width: 2; cursor: grab; vector-effect: non-scaling-stroke; }
+.profile-pad .profile-handle.is-on { fill: var(--color-copper); }
+.profile-head { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; color: var(--color-muted); font-size: 0.75rem; }
+.profile-tools { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+.profile-tools .btn { min-height: 2.25rem; }
+.profile-tools .btn:disabled { opacity: 0.45; }
+.profile-numbers { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.35rem; }
+.profile-numbers label { display: flex; flex-direction: column; gap: 0.2rem; color: var(--color-muted); font-size: 0.72rem; min-width: 0; }
+.profile-numbers input { width: 100%; min-width: 0; }
 .chip { text-transform: capitalize; }
 .check { display: flex; align-items: center; gap: 0.45rem; min-height: 2.75rem; color: var(--color-muted); }
 .brief { width: 100%; resize: vertical; padding: 0.7rem; line-height: 1.45; }

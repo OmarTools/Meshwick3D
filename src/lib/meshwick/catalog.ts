@@ -622,6 +622,41 @@ const RAW_TOOLS: ToolSpec[] = [
     },
   },
   {
+    name: "meshwick_set_profile",
+    description:
+      "Draw or edit a CAD profile. Lathe points are [radius, height] from base to rim; extrude points are a closed [x, y] outline with optional holes. Omit id to create a new lathe or extrude node from the profile (preset picks its base shape, default vase/house); pass id to update that node in place, where omitted fields keep their current values and preset resets the outline. Points clamp to 12 m, 2-32 per outline, up to 4 holes of 3-32 points; depth 0.02-24 m, bevel 0-1 m, segments 3-96. Holes, depth, and bevel are extrude-only.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "string", description: "Existing lathe or extrude node to update. Omit to create a new node." },
+        kind: { type: "string", enum: ["lathe", "extrude"], description: "Node kind for a new profile." },
+        preset: { type: "string", enum: [...LATHES, ...EXTRUDES], description: "Base shape for a new node, or the outline to reset to when updating." },
+        points: {
+          type: "array",
+          minItems: 2,
+          maxItems: 32,
+          items: { type: "array", items: { type: "number" }, minItems: 2, maxItems: 2 },
+          description: "Lathe: [radius, height]. Extrude: closed [x, y].",
+        },
+        holes: {
+          type: "array",
+          maxItems: 4,
+          items: {
+            type: "array",
+            minItems: 3,
+            maxItems: 32,
+            items: { type: "array", items: { type: "number" }, minItems: 2, maxItems: 2 },
+          },
+          description: "Closed cut-outs, extrude only.",
+        },
+        depth: { type: "number", minimum: 0.02, maximum: 24, description: "Extrusion depth in meters." },
+        bevel: { type: "number", minimum: 0, maximum: 1, description: "Extrusion bevel in meters; 0 turns it off." },
+        segments: { type: "number", minimum: 3, maximum: 96, description: "Lathe radial segments or extrude curve segments." },
+        ...place,
+      },
+    },
+  },
+  {
     name: "meshwick_animate",
     description:
       "Set a keyframe on a node at a time in seconds. Transform properties are position, rotation (degrees), and scale; color and opacity animate the material. The value defaults to the node's current value. Transform tracks export to glTF; color and opacity preview in Meshwick. Set duration to change the clip length.",
@@ -1090,7 +1125,7 @@ export const SERVER_INSTRUCTIONS = [
   "Meshwick is a browser 3D blockout studio. Tools build a scene document of kits, lowpoly meshes, primitives, lathes, extrudes, PBR materials, procedural textures, and game shaders.",
   "Y is up. Units are meters. Node position is the base center on the ground (y=0). Keep layouts inside x/z -6..6 and prefer yaw-only rotation.",
   "Prefer meshwick_add_lowpoly when the brief asks for lowpoly or faceted models, meshwick_add_kit for quick props, and meshwick_recipe for a whole layout. Use meshwick_repeat for rows, grids, and rings and meshwick_ground to settle a blockout on y=0. Groups are nested logical assemblies: meshwick_group makes one, optionally under a parent, and a selected subset inside a group becomes a child assembly; meshwick_transform_nodes moves, rotates, or scales a whole subtree as a unit, and meshwick_ungroup dissolves one group while promoting its children. Mutations update the session; when the URL carries ?session=<id> from the Meshwick Wire pane, edits appear in the open studio live. Otherwise pass arguments.scene on every mutating call so it is stateless; structuredContent.scene is the next document.",
-  "Use meshwick_update_geometry to resize a primitive in place; it updates width/height/depth/radius/top/base/inner/tube/length without moving the node.",
+  "Use meshwick_update_geometry to resize a primitive in place; it updates width/height/depth/radius/top/base/inner/tube/length without moving the node. Use meshwick_set_profile to draw a lathe silhouette or an extruded outline with holes, depth, and bevel; the same profile renders in the studio Sketch panel.",
   "Every MCP session records recent tool calls. meshwick/pull returns activity summaries, meshwick_activity lists them, and meshwick_revert_activity restores the scene before a recorded call when its bounded snapshot is still retained.",
   "Textures are procedural ids (wood, planks, stone, brick, metal, rust, cloth, clay, hex, sand, moss, lava, stripes), not image files.",
   "Imported GLB/OBJ nodes expose materialSlots with id, name, color, and an optional override. Pass slot to meshwick_set_material to replace one imported material; untouched slots keep the source material. Slot overrides export as separate glTF materials.",

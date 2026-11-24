@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import {
   Box,
   Check,
@@ -38,11 +38,12 @@ import { IMAGE_PRESET_SPECS } from "@/lib/meshwick/image-presets";
 import { planAsset } from "@/lib/meshwick/plan-asset";
 import { localPlan, normalizeModelPlan } from "@/lib/meshwick/planner";
 import { withPivot } from "@/lib/meshwick/pivot";
+import { baseProfile } from "@/lib/meshwick/profiles";
 import { canRigNode, createDefaultRig, resetRigPose, sampleRigPose, updateRigPose } from "@/lib/meshwick/rigging";
 import type { ActivityView } from "@/lib/meshwick/activity";
 import { SHADER_GROUPS, SHADERS, type ShaderId } from "@/lib/meshwick/shaders";
 import type { ProjectSummary } from "@/lib/meshwick/projects";
-import { describeScene, estimateTris, material, MAX_IMAGE_SOURCE, MAX_LOD_LEVELS, MAX_RIG_BONES, MAX_RIGS, mergeMaterial, sanitizeScene, NODE_CAP, type AnimationProperty, type CameraDoc, type EnvironmentId, type KitId, type MaterialSpec, type Primitive, type RecipeId, type SceneDoc, type SceneLod, type SceneNode, type SceneRig, type TextureKind, type ToolCall, type Vec3 } from "@/lib/meshwick/types";
+import { describeScene, estimateTris, material, MAX_IMAGE_SOURCE, MAX_LOD_LEVELS, MAX_RIG_BONES, MAX_RIGS, mergeMaterial, PROFILE_BEVEL_MAX, PROFILE_DEPTH_MAX, PROFILE_DEPTH_MIN, PROFILE_HOLES_MAX, PROFILE_POINTS_MAX, PROFILE_POINTS_MIN, PROFILE_SEGMENTS_MAX, PROFILE_SEGMENTS_MIN, PROFILE_SPAN, sanitizeScene, NODE_CAP, type AnimationProperty, type CameraDoc, type EnvironmentId, type KitId, type MaterialSpec, type Primitive, type ProfilePoint, type RecipeId, type SceneDoc, type SceneLod, type SceneNode, type SceneProfile, type SceneRig, type TextureKind, type ToolCall, type Vec3 } from "@/lib/meshwick/types";
 import { deepestGroupForNodes, findLodForNode, groupNodeIds, nodeGroup, type SceneGroup } from "@/lib/meshwick/types";
 import { IMAGE_MODES, type ImageMode } from "@/lib/meshwick/image-mesh";
 import { defaultParams, EXTRUDES, KITS, LATHES, PRIMITIVE_MAX, PRIMITIVE_MIN, PRIMITIVE_PARAM_KEYS, PRIMITIVES, TEXTURES } from "@/lib/meshwick/types";
@@ -1952,6 +1953,297 @@ function PrimitiveGeometryPanel({ node }: { node: SceneNode }) {
   );
 }
 
+type ProfileTarget = { group: "outline" | "hole"; hole: number; index: number };
+
+function profileDraft(node: SceneNode): SceneProfile {
+  if (node.profile) return node.profile;
+  return baseProfile(node.kind === "extrude" ? "extrude" : "lathe", node.shape);
+}
+
+function profilePath(points: ProfilePoint[]): string {
+  return points.map(([x, y], index) => `${index === 0 ? "M" : "L"}${x.toFixed(3)} ${(-y).toFixed(3)}`).join(" ") + " Z";
+}
+
+function ProfilePanel({ node }: { node: SceneNode }) {
+  const kind: "lathe" | "extrude" = node.kind === "extrude" ? "extrude" : "lathe";
+  const draft = profileDraft(node);
+  const holes = draft.holes ?? [];
+  const [target, setTarget] = useState<ProfileTarget | null>(null);
+  const drag = useRef<ProfileTarget | null>(null);
+  const svgRef = useRef<SVGSVGElement>(null);
+
+  const mirrored = kind === "lathe" ? [...draft.points, ...draft.points.map(([x, y]) => [-x, y] as ProfilePoint)] : draft.points;
+  const shown = [...mirrored, ...holes.flat()];
+  const xs = shown.map(([x]) => x);
+  const ys = shown.map(([, y]) => y);
+  const span = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
+  const pad = Math.max(0.12, span * 0.12);
+  const minX = Math.min(...xs) - pad;
+  const maxX = Math.max(...xs) + pad;
+  const minY = Math.min(...ys, 0) - pad;
+  const maxY = Math.max(...ys, 0) + pad;
+  const width = Math.max(0.6, maxX - minX);
+  const height = Math.max(0.6, maxY - minY);
+  const handle = Math.max(width, height) * 0.02;
+
+  const apply = (next: SceneProfile, record: boolean) =>
+    useMeshwick.getState().patchNode(node.id, (current) => ({ ...current, profile: next }), record);
+
+  const setPoint = (id: ProfileTarget, point: ProfilePoint) => {
+    useMeshwick.getState().patchNode(node.id, (current) => {
+      const base = profileDraft(current);
+      const next: SceneProfile = { ...base, points: base.points.map((item) => [...item] as ProfilePoint) };
+      if (id.group === "outline") {
+        next.points[id.index] = point;
+      } else if (next.holes?.[id.hole]) {
+        next.holes = next.holes.map((hole, h) => (h === id.hole ? hole.map((item, i) => (i === id.index ? point : item)) : hole));
+      }
+      return { ...current, profile: next };
+    }, false);
+  };
+
+  const toPoint = (event: ReactPointerEvent<SVGSVGElement>): ProfilePoint | null => {
+    const svg = svgRef.current;
+    const ctm = svg?.getScreenCTM();
+    if (!svg || !ctm) return null;
+    const cursor = svg.createSVGPoint();
+    cursor.x = event.clientX;
+    cursor.y = event.clientY;
+    const local = cursor.matrixTransform(ctm.inverse());
+    const low = kind === "lathe" ? 0 : -PROFILE_SPAN;
+    const x = Math.min(PROFILE_SPAN, Math.max(low, local.x));
+    const y = Math.min(PROFILE_SPAN, Math.max(low, -local.y));
+    return [Math.round(x * 1000) / 1000, Math.round(y * 1000) / 1000];
+  };
+
+  const beginDrag = (event: ReactPointerEvent<SVGCircleElement>, id: ProfileTarget) => {
+    event.stopPropagation();
+    event.preventDefault();
+    useMeshwick.getState().pushPast(useMeshwick.getState().scene);
+    drag.current = id;
+    setTarget(id);
+    svgRef.current?.setPointerCapture(event.pointerId);
+  };
+
+  /** Insert after the selected point, or append when nothing in that outline is selected. */
+  const insertPoint = (point: ProfilePoint | null, group: "outline" | "hole", record: boolean): ProfileTarget => {
+    let inserted: ProfileTarget = { group: "outline", hole: 0, index: draft.points.length };
+    useMeshwick.getState().patchNode(node.id, (current) => {
+      const base = profileDraft(current);
+      const next: SceneProfile = { ...base, points: base.points.map((item) => [...item] as ProfilePoint) };
+      if (group === "hole" && base.holes?.length) {
+        const holeIndex = Math.min(target?.group === "hole" ? target.hole : 0, base.holes.length - 1);
+        const hole = base.holes[holeIndex].map((item) => [...item] as ProfilePoint);
+        const at = target?.group === "hole" && target.hole === holeIndex ? Math.min(hole.length, target.index + 1) : hole.length;
+        const from = hole[Math.max(0, at - 1)] ?? hole[0];
+        const to = hole[at % hole.length] ?? from;
+        hole.splice(at, 0, point ?? ([(from[0] + to[0]) / 2, (from[1] + to[1]) / 2] as ProfilePoint));
+        next.holes = base.holes.map((item, index) => (index === holeIndex ? hole : item));
+        inserted = { group: "hole", hole: holeIndex, index: at };
+      } else {
+        const at = target?.group === "outline" ? Math.min(next.points.length, target.index + 1) : next.points.length;
+        const from = next.points[Math.max(0, at - 1)] ?? next.points[0];
+        const to = next.points[at % next.points.length] ?? from;
+        next.points.splice(at, 0, point ?? ([(from[0] + to[0]) / 2, (from[1] + to[1]) / 2] as ProfilePoint));
+        inserted = { group: "outline", hole: 0, index: at };
+      }
+      return { ...current, profile: next };
+    }, record);
+    setTarget(inserted);
+    return inserted;
+  };
+
+  const activatePad = (event: ReactPointerEvent<SVGSVGElement>) => {
+    if (drag.current) return;
+    const point = toPoint(event);
+    if (!point) return;
+    useMeshwick.getState().pushPast(useMeshwick.getState().scene);
+    const inserted = insertPoint(point, target?.group === "hole" ? "hole" : "outline", false);
+    drag.current = inserted;
+    setTarget(inserted);
+    svgRef.current?.setPointerCapture(event.pointerId);
+  };
+
+  const removePoint = () => {
+    if (!target) return;
+    const list = target.group === "outline" ? draft.points : holes[target.hole];
+    const floor = target.group === "outline" ? PROFILE_POINTS_MIN : PROFILE_POINTS_MIN + 1;
+    if (!list || list.length <= floor) return;
+    const next: SceneProfile = { ...draft, points: draft.points.map((item) => [...item] as ProfilePoint) };
+    if (target.group === "outline") next.points.splice(target.index, 1);
+    else next.holes = holes.map((hole, h) => (h === target.hole ? hole.filter((_, index) => index !== target.index) : hole));
+    apply(next, true);
+    setTarget(null);
+  };
+
+  const addHole = () => {
+    if (holes.length >= PROFILE_HOLES_MAX) return;
+    const xsOnly = draft.points.map(([x]) => x);
+    const ysOnly = draft.points.map(([, y]) => y);
+    const cx = (Math.min(...xsOnly) + Math.max(...xsOnly)) / 2;
+    const cy = (Math.min(...ysOnly) + Math.max(...ysOnly)) / 2;
+    const size = Math.max(0.05, Math.min(Math.max(...xsOnly) - Math.min(...xsOnly), Math.max(...ysOnly) - Math.min(...ysOnly)) * 0.18);
+    const hole: ProfilePoint[] = [
+      [cx - size, cy - size * 0.6],
+      [cx + size, cy - size * 0.6],
+      [cx + size, cy + size * 0.6],
+      [cx - size, cy + size * 0.6],
+    ];
+    apply({ ...draft, holes: [...holes, hole] }, true);
+    setTarget({ group: "hole", hole: holes.length, index: 0 });
+  };
+
+  const removeHole = () => {
+    if (target?.group !== "hole" || !holes.length) return;
+    const next = holes.filter((_, index) => index !== target.hole);
+    apply({ ...draft, holes: next.length ? next : undefined }, true);
+    setTarget(null);
+  };
+
+  const setNumber = (key: "segments" | "depth" | "bevel", raw: string) => {
+    if (raw === "") return;
+    const value = Number(raw);
+    if (!Number.isFinite(value)) return;
+    if (key === "segments") {
+      apply({ ...draft, segments: Math.min(PROFILE_SEGMENTS_MAX, Math.max(PROFILE_SEGMENTS_MIN, Math.round(value))) }, true);
+    } else if (key === "depth") {
+      apply({ ...draft, depth: Math.min(PROFILE_DEPTH_MAX, Math.max(PROFILE_DEPTH_MIN, value)) }, true);
+    } else {
+      apply({ ...draft, bevel: Math.min(PROFILE_BEVEL_MAX, Math.max(0, value)) }, true);
+    }
+  };
+
+  const reset = () => {
+    useMeshwick.getState().patchNode(node.id, (current) => {
+      const next = { ...current };
+      delete next.profile;
+      return next;
+    }, true);
+    setTarget(null);
+  };
+
+  const applyAsNew = () => {
+    const result = applyTool(useMeshwick.getState().scene, "meshwick_set_profile", {
+      kind,
+      preset: node.shape,
+      points: draft.points,
+      holes: kind === "extrude" ? holes : undefined,
+      depth: kind === "extrude" ? draft.depth : undefined,
+      bevel: kind === "extrude" ? draft.bevel : undefined,
+      segments: draft.segments,
+      name: node.name + " sketch",
+      position: [node.position[0] + 1.2, node.position[1], node.position[2]],
+      rotation: node.rotation,
+      scale: node.scale,
+      material: node.material,
+    });
+    if (result.ok === false) return;
+    useMeshwick.getState().commit(result.scene, result.scene.nodes.at(-1)?.id ?? null);
+  };
+
+  const active = (id: ProfileTarget) =>
+    Boolean(target && target.group === id.group && target.index === id.index && (id.group === "outline" || target.hole === id.hole));
+  const outline = kind === "lathe"
+    ? [...draft.points, ...[...draft.points].reverse().map(([x, y]) => [-x, y] as ProfilePoint)]
+    : draft.points;
+  const d = kind === "lathe" ? profilePath(outline) : [profilePath(draft.points), ...holes.map((hole) => profilePath(hole))].join(" ");
+  const segments = draft.segments ?? (kind === "lathe" ? 20 : 6);
+
+  return (
+    <fieldset className="profile-field">
+      <legend>Profile sketch</legend>
+      <div className="profile-pad">
+        <svg
+          ref={svgRef}
+          viewBox={`${minX.toFixed(3)} ${(-maxY).toFixed(3)} ${width.toFixed(3)} ${height.toFixed(3)}`}
+          preserveAspectRatio="xMidYMid meet"
+          onPointerDown={activatePad}
+          onPointerMove={(event) => {
+            const id = drag.current;
+            if (!id) return;
+            const point = toPoint(event);
+            if (point) setPoint(id, point);
+          }}
+          onPointerUp={() => { drag.current = null; }}
+          onPointerCancel={() => { drag.current = null; }}
+        >
+          {Array.from({ length: 7 }, (_, index) => {
+            const x = minX + (width * index) / 6;
+            return <line key={`gx${index}`} x1={x} y1={-maxY} x2={x} y2={-minY} />;
+          })}
+          {Array.from({ length: 5 }, (_, index) => {
+            const y = minY + (height * index) / 4;
+            return <line key={`gy${index}`} x1={minX} y1={-y} x2={maxX} y2={-y} />;
+          })}
+          <path className="profile-fill" d={d} fillRule={kind === "extrude" ? "evenodd" : "nonzero"} />
+          {kind === "lathe" && <line className="profile-axis" x1={0} y1={-maxY} x2={0} y2={-minY} />}
+          {draft.points.map(([x, y], index) => (
+            <circle
+              key={`outline-${index}`}
+              className={active({ group: "outline", hole: 0, index }) ? "profile-handle is-on" : "profile-handle"}
+              cx={x}
+              cy={-y}
+              r={handle}
+              onPointerDown={(event) => beginDrag(event, { group: "outline", hole: 0, index })}
+            />
+          ))}
+          {holes.flatMap((hole, h) =>
+            hole.map(([x, y], index) => (
+              <circle
+                key={`hole-${h}-${index}`}
+                className={active({ group: "hole", hole: h, index }) ? "profile-handle is-on" : "profile-handle"}
+                cx={x}
+                cy={-y}
+                r={handle}
+                onPointerDown={(event) => beginDrag(event, { group: "hole", hole: h, index })}
+              />
+            )),
+          )}
+        </svg>
+      </div>
+      <div className="profile-head">
+        <span>{draft.points.length} points{holes.length ? ` · ${holes.length} hole${holes.length === 1 ? "" : "s"}` : ""}</span>
+        <button type="button" className="text-btn" onClick={reset}>Reset to {node.shape}</button>
+      </div>
+      <div className="profile-tools">
+        <button type="button" className="btn" onClick={() => insertPoint(null, target?.group === "hole" ? "hole" : "outline", true)} disabled={draft.points.length >= PROFILE_POINTS_MAX}>
+          + Point
+        </button>
+        <button type="button" className="btn" onClick={removePoint} disabled={!target}>− Point</button>
+        {kind === "extrude" && (
+          <>
+            <button type="button" className="btn" onClick={addHole} disabled={holes.length >= PROFILE_HOLES_MAX}>+ Hole</button>
+            <button type="button" className="btn" onClick={removeHole} disabled={target?.group !== "hole"}>− Hole</button>
+          </>
+        )}
+        <button type="button" className="btn" onClick={applyAsNew}>Apply as new</button>
+      </div>
+      <div className="profile-numbers">
+        <label>
+          Segments
+          <input type="number" min={PROFILE_SEGMENTS_MIN} max={PROFILE_SEGMENTS_MAX} step={1} value={segments} onChange={(event) => setNumber("segments", event.target.value)} />
+        </label>
+        {kind === "extrude" && (
+          <label>
+            Depth
+            <input type="number" min={PROFILE_DEPTH_MIN} max={PROFILE_DEPTH_MAX} step={0.01} value={Number((draft.depth ?? 0.4).toFixed(3))} onChange={(event) => setNumber("depth", event.target.value)} />
+          </label>
+        )}
+        {kind === "extrude" && (
+          <label>
+            Bevel
+            <input type="number" min={0} max={PROFILE_BEVEL_MAX} step={0.005} value={Number((draft.bevel ?? 0.025).toFixed(3))} onChange={(event) => setNumber("bevel", event.target.value)} />
+          </label>
+        )}
+      </div>
+      <p className="muted">
+        Click the pad to add a point, drag handles to shape it.
+        {kind === "lathe" ? " Horizontal is radius, vertical is height." : " Points are x/y; holes fill as cut-outs."}
+      </p>
+    </fieldset>
+  );
+}
+
 function Inspector({ node }: { node: SceneNode }) {
   const scene = useMeshwick((state) => state.scene);
   const pivotPick = useMeshwick((state) => state.pivotPick);
@@ -2069,6 +2361,7 @@ function Inspector({ node }: { node: SceneNode }) {
         }}
       />
       {node.kind === "primitive" && <PrimitiveGeometryPanel node={node} />}
+      {(node.kind === "lathe" || node.kind === "extrude") && <ProfilePanel node={node} />}
       <div className="row-actions">
         <button type="button" className={pivotPick ? "btn btn-primary" : "btn"} onClick={() => setPivotPick(!pivotPick)}>
           <Crosshair /> {pivotPick ? "Click the mesh…" : "Pick pivot"}

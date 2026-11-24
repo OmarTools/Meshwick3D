@@ -381,6 +381,72 @@ describe("Meshwick live sync", () => {
     assert.equal(missing.content[0].text, "node not found");
   });
 
+  it("draws lathe and extrude profiles and keeps them in place", async () => {
+    const agent = client("meshwick_profile_sketch1");
+    const lathe = await agent.tool("meshwick_add_lathe", { preset: "vase", position: [1, 0, 2] });
+    const latheId = sceneOf(lathe).nodes[0].id;
+
+    const drawn = await agent.tool("meshwick_set_profile", {
+      id: latheId,
+      points: [[0, 0], [0.4, 0], [0.3, 0.5], [0.45, 1.1]],
+      segments: 32,
+    });
+    assert.notEqual(drawn.isError, true, drawn.content[0].text);
+    const updated = sceneOf(drawn).nodes.find((node) => node.id === latheId);
+    assert.deepEqual(updated.profile.points, [[0, 0], [0.4, 0], [0.3, 0.5], [0.45, 1.1]]);
+    assert.equal(updated.profile.segments, 32);
+    assert.deepEqual(updated.position, [1, 0, 2], "profile edits keep the node transform");
+
+    const created = await agent.tool("meshwick_set_profile", {
+      kind: "extrude",
+      preset: "plaque",
+      points: [[-0.5, 0], [0.5, 0], [0.5, 0.6], [-0.5, 0.6]],
+      holes: [[[-0.2, 0.2], [0.2, 0.2], [0.2, 0.4], [-0.2, 0.4]]],
+      depth: 0.25,
+      bevel: 0.01,
+      segments: 4,
+      name: "sign",
+      position: [3, 0, 0],
+    });
+    assert.notEqual(created.isError, true, created.content[0].text);
+    const sign = sceneOf(created).nodes.find((node) => node.name === "sign");
+    assert.equal(sign.kind, "extrude");
+    assert.equal(sign.shape, "plaque");
+    assert.deepEqual(sign.profile.points, [[-0.5, 0], [0.5, 0], [0.5, 0.6], [-0.5, 0.6]]);
+    assert.equal(sign.profile.holes.length, 1);
+    assert.equal(sign.profile.depth, 0.25);
+    assert.equal(sign.profile.bevel, 0.01);
+    assert.deepEqual(sign.position, [3, 0, 0]);
+
+    const scene = await agent.tool("meshwick_get_scene");
+    assert.match(scene.content[0].text, /profile=4pt/);
+    assert.match(scene.content[0].text, /profile=4pt\+1hole/);
+
+    const clamped = await agent.tool("meshwick_set_profile", { id: latheId, points: [[0, 0], [0.2, 0], [0.2, 1]], segments: 500 });
+    assert.equal(sceneOf(clamped).nodes.find((node) => node.id === latheId).profile.segments, 96);
+
+    const tooFew = await agent.tool("meshwick_set_profile", { id: latheId, points: [[1, 1]] });
+    assert.equal(tooFew.isError, true);
+    assert.match(tooFew.content[0].text, /2-32 finite points/);
+
+    const box = await agent.tool("meshwick_add_primitive", { shape: "box" });
+    const boxId = sceneOf(box).nodes.find((node) => node.kind === "primitive").id;
+    const wrongNode = await agent.tool("meshwick_set_profile", { id: boxId, points: [[0, 0], [1, 0], [1, 1]] });
+    assert.equal(wrongNode.isError, true);
+    assert.match(wrongNode.content[0].text, /no editable profile/);
+
+    const holeOnLathe = await agent.tool("meshwick_set_profile", { id: latheId, holes: [[[0, 0], [0.1, 0], [0.1, 0.1]]] });
+    assert.equal(holeOnLathe.isError, true);
+    assert.match(holeOnLathe.content[0].text, /extrude profiles/);
+
+    const noPoints = await agent.tool("meshwick_set_profile", { kind: "lathe" });
+    assert.equal(noPoints.isError, true);
+    assert.match(noPoints.content[0].text, /pass points/);
+
+    const unknownKind = await agent.tool("meshwick_set_profile", { kind: "kit", points: [[0, 0], [1, 0], [1, 1]] });
+    assert.equal(unknownKind.isError, true);
+  });
+
   it("records agent activity, bounds the pull payload, and reverts a call", async () => {
     const agent = client("meshwick_activity_log1");
     const first = await agent.tool("meshwick_add_primitive", { shape: "box", name: "first" });

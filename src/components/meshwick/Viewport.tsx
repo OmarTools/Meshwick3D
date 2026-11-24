@@ -365,7 +365,10 @@ function PrimitiveBody({ node, selected, wire }: { node: SceneNode; selected: bo
 }
 
 function LatheBody({ node, selected, wire }: { node: SceneNode; selected: boolean; wire: boolean }) {
-  const geo = useMemo(() => new THREE.LatheGeometry(profile(node.shape), 20), [node.shape]);
+  const geo = useMemo(() => {
+    const points = node.profile?.points.map(([x, y]) => new THREE.Vector2(x, y)) ?? profile(node.shape);
+    return new THREE.LatheGeometry(points, Math.round(node.profile?.segments ?? 20));
+  }, [node.shape, node.profile]);
   useEffect(() => () => geo.dispose(), [geo]);
   return (
     <mesh geometry={geo} castShadow receiveShadow>
@@ -396,7 +399,7 @@ function LowpolyBody({ node, selected, wire }: { node: SceneNode; selected: bool
 }
 
 function ExtrudeBody({ node, selected, wire }: { node: SceneNode; selected: boolean; wire: boolean }) {
-  const geo = useMemo(() => buildExtrude(node.shape), [node.shape]);
+  const geo = useMemo(() => buildExtrude(node.shape, node.profile), [node.shape, node.profile]);
   useEffect(() => () => geo.dispose(), [geo]);
   return (
     <mesh geometry={geo} castShadow receiveShadow>

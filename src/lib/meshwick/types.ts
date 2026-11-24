@@ -45,6 +45,32 @@ export type LatheId = (typeof LATHES)[number];
 export const EXTRUDES = ["house", "wall", "star", "gem", "plaque", "wedge"] as const;
 export type ExtrudeId = (typeof EXTRUDES)[number];
 
+/** One sketch point. Lathe profiles use [radius, height]; extruded outlines use [x, y]. */
+export type ProfilePoint = [number, number];
+
+/** A drawn profile that overrides a lathe or extrude preset's own outline. */
+export type SceneProfile = {
+  points: ProfilePoint[];
+  /** Closed cut-outs in an extruded outline. */
+  holes?: ProfilePoint[][];
+  /** Extrusion depth in meters. */
+  depth?: number;
+  /** Bevel size in meters; 0 turns it off. */
+  bevel?: number;
+  /** Radial segments for a lathe, curve segments for an extrude. */
+  segments?: number;
+};
+
+export const PROFILE_POINTS_MIN = 2;
+export const PROFILE_POINTS_MAX = 32;
+export const PROFILE_HOLES_MAX = 4;
+export const PROFILE_SPAN = 12;
+export const PROFILE_DEPTH_MIN = 0.02;
+export const PROFILE_DEPTH_MAX = 24;
+export const PROFILE_BEVEL_MAX = 1;
+export const PROFILE_SEGMENTS_MIN = 3;
+export const PROFILE_SEGMENTS_MAX = 96;
+
 export const TEXTURES = [
   "none",
   "wood",
@@ -167,6 +193,8 @@ export type SceneNode = {
   kind: NodeKind;
   shape: string;
   params: Record<string, number>;
+  /** Optional hand-drawn profile overriding a lathe or extrude preset. */
+  profile?: SceneProfile;
   position: Vec3;
   rotation: Vec3;
   scale: Vec3;
@@ -652,6 +680,58 @@ function sanitizeModel(value: unknown): ImportedModel | null {
   };
 }
 
+function sanitizeProfilePoint(value: unknown, lathe: boolean): ProfilePoint | null {
+  if (!Array.isArray(value) || value.length < 2) return null;
+  const x = Number(value[0]);
+  const y = Number(value[1]);
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+  const px = lathe ? clamp(x, 0, PROFILE_SPAN, 0) : clamp(x, -PROFILE_SPAN, PROFILE_SPAN, 0);
+  const py = lathe ? clamp(y, 0, PROFILE_SPAN, 0) : clamp(y, -PROFILE_SPAN, PROFILE_SPAN, 0);
+  return [Math.round(px * 1000) / 1000, Math.round(py * 1000) / 1000];
+}
+
+export function sanitizeProfile(value: unknown, kind: "lathe" | "extrude"): SceneProfile | null {
+  if (!value || typeof value !== "object") return null;
+  const raw = value as Partial<SceneProfile>;
+  if (!Array.isArray(raw.points)) return null;
+  const lathe = kind === "lathe";
+  const points: ProfilePoint[] = [];
+  for (const item of raw.points.slice(0, PROFILE_POINTS_MAX)) {
+    const point = sanitizeProfilePoint(item, lathe);
+    if (!point) continue;
+    const last = points.at(-1);
+    if (last && last[0] === point[0] && last[1] === point[1]) continue;
+    points.push(point);
+  }
+  if (points.length < PROFILE_POINTS_MIN) return null;
+  const profile: SceneProfile = { points };
+  if (kind === "extrude" && Array.isArray(raw.holes)) {
+    const holes: ProfilePoint[][] = [];
+    for (const entry of raw.holes.slice(0, PROFILE_HOLES_MAX)) {
+      if (!Array.isArray(entry)) continue;
+      const hole: ProfilePoint[] = [];
+      for (const item of entry.slice(0, PROFILE_POINTS_MAX)) {
+        const point = sanitizeProfilePoint(item, false);
+        if (point) hole.push(point);
+      }
+      if (hole.length >= PROFILE_POINTS_MIN + 1) holes.push(hole);
+    }
+    if (holes.length) profile.holes = holes;
+  }
+  if (kind === "extrude") {
+    if (typeof raw.depth === "number" && Number.isFinite(raw.depth)) {
+      profile.depth = Math.round(clamp(raw.depth, PROFILE_DEPTH_MIN, PROFILE_DEPTH_MAX, 0.4) * 1000) / 1000;
+    }
+    if (typeof raw.bevel === "number" && Number.isFinite(raw.bevel)) {
+      profile.bevel = Math.round(clamp(raw.bevel, 0, PROFILE_BEVEL_MAX, 0.025) * 1000) / 1000;
+    }
+  }
+  if (typeof raw.segments === "number" && Number.isFinite(raw.segments)) {
+    profile.segments = Math.round(clamp(raw.segments, PROFILE_SEGMENTS_MIN, PROFILE_SEGMENTS_MAX, lathe ? 20 : 6));
+  }
+  return profile;
+}
+
 function sanitizeNode(value: unknown): SceneNode | null {
   if (!value || typeof value !== "object") return null;
   const raw = value as Partial<SceneNode>;
@@ -681,12 +761,14 @@ function sanitizeNode(value: unknown): SceneNode | null {
     : kind === "model"
       ? {}
       : numRecord(raw.params);
+  const profile = kind === "lathe" || kind === "extrude" ? sanitizeProfile(raw.profile, kind) : null;
   return {
     id: typeof raw.id === "string" && raw.id.length < 40 ? raw.id : `n${Math.random().toString(36).slice(2, 8)}`,
     name: typeof raw.name === "string" && raw.name.trim() ? raw.name.trim().slice(0, 48) : kind === "model" ? model?.name ?? "model" : shape,
     kind,
     shape,
     params,
+    ...(profile ? { profile } : {}),
     position: vec3(raw.position, -40, 40) ?? [0, 0, 0],
     rotation: vec3(raw.rotation, -720, 720) ?? [0, 0, 0],
     scale: sanitizeScale(raw.scale),
@@ -1006,7 +1088,10 @@ export function estimateTris(node: SceneNode): number {
     }
   }
   if (node.kind === "kit") return 220;
-  if (node.kind === "lathe") return 320;
+  if (node.kind === "lathe") {
+    if (!node.profile) return 320;
+    return Math.max(0, Math.round((node.profile.segments ?? 20) * (node.profile.points.length - 1) * 2));
+  }
   if (node.kind === "lowpoly") return node.mesh ? node.mesh.indices.length / 3 : lowpolyTris(node.shape);
   return 96;
 }
@@ -1027,7 +1112,10 @@ export function describeScene(scene: SceneDoc): string {
     const lod = findLodForNode(scene.lods, node.id);
     const lodLabel = lod ? ` lod=${lod.lod.name}:${lod.level.name}@${lod.level.distance}m` : "";
     const pivot = node.pivot.some((n) => Math.abs(n) > 0.0001) ? ` pivot=${node.pivot.map((n) => n.toFixed(2)).join(",")}` : "";
-    lines.push(`- ${node.id} ${node.name} ${node.kind}:${node.shape} pos=${p} ${node.material.color} tex=${node.material.texture}${shade}${grouped}${lodLabel}${pivot}`);
+    const profile = node.profile
+      ? ` profile=${node.profile.points.length}pt${node.profile.holes?.length ? `+${node.profile.holes.length}hole` : ""}`
+      : "";
+    lines.push(`- ${node.id} ${node.name} ${node.kind}:${node.shape} pos=${p} ${node.material.color} tex=${node.material.texture}${shade}${grouped}${lodLabel}${pivot}${profile}`);
   }
   for (const group of scene.groups) {
     const total = groupNodeIds(scene.groups, group.id);
