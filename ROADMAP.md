@@ -265,7 +265,9 @@ marked; the rest is folded into the sections above.
       geometry, and hard faceted normals (shipped as the `meshwick_png_3d` origami
       mode)
 - [x] `distanceTransform` (ported as a chamfer field inside `image-mesh.ts`)
-- [ ] Five image-driven presets, listed under Content above
+- [x] Five image-driven presets — shipped as bundled `meshwick_png_3d`
+      templates, the Image to 3D shelf, and a build test per preset (see
+      Content above)
 
 **polyforge-3d** — MCP modeler whose tool surface overlaps Meshwick:
 
