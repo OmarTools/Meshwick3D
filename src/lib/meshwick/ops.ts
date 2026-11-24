@@ -11,6 +11,7 @@ import { explodeMesh, isExplodeMode, mergeMeshes } from "./explode";
 import { gearMesh, isGearStyle, ropeMesh } from "./generators";
 import { baseProfile } from "./profiles";
 import { assemblyReport, assemblySummary, isLodAlternate } from "./assembly";
+import { buildTextureLab, LAB_PATTERNS, type LabPattern } from "./texture-lab";
 import { drapeMesh } from "./cloth";
 import { erodeMesh, isErodeMode } from "./erode";
 import { attachToBone } from "./attach";
@@ -57,6 +58,8 @@ import {
   isLathe,
   isPrimitive,
   isRecipe,
+  MAX_IMAGE_SOURCE,
+  isTexture,
   material,
   mergeMaterial,
   PRIMITIVE_MAX,
@@ -1445,6 +1448,44 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
         scene: mapNode(scene, node.id, (current) => ({ ...current, params: result.params })),
         note: "geometry " + node.name + " (" + changed.join(", ") + ")",
       };
+    }
+    case "meshwick_texture_lab": {
+      const node = typeof args.id === "string" ? find(scene, args.id) : undefined;
+      if (args.id !== undefined && !node) return { scene, note: "node not found", ok: false };
+      const texture = typeof args.texture === "string" ? args.texture : node?.material.texture ?? "stone";
+      if (!isTexture(texture)) return { scene, note: "unknown texture", ok: false };
+      const patternArg = typeof args.pattern === "string" ? args.pattern : "";
+      if (patternArg && !(LAB_PATTERNS as readonly string[]).includes(patternArg)) {
+        return { scene, note: "pattern must be one of " + LAB_PATTERNS.join(", "), ok: false };
+      }
+      const result = buildTextureLab({
+        texture,
+        pattern: patternArg ? (patternArg as LabPattern) : undefined,
+        size: clamp(args.size, 64, 512, 256),
+        seed: typeof args.seed === "number" ? args.seed : 0,
+        bump: typeof args.bump === "number" ? args.bump : 1,
+        roughness: typeof args.roughness === "number" ? args.roughness : node?.material.roughness,
+        metalness: typeof args.metalness === "number" ? args.metalness : node?.material.metalness,
+        color: typeof args.color === "string" ? args.color : node?.material.color,
+        accent: typeof args.accent === "string" ? args.accent : node?.material.accent,
+      });
+      let next = scene;
+      let applied: string | undefined;
+      if (node && args.apply === true) {
+        if (result.albedo.image.length > MAX_IMAGE_SOURCE) {
+          return { scene, note: "lab albedo exceeds the material image limit; use a smaller size", ok: false };
+        }
+        next = mapNode(scene, node.id, (current) => ({
+          ...current,
+          material: mergeMaterial(current.material, {
+            image: result.albedo.image,
+            imageName: `lab-${result.pattern}-albedo.png`,
+            color: "#ffffff",
+          }),
+        }));
+        applied = node.id;
+      }
+      return { scene: next, note: JSON.stringify(applied ? { ...result, applied } : result) };
     }
     case "meshwick_set_profile": {
       const node = find(scene, args.id);

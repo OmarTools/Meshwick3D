@@ -10,6 +10,7 @@ import { GEAR_STYLES } from "./generators";
 import { LOWPOLY, MAX_POLY_TRIANGLES, MAX_POLY_VERTICES } from "./lowpoly";
 import { SCULPT_OPS } from "./sculpt";
 import { SHADERS } from "./shaders";
+import { LAB_PATTERNS } from "./texture-lab";
 
 const vec = {
   type: "array",
@@ -622,6 +623,27 @@ const RAW_TOOLS: ToolSpec[] = [
     },
   },
   {
+    name: "meshwick_texture_lab",
+    description:
+      "Export a matching PBR map set for a material: albedo, tangent-space normal, and packed metallic-roughness PNGs as data URLs. One tileable height field drives all three, so bumps line up across the maps. pattern defaults from texture (wood/planks to grain, stone, brick, metal to brushed, rust, cloth to weave, hex/circuit/scifi to plates, sand to speckle, and so on) and can be set explicitly. size is 64-512 (default 256) and drives the payload size; seed varies the pattern, bump scales the normal slope. The metallic-roughness map packs occlusion in R, roughness in G, and metalness in B. Pass id with apply true to set the albedo on that node's material and whiten its tint so the map shows true.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "string", description: "Node whose material supplies colours and receives the albedo when apply is true." },
+        texture: { type: "string", enum: [...TEXTURES], description: "Procedural texture id to derive the maps from." },
+        pattern: { type: "string", enum: [...LAB_PATTERNS], description: "Override the pattern family." },
+        size: { type: "number", minimum: 64, maximum: 512, description: "Map size in pixels. Default 256." },
+        seed: { type: "number", description: "Pattern variation, 0-9999. Default 0." },
+        bump: { type: "number", minimum: 0, maximum: 4, description: "Normal-map slope multiplier. Default 1; 0 is flat." },
+        roughness: { type: "number", minimum: 0, maximum: 1, description: "Base roughness. Defaults to the node material." },
+        metalness: { type: "number", minimum: 0, maximum: 1, description: "Base metalness. Defaults to the node material." },
+        color: { type: "string", description: "Base #rrggbb. Defaults to the node material colour." },
+        accent: { type: "string", description: "Groove and highlight #rrggbb." },
+        apply: { type: "boolean", description: "Set the albedo on the node material. Default false." },
+      },
+    },
+  },
+  {
     name: "meshwick_snap_face",
     description:
       "Snap a node flush to a target node's nearest face, or to the ground. The node moves as a whole; rotation and scale are unchanged. target is a node id or \"ground\" (the default). face picks left/right/front/back/top/bottom; omit it to use the nearest face the node is already outside of. gap leaves that much clear space in meters, and align (default true) centres the node on the target face's other two axes.",
@@ -1158,6 +1180,7 @@ export const SERVER_INSTRUCTIONS = [
   "Prefer meshwick_add_lowpoly when the brief asks for lowpoly or faceted models, meshwick_add_kit for quick props, and meshwick_recipe for a whole layout. Use meshwick_repeat for rows, grids, and rings and meshwick_ground to settle a blockout on y=0. Groups are nested logical assemblies: meshwick_group makes one, optionally under a parent, and a selected subset inside a group becomes a child assembly; meshwick_transform_nodes moves, rotates, or scales a whole subtree as a unit, and meshwick_ungroup dissolves one group while promoting its children. Mutations update the session; when the URL carries ?session=<id> from the Meshwick Wire pane, edits appear in the open studio live. Otherwise pass arguments.scene on every mutating call so it is stateless; structuredContent.scene is the next document.",
   "Use meshwick_update_geometry to resize a primitive in place; it updates width/height/depth/radius/top/base/inner/tube/length without moving the node. Use meshwick_set_profile to draw a lathe silhouette or an extruded outline with holes, depth, and bevel; the same profile renders in the studio Sketch panel.",
   "meshwick_snap_face seats a node flush to another node's face or to the ground, keeping its rotation and scale; meshwick_assembly_qa reports floating parts, overlapping oriented boxes, and per-part bounds without changing the scene.",
+  "meshwick_texture_lab exports albedo, tangent-space normal, and packed metallic-roughness (R occlusion, G roughness, B metalness) PNGs for a material without a canvas, plus enough options to match the procedural texture. Pass apply with an id to use the albedo in the scene.",
   "Every MCP session records recent tool calls. meshwick/pull returns activity summaries, meshwick_activity lists them, and meshwick_revert_activity restores the scene before a recorded call when its bounded snapshot is still retained.",
   "Textures are procedural ids (wood, planks, stone, brick, metal, rust, cloth, clay, hex, sand, moss, lava, stripes), not image files.",
   "Imported GLB/OBJ nodes expose materialSlots with id, name, color, and an optional override. Pass slot to meshwick_set_material to replace one imported material; untouched slots keep the source material. Slot overrides export as separate glTF materials.",

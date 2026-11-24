@@ -115,9 +115,15 @@ drawing, face-level assembly checks, and texture-map export.
       and overlap use a fitted oriented box per node and a 15-axis SAT, so a
       rotated plank can pass beside a box whose AABB it clips. The scene summary
       now lists each node's world size and triangle count.
-- [ ] Texture Lab — export albedo, tangent-space normal, and packed
-      metallic-roughness maps; then optionally wire normal and roughness into
-      the material schema and GLB export.
+- [x] Texture Lab — `meshwick_texture_lab` bakes a matching albedo,
+      tangent-space normal (Sobel over the same tileable height field), and
+      packed metallic-roughness (R occlusion, G roughness, B metalness) PNG set
+      without a canvas. Pattern, size, seed, bump, colour, roughness, and
+      metalness are controllable, and one flag applies the albedo to a node. The
+      Inspector shows the three maps with PNG downloads and a Use albedo action.
+- [ ] PBR map slots — wire normal and packed metallic-roughness into the
+      material schema, viewport, and GLB export; the map files are generated
+      but not yet sampled by the renderer or exporter.
 - [ ] Asset thumbnails — capture a small viewport thumbnail when saving a
       prefab, with a byte cap inside the existing asset library budget.
 - [ ] Optional: pixel texture painter, arbitrary-axis ring arrays, and extra

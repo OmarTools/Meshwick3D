@@ -524,6 +524,52 @@ describe("Meshwick live sync", () => {
     assert.equal(missing.isError, true);
   });
 
+  it("exports matching albedo, normal, and packed metallic-roughness maps", async () => {
+    const agent = client("meshwick_texture_lab1");
+    const added = await agent.tool("meshwick_add_primitive", {
+      shape: "box",
+      material: { color: "#a56b3c", texture: "wood", roughness: 0.8, metalness: 0.1 },
+    });
+    const id = sceneOf(added).nodes[0].id;
+
+    const response = await agent.tool("meshwick_texture_lab", { id, size: 64 });
+    assert.notEqual(response.isError, true, response.content[0].text);
+    const lab = JSON.parse(response.content[0].text);
+    assert.equal(lab.pattern, "grain");
+    assert.equal(lab.size, 64);
+    for (const key of ["albedo", "normal", "metallicRoughness"]) {
+      assert.match(lab[key].image, /^data:image\/png;base64,/);
+      const png = Buffer.from(lab[key].image.split(",")[1], "base64");
+      assert.equal(png.subarray(1, 4).toString("ascii"), "PNG");
+      assert.equal(png.readUInt32BE(16), 64);
+      assert.equal(png.readUInt32BE(20), 64);
+      assert.equal(lab[key].bytes, png.length);
+    }
+
+    const { decodePngData } = await server.ssrLoadModule("/src/lib/meshwick/png.ts");
+    const flat = JSON.parse(
+      (await agent.tool("meshwick_texture_lab", { texture: "none", size: 64, roughness: 0.5, metalness: 0.25 })).content[0].text,
+    );
+    assert.equal(flat.pattern, "flat");
+    const normal = decodePngData(flat.normal.image);
+    assert.deepEqual([normal.data[0], normal.data[1], normal.data[2]], [128, 128, 255], "a flat height field yields a tangent-space up normal");
+    const packed = decodePngData(flat.metallicRoughness.image);
+    assert.equal(packed.data[0], 217, "occlusion sits in R");
+    assert.ok(Math.abs(packed.data[1] - 128) <= 1, `roughness in G (${packed.data[1]})`);
+    assert.ok(Math.abs(packed.data[2] - 64) <= 1, `metalness in B (${packed.data[2]})`);
+    assert.equal(packed.data[3], 255);
+
+    const applied = await agent.tool("meshwick_texture_lab", { id, size: 64, apply: true });
+    const material = sceneOf(applied).nodes.find((node) => node.id === id).material;
+    assert.match(material.image, /^data:image\/png;base64,/);
+    assert.equal(material.imageName, "lab-grain-albedo.png");
+    assert.equal(material.color, "#ffffff");
+
+    const unknown = await agent.tool("meshwick_texture_lab", { pattern: "diagonal" });
+    assert.equal(unknown.isError, true);
+    assert.match(unknown.content[0].text, /pattern must be one of/);
+  });
+
   it("records agent activity, bounds the pull payload, and reverts a call", async () => {
     const agent = client("meshwick_activity_log1");
     const first = await agent.tool("meshwick_add_primitive", { shape: "box", name: "first" });

@@ -39,6 +39,7 @@ import { planAsset } from "@/lib/meshwick/plan-asset";
 import { localPlan, normalizeModelPlan } from "@/lib/meshwick/planner";
 import { withPivot } from "@/lib/meshwick/pivot";
 import { baseProfile } from "@/lib/meshwick/profiles";
+import { buildTextureLab, type TextureLabResult } from "@/lib/meshwick/texture-lab";
 import { canRigNode, createDefaultRig, resetRigPose, sampleRigPose, updateRigPose } from "@/lib/meshwick/rigging";
 import type { ActivityView } from "@/lib/meshwick/activity";
 import { SHADER_GROUPS, SHADERS, type ShaderId } from "@/lib/meshwick/shaders";
@@ -1970,6 +1971,7 @@ function ProfilePanel({ node }: { node: SceneNode }) {
   const holes = draft.holes ?? [];
   const [target, setTarget] = useState<ProfileTarget | null>(null);
   const drag = useRef<ProfileTarget | null>(null);
+  const frame = useRef<{ minX: number; maxX: number; minY: number; maxY: number } | null>(null);
   const svgRef = useRef<SVGSVGElement>(null);
 
   const mirrored = kind === "lathe" ? [...draft.points, ...draft.points.map(([x, y]) => [-x, y] as ProfilePoint)] : draft.points;
@@ -1982,8 +1984,11 @@ function ProfilePanel({ node }: { node: SceneNode }) {
   const maxX = Math.max(...xs) + pad;
   const minY = Math.min(...ys, 0) - pad;
   const maxY = Math.max(...ys, 0) + pad;
-  const width = Math.max(0.6, maxX - minX);
-  const height = Math.max(0.6, maxY - minY);
+  const live = { minX, maxX, minY, maxY };
+  // Freeze the view during a drag; a live domain would rescale the pad under the cursor.
+  const view = drag.current && frame.current ? frame.current : live;
+  const width = Math.max(0.6, view.maxX - view.minX);
+  const height = Math.max(0.6, view.maxY - view.minY);
   const handle = Math.max(width, height) * 0.02;
 
   const apply = (next: SceneProfile, record: boolean) =>
@@ -2020,6 +2025,7 @@ function ProfilePanel({ node }: { node: SceneNode }) {
     event.stopPropagation();
     event.preventDefault();
     useMeshwick.getState().pushPast(useMeshwick.getState().scene);
+    frame.current = live;
     drag.current = id;
     setTarget(id);
     svgRef.current?.setPointerCapture(event.pointerId);
@@ -2058,6 +2064,7 @@ function ProfilePanel({ node }: { node: SceneNode }) {
     const point = toPoint(event);
     if (!point) return;
     useMeshwick.getState().pushPast(useMeshwick.getState().scene);
+    frame.current = live;
     const inserted = insertPoint(point, target?.group === "hole" ? "hole" : "outline", false);
     drag.current = inserted;
     setTarget(inserted);
@@ -2155,7 +2162,7 @@ function ProfilePanel({ node }: { node: SceneNode }) {
       <div className="profile-pad">
         <svg
           ref={svgRef}
-          viewBox={`${minX.toFixed(3)} ${(-maxY).toFixed(3)} ${width.toFixed(3)} ${height.toFixed(3)}`}
+          viewBox={`${view.minX.toFixed(3)} ${(-view.maxY).toFixed(3)} ${width.toFixed(3)} ${height.toFixed(3)}`}
           preserveAspectRatio="xMidYMid meet"
           onPointerDown={activatePad}
           onPointerMove={(event) => {
@@ -2168,15 +2175,15 @@ function ProfilePanel({ node }: { node: SceneNode }) {
           onPointerCancel={() => { drag.current = null; }}
         >
           {Array.from({ length: 7 }, (_, index) => {
-            const x = minX + (width * index) / 6;
-            return <line key={`gx${index}`} x1={x} y1={-maxY} x2={x} y2={-minY} />;
+            const x = view.minX + (width * index) / 6;
+            return <line key={`gx${index}`} x1={x} y1={-view.maxY} x2={x} y2={-view.minY} />;
           })}
           {Array.from({ length: 5 }, (_, index) => {
-            const y = minY + (height * index) / 4;
-            return <line key={`gy${index}`} x1={minX} y1={-y} x2={maxX} y2={-y} />;
+            const y = view.minY + (height * index) / 4;
+            return <line key={`gy${index}`} x1={view.minX} y1={-y} x2={view.maxX} y2={-y} />;
           })}
           <path className="profile-fill" d={d} fillRule={kind === "extrude" ? "evenodd" : "nonzero"} />
-          {kind === "lathe" && <line className="profile-axis" x1={0} y1={-maxY} x2={0} y2={-minY} />}
+          {kind === "lathe" && <line className="profile-axis" x1={0} y1={-view.maxY} x2={0} y2={-view.minY} />}
           {draft.points.map(([x, y], index) => (
             <circle
               key={`outline-${index}`}
@@ -2241,6 +2248,74 @@ function ProfilePanel({ node }: { node: SceneNode }) {
         {kind === "lathe" ? " Horizontal is radius, vertical is height." : " Points are x/y; holes fill as cut-outs."}
       </p>
     </fieldset>
+  );
+}
+
+function TextureLabPanel({ node }: { node: SceneNode }) {
+  const [maps, setMaps] = useState<TextureLabResult | null>(null);
+  const [busy, setBusy] = useState(false);
+  async function bake() {
+    setBusy(true);
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    try {
+      setMaps(
+        buildTextureLab({
+          texture: node.material.texture,
+          size: 128,
+          roughness: node.material.roughness,
+          metalness: node.material.metalness,
+          color: node.material.color,
+          accent: node.material.accent,
+        }),
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+  const useAlbedo = () => {
+    if (!maps) return;
+    useMeshwick.getState().patchNode(
+      node.id,
+      (current) => ({
+        ...current,
+        material: mergeMaterial(current.material, {
+          image: maps.albedo.image,
+          imageName: `lab-${maps.pattern}-albedo.png`,
+          color: "#ffffff",
+        }),
+      }),
+      true,
+    );
+  };
+  return (
+    <div className="texture-lab">
+      <div className="row-actions">
+        <button type="button" className="btn" onClick={bake} disabled={busy}>
+          {busy ? "Baking maps…" : "Texture Lab"}
+        </button>
+        {maps && (
+          <button type="button" className="btn" onClick={useAlbedo}>
+            Use albedo
+          </button>
+        )}
+      </div>
+      {maps && (
+        <>
+          <div className="lab-maps">
+            {(["albedo", "normal", "metallicRoughness"] as const).map((key) => (
+              <figure key={key}>
+                <img src={maps[key].image} alt={`${maps.pattern} ${key} map`} />
+                <figcaption>
+                  <span>{key === "metallicRoughness" ? "metal-rough" : key}</span>
+                  <a href={maps[key].image} download={`${node.name}-${maps.pattern}-${key}.png`}>PNG</a>
+                </figcaption>
+              </figure>
+            ))}
+          </div>
+          <p className="muted">{maps.size}px · {maps.pattern} · R occlusion, G roughness, B metalness</p>
+        </>
+      )}
+    </div>
   );
 }
 
@@ -2445,6 +2520,7 @@ function Inspector({ node }: { node: SceneNode }) {
               ))}
             </select>
           </label>
+          <TextureLabPanel node={node} />
           <div className="image-slot">
             <span className="kicker">Image texture</span>
             {node.material.image ? (
