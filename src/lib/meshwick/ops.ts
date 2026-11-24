@@ -1475,16 +1475,33 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
       });
       let next = scene;
       let applied: string | undefined;
-      if (node && args.apply === true) {
-        if (result.albedo.image.length > MAX_IMAGE_SOURCE) {
+      const withAlbedo = node && args.apply === true;
+      const withMaps = node && args.applyMaps === true;
+      if (node && (withAlbedo || withMaps)) {
+        if (withAlbedo && result.albedo.image.length > MAX_IMAGE_SOURCE) {
           return { scene, note: "lab albedo exceeds the material image limit; use a smaller size", ok: false };
+        }
+        if (
+          withMaps &&
+          (result.normal.image.length > MAX_IMAGE_SOURCE || result.metallicRoughness.image.length > MAX_IMAGE_SOURCE)
+        ) {
+          return { scene, note: "lab map exceeds the material image limit; use a smaller size", ok: false };
         }
         next = mapNode(scene, node.id, (current) => ({
           ...current,
           material: mergeMaterial(current.material, {
-            image: result.albedo.image,
-            imageName: `lab-${result.pattern}-albedo.png`,
-            color: "#ffffff",
+            ...(withAlbedo
+              ? { image: result.albedo.image, imageName: `lab-${result.pattern}-albedo.png`, color: "#ffffff" }
+              : {}),
+            ...(withMaps
+              ? {
+                  normalImage: result.normal.image,
+                  normalName: `lab-${result.pattern}-normal.png`,
+                  normalScale: 1,
+                  metallicRoughnessImage: result.metallicRoughness.image,
+                  metallicRoughnessName: `lab-${result.pattern}-metallicRoughness.png`,
+                }
+              : {}),
           }),
         }));
         applied = node.id;

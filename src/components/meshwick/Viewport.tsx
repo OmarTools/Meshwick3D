@@ -214,22 +214,22 @@ function useProcMap(kind: TextureKind, scale: number) {
 }
 
 /** Loads a data-URL albedo and applies the node's UV tiling. */
-function useImageMap(spec: MaterialSpec): THREE.Texture | null {
+function useLoadedMap(image: string, spec: MaterialSpec, srgb: boolean): THREE.Texture | null {
   const [texture, setTexture] = useState<THREE.Texture | null>(null);
   useEffect(() => {
-    if (!spec.image) {
+    if (!image) {
       setTexture(null);
       return;
     }
     let alive = true;
     new THREE.TextureLoader().load(
-      spec.image,
+      image,
       (next) => {
         if (!alive) {
           next.dispose();
           return;
         }
-        next.colorSpace = THREE.SRGBColorSpace;
+        next.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
         next.wrapS = THREE.RepeatWrapping;
         next.wrapT = THREE.RepeatWrapping;
         next.anisotropy = 8;
@@ -243,7 +243,7 @@ function useImageMap(spec: MaterialSpec): THREE.Texture | null {
     return () => {
       alive = false;
     };
-  }, [spec.image]);
+  }, [image, srgb]);
   useEffect(() => {
     if (!texture) return;
     texture.center.set(0.5, 0.5);
@@ -271,14 +271,21 @@ function Pbr({
 }) {
   const style = roleStyle(role, spec);
   const procMap = useProcMap(style.texture, spec.textureScale);
-  const imageMap = useImageMap(spec);
+  const imageMap = useLoadedMap(spec.image, spec, true);
+  const normalMap = useLoadedMap(spec.normalImage, spec, false);
+  const packedMap = useLoadedMap(spec.metallicRoughnessImage, spec, false);
+  const normalScale = useMemo(() => new THREE.Vector2(spec.normalScale, spec.normalScale), [spec.normalScale]);
   const map = imageMap ?? procMap;
   return (
     <meshStandardMaterial
       color={imageMap ? "#ffffff" : style.color}
       map={map ?? undefined}
-      metalness={style.metalness}
-      roughness={style.roughness}
+      normalMap={normalMap ?? undefined}
+      normalScale={normalScale}
+      roughnessMap={packedMap ?? undefined}
+      metalnessMap={packedMap ?? undefined}
+      metalness={packedMap ? 1 : style.metalness}
+      roughness={packedMap ? 1 : style.roughness}
       emissive={style.emissive}
       emissiveIntensity={style.emissiveIntensity}
       vertexColors={Boolean(vertexColors)}

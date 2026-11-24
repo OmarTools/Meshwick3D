@@ -326,6 +326,8 @@
 .image-card strong { display: block; font-size: 0.75rem; overflow-wrap: anywhere; }
 .image-card p { margin: 0.15rem 0 0; }
 .image-card .text-btn { margin-left: auto; }
+.map-scale { display: flex; align-items: center; gap: 0.3rem; margin-top: 0.25rem; font-size: 0.7rem; color: var(--color-muted); }
+.map-scale input { width: 3.6rem; }
 .uv-row { display: grid; grid-template-columns: repeat(2, 1fr); gap: 0.35rem; }
 .uv-row label { display: flex; flex-direction: column; gap: 0.2rem; color: var(--color-muted); font-size: 0.72rem; }
 .warn { color: #e2a377; }

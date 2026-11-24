@@ -2272,7 +2272,7 @@ function TextureLabPanel({ node }: { node: SceneNode }) {
       setBusy(false);
     }
   }
-  const useAlbedo = () => {
+  const apply = (all: boolean) => {
     if (!maps) return;
     useMeshwick.getState().patchNode(
       node.id,
@@ -2282,6 +2282,15 @@ function TextureLabPanel({ node }: { node: SceneNode }) {
           image: maps.albedo.image,
           imageName: `lab-${maps.pattern}-albedo.png`,
           color: "#ffffff",
+          ...(all
+            ? {
+                normalImage: maps.normal.image,
+                normalName: `lab-${maps.pattern}-normal.png`,
+                normalScale: 1,
+                metallicRoughnessImage: maps.metallicRoughness.image,
+                metallicRoughnessName: `lab-${maps.pattern}-metallicRoughness.png`,
+              }
+            : {}),
         }),
       }),
       true,
@@ -2294,9 +2303,14 @@ function TextureLabPanel({ node }: { node: SceneNode }) {
           {busy ? "Baking maps…" : "Texture Lab"}
         </button>
         {maps && (
-          <button type="button" className="btn" onClick={useAlbedo}>
-            Use albedo
-          </button>
+          <>
+            <button type="button" className="btn" onClick={() => apply(true)}>
+              Use all maps
+            </button>
+            <button type="button" className="text-btn" onClick={() => apply(false)}>
+              Albedo only
+            </button>
+          </>
         )}
       </div>
       {maps && (
@@ -2521,6 +2535,58 @@ function Inspector({ node }: { node: SceneNode }) {
             </select>
           </label>
           <TextureLabPanel node={node} />
+          {(node.material.normalImage || node.material.metallicRoughnessImage) && (
+            <div className="image-slot">
+              <span className="kicker">PBR maps</span>
+              {node.material.normalImage && (
+                <div className="image-card">
+                  <img src={node.material.normalImage} alt="" />
+                  <div>
+                    <strong>{node.material.normalName || "Normal map"}</strong>
+                    <p className="muted">Tangent-space normal.</p>
+                    <label className="map-scale">
+                      Strength
+                      <input
+                        type="number"
+                        min={0}
+                        max={4}
+                        step={0.1}
+                        value={node.material.normalScale}
+                        onChange={(event) => {
+                          if (event.target.value === "") return;
+                          const value = Number(event.target.value);
+                          if (Number.isFinite(value)) patchMaterial({ normalScale: value });
+                        }}
+                      />
+                    </label>
+                  </div>
+                  <button
+                    type="button"
+                    className="text-btn"
+                    onClick={() => patchMaterial({ normalImage: "", normalName: "", normalScale: 1 })}
+                  >
+                    Remove
+                  </button>
+                </div>
+              )}
+              {node.material.metallicRoughnessImage && (
+                <div className="image-card">
+                  <img src={node.material.metallicRoughnessImage} alt="" />
+                  <div>
+                    <strong>{node.material.metallicRoughnessName || "Metal-rough map"}</strong>
+                    <p className="muted">G roughness · B metalness. Replaces the scalar values.</p>
+                  </div>
+                  <button
+                    type="button"
+                    className="text-btn"
+                    onClick={() => patchMaterial({ metallicRoughnessImage: "", metallicRoughnessName: "" })}
+                  >
+                    Remove
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
           <div className="image-slot">
             <span className="kicker">Image texture</span>
             {node.material.image ? (

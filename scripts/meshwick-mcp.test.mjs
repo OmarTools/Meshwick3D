@@ -604,9 +604,61 @@ describe("Meshwick live sync", () => {
     assert.equal(material.imageName, "lab-grain-albedo.png");
     assert.equal(material.color, "#ffffff");
 
+    const mapped = await agent.tool("meshwick_texture_lab", { id, size: 64, applyMaps: true });
+    const mappedMaterial = sceneOf(mapped).nodes.find((node) => node.id === id).material;
+    assert.match(mappedMaterial.normalImage, /^data:image\/png;base64,/);
+    assert.equal(mappedMaterial.normalName, "lab-grain-normal.png");
+    assert.equal(mappedMaterial.normalScale, 1);
+    assert.match(mappedMaterial.metallicRoughnessImage, /^data:image\/png;base64,/);
+    assert.equal(mappedMaterial.metallicRoughnessName, "lab-grain-metallicRoughness.png");
+    assert.equal(mappedMaterial.imageName, "lab-grain-albedo.png", "applying maps leaves the albedo slot alone");
+
     const unknown = await agent.tool("meshwick_texture_lab", { pattern: "diagonal" });
     assert.equal(unknown.isError, true);
     assert.match(unknown.content[0].text, /pattern must be one of/);
+  });
+
+  it("validates and persists PBR map slots", async () => {
+    const agent = client("meshwick_pbr_slots1");
+    const added = await agent.tool("meshwick_add_primitive", {
+      shape: "box",
+      material: {
+        normalImage: "data:image/png;base64,AAAA",
+        normalName: "brick-normal.png",
+        normalScale: 2.5,
+        metallicRoughnessImage: "data:image/png;base64,BBBB",
+        metallicRoughnessName: "brick-mr.png",
+      },
+    });
+    const id = sceneOf(added).nodes[0].id;
+    let material = sceneOf(added).nodes[0].material;
+    assert.equal(material.normalImage, "data:image/png;base64,AAAA");
+    assert.equal(material.normalScale, 2.5);
+    assert.equal(material.metallicRoughnessName, "brick-mr.png");
+
+    const updated = await agent.tool("meshwick_set_material", {
+      id,
+      material: { normalScale: 9, metallicRoughnessImage: "data:image/png;base64,CCCC" },
+    });
+    material = sceneOf(updated).nodes.find((node) => node.id === id).material;
+    assert.equal(material.normalScale, 4, "normal strength clamps to 4");
+    assert.equal(material.metallicRoughnessImage, "data:image/png;base64,CCCC");
+    assert.equal(material.metallicRoughnessName, "", "a new map without a name clears the old name");
+
+    await agent.tool("meshwick_set_material", { id, material: { metallicRoughnessName: "brick-mr-v2.png" } });
+    const cleared = await agent.tool("meshwick_set_material", {
+      id,
+      material: { normalImage: "https://example.com/normal.png" },
+    });
+    material = sceneOf(cleared).nodes.find((node) => node.id === id).material;
+    assert.equal(material.normalImage, "", "only image data URLs are kept");
+    assert.equal(material.normalName, "");
+
+    const scene = sceneOf(cleared);
+    const reloaded = await agent.tool("meshwick_load_scene", { scene });
+    const reloadedMaterial = sceneOf(reloaded).nodes[0].material;
+    assert.equal(reloadedMaterial.metallicRoughnessImage, "data:image/png;base64,CCCC");
+    assert.equal(reloadedMaterial.metallicRoughnessName, "brick-mr-v2.png");
   });
 
   it("records agent activity, bounds the pull payload, and reverts a call", async () => {

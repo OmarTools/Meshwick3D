@@ -121,11 +121,13 @@ drawing, face-level assembly checks, and texture-map export.
       tangent-space normal (Sobel over the same tileable height field), and
       packed metallic-roughness (R occlusion, G roughness, B metalness) PNG set
       without a canvas. Pattern, size, seed, bump, colour, roughness, and
-      metalness are controllable, and one flag applies the albedo to a node. The
-      Inspector shows the three maps with PNG downloads and a Use albedo action.
-- [ ] PBR map slots — wire normal and packed metallic-roughness into the
-      material schema, viewport, and GLB export; the map files are generated
-      but not yet sampled by the renderer or exporter.
+      metalness are controllable; one flag applies the albedo to a node and another
+      the normal and metal-rough slots. The Inspector shows the three maps with
+      PNG downloads, Use all maps / Albedo only actions, and map removal.
+- [x] PBR map slots — materials carry normal and packed metallic-roughness
+      data URLs beside the albedo image. The viewport samples normalMap and the
+      packed roughnessMap/metalnessMap (handing the scalar values to the map), GLB
+      export keeps them, and Texture Lab can apply the whole set in one action.
 - [ ] Asset thumbnails — capture a small viewport thumbnail when saving a
       prefab, with a byte cap inside the existing asset library budget.
 - [ ] Optional: pixel texture painter, arbitrary-axis ring arrays, and extra

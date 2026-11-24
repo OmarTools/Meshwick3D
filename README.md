@@ -12,7 +12,7 @@ Block out, sculpt, rig, animate, validate, and export game-ready meshes — by h
 [![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=111111)](https://react.dev/)
 [![Three.js](https://img.shields.io/badge/Three.js-r186-000000?logo=three.js&logoColor=white)](https://threejs.org/)
 [![MCP](https://img.shields.io/badge/MCP-streamable_HTTP-6B4FBB)](https://modelcontextprotocol.io/)
-[![Tests](https://img.shields.io/badge/tests-258_passing-2EA043)](#quality)
+[![Tests](https://img.shields.io/badge/tests-259_passing-2EA043)](#quality)
 
 [Features](#what-ships) · [Architecture](#architecture) · [MCP quick start](#mcp-quick-start) · [Run locally](#run-locally) · [Roadmap](ROADMAP.md)
 
@@ -37,7 +37,7 @@ It is not a wrapper around a hosted 3D generator. The modeling, CSG, validation,
 | **Geometry** | Custom procedural mesh pipeline + Manifold-3D WASM for exact CSG |
 | **Exports** | GLB (including skinning and LOD), OBJ, STL, scene JSON |
 | **Storage** | Browser autosave, local project store, optional PostgreSQL |
-| **Quality** | Typecheck, ESLint, **199** Node tests, **59** TypeScript tests, production build |
+| **Quality** | Typecheck, ESLint, **200** Node tests, **59** TypeScript tests, production build |
 
 ## What ships
 
@@ -141,7 +141,7 @@ Useful entry points:
 ```text
 meshwick_compose       build a scene from a layout recipe or brief
 meshwick_set_profile   sketch a lathe silhouette or extruded outline
-meshwick_texture_lab   export albedo, normal, and packed metallic-roughness maps
+meshwick_texture_lab   export and apply PBR albedo, normal, and metal-rough maps
 meshwick_snap_face     seat a node flush to a face or the ground
 meshwick_assembly_qa   floating parts, overlaps, and per-part bounds
 meshwick_check         run topology, budget, and wall contracts
@@ -163,7 +163,7 @@ A typical agent loop:
 |---|---|
 | `npm run typecheck` | Passes |
 | `npm run lint` | Passes |
-| `npm run test:meshwick` (Node suites) | **199 / 199** |
+| `npm run test:meshwick` (Node suites) | **200 / 200** |
 | `npm run test:meshwick` (TypeScript suites) | **59 / 59** |
 | `npm run build` | Passes, including the WASM bundle |
 

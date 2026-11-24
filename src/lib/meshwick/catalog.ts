@@ -35,6 +35,11 @@ const material = {
     textureScale: { type: "number" },
     image: { type: "string", description: "Optional data:image/png|jpeg|webp;base64 albedo texture. The file limit is 2 MB." },
     imageName: { type: "string" },
+    normalImage: { type: "string", description: "Optional tangent-space normal map data URL." },
+    normalName: { type: "string" },
+    normalScale: { type: "number", minimum: 0, maximum: 4, description: "Normal-map strength. Default 1." },
+    metallicRoughnessImage: { type: "string", description: "Optional packed metallic-roughness map: roughness in G, metalness in B." },
+    metallicRoughnessName: { type: "string" },
     uvScale: { type: "array", items: { type: "number" }, minItems: 2, maxItems: 2 },
     uvOffset: { type: "array", items: { type: "number" }, minItems: 2, maxItems: 2 },
     uvRotation: { type: "number" },
@@ -625,7 +630,7 @@ const RAW_TOOLS: ToolSpec[] = [
   {
     name: "meshwick_texture_lab",
     description:
-      "Export a matching PBR map set for a material: albedo, tangent-space normal, and packed metallic-roughness PNGs as data URLs. One tileable height field drives all three, so bumps line up across the maps. pattern defaults from texture (wood/planks to grain, stone, brick, metal to brushed, rust, cloth to weave, hex/circuit/scifi to plates, sand to speckle, and so on) and can be set explicitly. size is 64-512 (default 256) and drives the payload size; seed varies the pattern, bump scales the normal slope. The metallic-roughness map packs occlusion in R, roughness in G, and metalness in B. Pass id with apply true to set the albedo on that node's material and whiten its tint so the map shows true.",
+      "Export a matching PBR map set for a material: albedo, tangent-space normal, and packed metallic-roughness PNGs as data URLs. One tileable height field drives all three, so bumps line up across the maps. pattern defaults from texture (wood/planks to grain, stone, brick, metal to brushed, rust, cloth to weave, hex/circuit/scifi to plates, sand to speckle, and so on) and can be set explicitly. size is 64-512 (default 256) and drives the payload size; seed varies the pattern, bump scales the normal slope. The metallic-roughness map packs occlusion in R, roughness in G, and metalness in B. Pass id with apply true to set the albedo on that node's material and whiten its tint, or applyMaps true to set the normal and metallic-roughness slots as well; the viewport and GLB export sample them.",
     inputSchema: {
       type: "object",
       properties: {
@@ -640,6 +645,7 @@ const RAW_TOOLS: ToolSpec[] = [
         color: { type: "string", description: "Base #rrggbb. Defaults to the node material colour." },
         accent: { type: "string", description: "Groove and highlight #rrggbb." },
         apply: { type: "boolean", description: "Set the albedo on the node material. Default false." },
+        applyMaps: { type: "boolean", description: "Set the normal and metallic-roughness slots on the node material. Default false." },
       },
     },
   },
@@ -732,7 +738,7 @@ const RAW_TOOLS: ToolSpec[] = [
   {
     name: "meshwick_set_material",
     description:
-      "Patch PBR, procedural texture, or shader on a node. emissive (#rrggbb) and emissiveIntensity (0-5) make a surface glow, and opacity (0.15-1) makes it transparent; both render in Meshwick and export to GLB. Imported models expose material slots; pass slot id or index to override one, or omit slot to override all. Untouched slots keep their original materials.",
+      "Patch PBR, procedural texture, or shader on a node. emissive (#rrggbb) and emissiveIntensity (0-5) make a surface glow, and opacity (0.15-1) makes it transparent; both render in Meshwick and export to GLB. normalImage adds a tangent-space normal map with normalScale (0-4) strength, and metallicRoughnessImage adds a packed map (G roughness, B metalness); the albedo image slot stays in image. Imported models expose material slots; pass slot id or index to override one, or omit slot to override all. Untouched slots keep their original materials.",
     inputSchema: {
       type: "object",
       properties: {

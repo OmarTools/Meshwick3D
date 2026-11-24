@@ -153,6 +153,14 @@ export type MaterialSpec = {
   /** Optional albedo image as a data URL. Empty means the procedural texture is used. */
   image: string;
   imageName: string;
+  /** Optional tangent-space normal map as a data URL. */
+  normalImage: string;
+  normalName: string;
+  /** Normal-map strength passed to the renderer and glTF normalTexture scale. */
+  normalScale: number;
+  /** Packed metallic-roughness map: roughness in G, metalness in B, as a data URL. */
+  metallicRoughnessImage: string;
+  metallicRoughnessName: string;
   /** Image repeat across the model UVs. */
   uvScale: [number, number];
   uvOffset: [number, number];
@@ -504,14 +512,19 @@ export function clamp(value: unknown, min: number, max: number, fallback: number
   return Math.min(max, Math.max(min, n));
 }
 
+function imageSource(value: unknown): string {
+  return typeof value === "string" &&
+    value.length <= MAX_IMAGE_SOURCE &&
+    new RegExp("^data:image/(png|jpeg|webp);base64,", "i").test(value)
+    ? value
+    : "";
+}
+
 export function material(partial: Partial<MaterialSpec> = {}): MaterialSpec {
   const texture = typeof partial.texture === "string" && isTexture(partial.texture) ? partial.texture : "none";
-  const image =
-    typeof partial.image === "string" &&
-    partial.image.length <= MAX_IMAGE_SOURCE &&
-    new RegExp("^data:image/(png|jpeg|webp);base64,", "i").test(partial.image)
-      ? partial.image
-      : "";
+  const image = imageSource(partial.image);
+  const normalImage = imageSource(partial.normalImage);
+  const metallicRoughnessImage = imageSource(partial.metallicRoughnessImage);
   return {
     color: hex(partial.color, "#d2c1ab"),
     accent: partial.accent ? hex(partial.accent, "") : "",
@@ -527,6 +540,14 @@ export function material(partial: Partial<MaterialSpec> = {}): MaterialSpec {
     shaderSpeed: clamp(partial.shaderSpeed, 0, 4, 1),
     image,
     imageName: image && typeof partial.imageName === "string" ? partial.imageName.trim().slice(0, 80) : "",
+    normalImage,
+    normalName: normalImage && typeof partial.normalName === "string" ? partial.normalName.trim().slice(0, 80) : "",
+    normalScale: clamp(partial.normalScale, 0, 4, 1),
+    metallicRoughnessImage,
+    metallicRoughnessName:
+      metallicRoughnessImage && typeof partial.metallicRoughnessName === "string"
+        ? partial.metallicRoughnessName.trim().slice(0, 80)
+        : "",
     uvScale: vec2(partial.uvScale, 0.1, 16) ?? [1, 1],
     uvOffset: vec2(partial.uvOffset, -8, 8) ?? [0, 0],
     uvRotation: clamp(partial.uvRotation, 0, 360, 0),
@@ -556,6 +577,19 @@ export function mergeMaterial(base: MaterialSpec, partial: unknown): MaterialSpe
     next.imageName = typeof p.imageName === "string" ? p.imageName : "";
   } else if (typeof p.imageName === "string" && next.image) {
     next.imageName = p.imageName;
+  }
+  if (typeof p.normalImage === "string") {
+    next.normalImage = p.normalImage;
+    next.normalName = typeof p.normalName === "string" ? p.normalName : "";
+  } else if (typeof p.normalName === "string" && next.normalImage) {
+    next.normalName = p.normalName;
+  }
+  if (p.normalScale !== undefined) next.normalScale = clamp(p.normalScale, 0, 4, next.normalScale);
+  if (typeof p.metallicRoughnessImage === "string") {
+    next.metallicRoughnessImage = p.metallicRoughnessImage;
+    next.metallicRoughnessName = typeof p.metallicRoughnessName === "string" ? p.metallicRoughnessName : "";
+  } else if (typeof p.metallicRoughnessName === "string" && next.metallicRoughnessImage) {
+    next.metallicRoughnessName = p.metallicRoughnessName;
   }
   const uvScale = vec2(p.uvScale, 0.1, 16);
   if (uvScale) next.uvScale = uvScale;
