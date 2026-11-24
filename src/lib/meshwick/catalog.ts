@@ -1047,7 +1047,7 @@ const RAW_TOOLS: ToolSpec[] = [
   },
   {
     name: "meshwick_save_asset",
-    description: "Save selected meshes, a group subtree, or the whole scene as a reusable prefab in the user's local library. Omit ids and group to save the whole scene. Returns an asset id for meshwick_add_asset. Requires the Meshwick tab to be open.",
+    description: "Save selected meshes, a group subtree, or the whole scene as a reusable prefab in the user's local library. Omit ids and group to save the whole scene. Returns an asset id for meshwick_add_asset. thumbnail optionally attaches a small data:image preview (at most 48 KB); the studio fills it from the viewport for saves made in the UI. Requires the Meshwick tab to be open.",
     inputSchema: {
       type: "object",
       properties: {
@@ -1057,6 +1057,7 @@ const RAW_TOOLS: ToolSpec[] = [
         group: { type: "string" },
         description: { type: "string" },
         tags: { type: "array", items: { type: "string" } },
+        thumbnail: { type: "string", description: "Optional data:image/jpeg|png|webp preview, at most 48 KB." },
       },
       required: ["name"],
     },

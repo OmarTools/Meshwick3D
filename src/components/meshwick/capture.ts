@@ -1,10 +1,37 @@
+import { ASSET_THUMBNAIL_MAX } from "@/lib/meshwick/assets";
+
 let sessionId = "meshwick_local";
 let inflight = false;
 let queued: HTMLCanvasElement | null = null;
 let listener: ((url: string) => void) | null = null;
+let viewport: HTMLCanvasElement | null = null;
 
 export function setCaptureSession(id: string) {
   sessionId = id;
+}
+
+/** Track the live WebGL canvas so panels can grab a prefab thumbnail on demand. */
+export function registerViewport(canvas: HTMLCanvasElement | null) {
+  viewport = canvas;
+}
+
+export function viewportCanvas(): HTMLCanvasElement | null {
+  return viewport;
+}
+
+/** Downscale the viewport into a small JPEG data URL, or empty when it will not fit. */
+export function grabThumbnail(source: HTMLCanvasElement | null): string {
+  if (!source || source.width < 2 || source.height < 2) return "";
+  const width = 160;
+  const height = Math.max(2, Math.round((source.height / source.width) * width));
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return "";
+  ctx.drawImage(source, 0, 0, width, height);
+  const url = canvas.toDataURL("image/jpeg", 0.58);
+  return url.length <= ASSET_THUMBNAIL_MAX ? url : "";
 }
 
 export function watchShots(fn: (url: string) => void) {

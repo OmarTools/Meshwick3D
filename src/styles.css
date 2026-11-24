@@ -505,4 +505,13 @@
   border-radius: 0.35rem;
   border: 1px solid var(--color-line);
 }
+.asset-thumb {
+  width: 2.4rem;
+  height: 2.4rem;
+  flex: none;
+  object-fit: cover;
+  border-radius: 0.35rem;
+  border: 1px solid var(--color-line);
+  background: var(--color-surface);
+}
 .asset-card .icon-btn { margin-right: 0.2rem; }

@@ -20,6 +20,8 @@ import {
 
 export const ASSET_LIMIT = 60;
 export const ASSET_BYTES_LIMIT = 6_000_000;
+/** Cap on a prefab thumbnail data URL, kept small so cards stay cheap to sync. */
+export const ASSET_THUMBNAIL_MAX = 48_000;
 
 const NAME_MAX = 48;
 const DESCRIPTION_MAX = 240;
@@ -43,6 +45,8 @@ export type PrefabAsset = {
   updatedAt: number;
   /** Swatch colour for the library card. */
   color: string;
+  /** Small JPEG/PNG preview of the viewport at save time. Empty when none. */
+  thumbnail: string;
   /** Mesh and group fragment. IDs are remapped when the asset is placed. */
   nodes: SceneNode[];
   groups: SceneGroup[];
@@ -59,6 +63,7 @@ export type AssetSummary = {
   nodes: number;
   triangles: number;
   color: string;
+  thumbnail: string;
   updatedAt: number;
 };
 
@@ -96,6 +101,11 @@ function now(value: unknown): number {
 
 function colorOf(nodes: readonly SceneNode[]): string {
   return nodes[0]?.material.color ?? "#d2c1ab";
+}
+
+function cleanThumbnail(value: unknown): string {
+  if (typeof value !== "string" || value.length > ASSET_THUMBNAIL_MAX) return "";
+  return /^data:image\/(png|jpeg|webp);base64,/i.test(value) ? value : "";
 }
 
 function newAssetId(): string {
@@ -169,6 +179,7 @@ export function sanitizeAsset(value: unknown): PrefabAsset | null {
     createdAt: now(raw.createdAt),
     updatedAt: now(raw.updatedAt),
     color: hex(raw.color, colorOf(validated.nodes)),
+    thumbnail: cleanThumbnail(raw.thumbnail),
     nodes: validated.nodes.slice(0, NODE_CAP),
     groups: validated.groups.slice(0, MAX_GROUPS),
     lods: validated.lods.slice(0, MAX_LODS),
@@ -196,6 +207,7 @@ export function assetFromScene(
   name: unknown,
   description?: unknown,
   tags?: unknown,
+  thumbnail?: unknown,
 ): { asset?: PrefabAsset; error?: string } {
   const ids = new Set(nodeIds);
   const nodes = scene.nodes.filter((node) => ids.has(node.id)).map((node) => structuredClone(node));
@@ -226,6 +238,7 @@ export function assetFromScene(
     createdAt: Date.now(),
     updatedAt: Date.now(),
     color: colorOf(nodes),
+    thumbnail: cleanThumbnail(thumbnail),
     nodes,
     groups,
     lods,
@@ -334,6 +347,7 @@ export function assetSummary(asset: PrefabAsset): AssetSummary {
     nodes: asset.nodes.length,
     triangles: asset.nodes.reduce((sum, node) => sum + estimateTris(node), 0),
     color: asset.color,
+    thumbnail: asset.thumbnail,
     updatedAt: asset.updatedAt,
   };
 }
@@ -373,7 +387,7 @@ export function applyAssetTool(
       }
       if (!ids.size) for (const node of scene.nodes) ids.add(node.id);
       if (!ids.size) return { scene, assets, note: "nothing to save", ok: false };
-      const created = assetFromScene(scene, [...ids], name, args.description, args.tags);
+      const created = assetFromScene(scene, [...ids], name, args.description, args.tags, args.thumbnail);
       if (!created.asset) return { scene, assets, note: created.error ?? "could not save asset", ok: false };
       const next = [...assets, created.asset];
       if (assetLibraryBytes(next) > ASSET_BYTES_LIMIT) {

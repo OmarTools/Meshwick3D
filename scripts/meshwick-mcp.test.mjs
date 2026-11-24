@@ -661,6 +661,34 @@ describe("Meshwick live sync", () => {
     assert.equal(reloadedMaterial.metallicRoughnessName, "brick-mr-v2.png");
   });
 
+  it("stores bounded prefab thumbnails with saved assets", async () => {
+    const agent = client("meshwick_asset_thumb1");
+    const added = await agent.tool("meshwick_add_primitive", { shape: "box" });
+    const scene = sceneOf(added);
+    const nodeId = scene.nodes[0].id;
+    const library = await server.ssrLoadModule("/src/lib/meshwick/assets.ts");
+    const thumb = `data:image/jpeg;base64,${"A".repeat(400)}`;
+
+    const saved = library.assetFromScene(scene, [nodeId], "Crate", "", [], thumb);
+    assert.equal(saved.asset.thumbnail, thumb);
+
+    const reloaded = library.sanitizeAsset(JSON.parse(JSON.stringify(saved.asset)));
+    assert.equal(reloaded.thumbnail, thumb);
+    const remote = library.sanitizeAsset({ ...saved.asset, thumbnail: "https://example.com/thumb.jpg" });
+    assert.equal(remote.thumbnail, "", "only inline image previews are kept");
+    const oversized = `data:image/jpeg;base64,${"A".repeat(library.ASSET_THUMBNAIL_MAX)}`;
+    assert.equal(
+      library.assetFromScene(scene, [nodeId], "Crate", undefined, undefined, oversized).asset.thumbnail,
+      "",
+      "a preview over the byte cap is dropped",
+    );
+
+    const applied = library.applyAssetTool(scene, [], "meshwick_save_asset", { name: "Crate", ids: [nodeId], thumbnail: thumb });
+    assert.notEqual(applied.ok, false, applied.note);
+    assert.equal(applied.assets[0].thumbnail, thumb);
+    assert.equal(library.assetSummary(applied.assets[0]).thumbnail, thumb);
+  });
+
   it("records agent activity, bounds the pull payload, and reverts a call", async () => {
     const agent = client("meshwick_activity_log1");
     const first = await agent.tool("meshwick_add_primitive", { shape: "box", name: "first" });

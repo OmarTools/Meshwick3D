@@ -128,8 +128,10 @@ drawing, face-level assembly checks, and texture-map export.
       data URLs beside the albedo image. The viewport samples normalMap and the
       packed roughnessMap/metalnessMap (handing the scalar values to the map), GLB
       export keeps them, and Texture Lab can apply the whole set in one action.
-- [ ] Asset thumbnails — capture a small viewport thumbnail when saving a
-      prefab, with a byte cap inside the existing asset library budget.
+- [x] Asset thumbnails — saving a prefab from the Library panel captures the
+      live viewport as a 160 px JPEG, capped at 48 KB and validated on sync so
+      the local library budget holds. Cards show the preview, and
+      meshwick_save_asset accepts the same bounded data URL.
 - [ ] Optional: pixel texture painter, arbitrary-axis ring arrays, and extra
       MCP prompts. Skip Atelier's single-global-scene server, open CORS, and
       16/32-only pixel UI.

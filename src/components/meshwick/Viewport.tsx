@@ -16,7 +16,7 @@ import { canRigNode } from "@/lib/meshwick/rigging";
 import { shaderMeta } from "@/lib/meshwick/shaders";
 import { useMeshwick, type Gizmo, type WeightPreview } from "@/lib/meshwick/store";
 import { findRigForNode, lodLevelForDistance, type CameraDoc, type ImportedModel, type MaterialSpec, type ModelMaterialSlot, type SceneLod, type SceneLodInfo, type SceneNode, type SceneRig, type TextureKind, type Vec3 } from "@/lib/meshwick/types";
-import { publishFrame } from "./capture";
+import { publishFrame, registerViewport } from "./capture";
 import { setExportRoot } from "./export-scene";
 import { createGameMaterial, gameTime, retint } from "./game-shader";
 import { buildExtrude } from "./geometries";
@@ -748,6 +748,10 @@ function LookSync() {
     rig.addEventListener("end", onEnd);
     return () => rig.removeEventListener?.("end", onEnd);
   }, [camera, controls]);
+  useEffect(() => {
+    registerViewport(gl.domElement);
+    return () => registerViewport(null);
+  }, [gl]);
   useEffect(() => {
     const handle = window.setTimeout(() => publishFrame(gl.domElement), 360);
     return () => window.clearTimeout(handle);

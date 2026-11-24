@@ -51,7 +51,7 @@ import { defaultParams, EXTRUDES, KITS, LATHES, PRIMITIVE_MAX, PRIMITIVE_MIN, PR
 import { LOWPOLY, type LowpolyId } from "@/lib/meshwick/lowpoly";
 import { patchVec, selectedNode, useMeshwick, type Gizmo, type WeightPreview } from "@/lib/meshwick/store";
 import { bakeNodeTexture } from "./bake-texture";
-import { grabJpeg, setCaptureSession, watchShots } from "./capture";
+import { grabJpeg, grabThumbnail, setCaptureSession, viewportCanvas, watchShots } from "./capture";
 import { exportGlb, exportJson, exportObj, exportStl, slugName } from "./export-scene";
 import { useAssetLibrarySync } from "./use-asset-sync";
 
@@ -517,7 +517,7 @@ export function Studio() {
     }
     const state = useMeshwick.getState();
     const ids = state.selectedIds.length ? state.selectedIds : state.scene.nodes.map((node) => node.id);
-    const result = assetFromScene(state.scene, ids, name);
+    const result = assetFromScene(state.scene, ids, name, undefined, undefined, grabThumbnail(viewportCanvas()));
     if (!result.asset) {
       setStatus(result.error ?? "Could not save this asset.");
       return;
@@ -966,7 +966,11 @@ export function Studio() {
                           title={asset.description || `Add ${asset.name}`}
                           onClick={() => addLocalAsset(asset)}
                         >
-                          <span className="asset-swatch" style={{ background: asset.color }} aria-hidden="true" />
+                          {asset.thumbnail ? (
+                            <img className="asset-thumb" src={asset.thumbnail} alt="" />
+                          ) : (
+                            <span className="asset-swatch" style={{ background: asset.color }} aria-hidden="true" />
+                          )}
                           <span>
                             <strong>{asset.name}</strong>
                             <em>{asset.nodes.length} mesh{asset.nodes.length === 1 ? "" : "es"}{asset.tags.length ? ` · ${asset.tags.join(" · ")}` : ""}</em>
