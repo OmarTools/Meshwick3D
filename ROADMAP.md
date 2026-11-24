@@ -132,8 +132,14 @@ drawing, face-level assembly checks, and texture-map export.
       live viewport as a 160 px JPEG, capped at 48 KB and validated on sync so
       the local library budget holds. Cards show the preview, and
       meshwick_save_asset accepts the same bounded data URL.
-- [ ] Optional: pixel texture painter, arbitrary-axis ring arrays, and extra
-      MCP prompts. Skip Atelier's single-global-scene server, open CORS, and
+- [x] Optional extras reviewed and skipped — a pixel texture painter would
+      duplicate Texture Lab (albedo, normal, metal-rough) and the image import
+      path for content better authored outside the studio; arbitrary-axis ring
+      arrays are a narrow case next to Y rings and `meshwick_path_array`, and
+      doing them correctly means quaternion orientation for every copy in a
+      widely used tool; extra MCP prompts would restate the build → check →
+      assembly QA → screenshot loop already in the server instructions and
+      `prop_brief`. Skip Atelier's single-global-scene server, open CORS, and
       16/32-only pixel UI.
 
 ### Image to model — `meshwick_png_3d`
