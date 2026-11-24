@@ -163,7 +163,7 @@ export function renderWebManifest(hostHeader) {
     {
       name,
       short_name: name,
-      description: "Meshwick — an AI-native browser 3D asset studio. Block out, sculpt, rig, animate, validate, and export game-ready meshes with 73 MCP tools, exact Manifold CSG, and mesh contracts.",
+      description: "Meshwick — an AI-native browser 3D asset studio. Block out, sculpt, rig, animate, validate, and export game-ready meshes with 75 MCP tools, exact Manifold CSG, and mesh contracts.",
       id: "/",
       start_url: "/",
       scope: "/",

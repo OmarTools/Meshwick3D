@@ -107,9 +107,14 @@ drawing, face-level assembly checks, and texture-map export.
       actually renders with (width/height/depth, radius, top/base radius,
       inner/tube, and capsule length) and add `meshwick_update_geometry` for
       in-place edits. Tessellation stays fixed per primitive for now.
-- [ ] Assembly QA — snap a node flush to a target face, report floating parts
-      and overlapping world boxes, and include per-node bounds and triangle
-      counts in the scene summary. Improve on Atelier's AABB-only math.
+- [x] Assembly QA — `meshwick_snap_face` seats a node flush to a named or
+      nearest target face (or the ground) with an optional gap and centres it on
+      the face, keeping rotation and scale. `meshwick_assembly_qa` reports
+      per-part world bounds, size, triangles, contacts, floating parts,
+      below-ground parts, and overlapping pairs with penetration depth. Contact
+      and overlap use a fitted oriented box per node and a 15-axis SAT, so a
+      rotated plank can pass beside a box whose AABB it clips. The scene summary
+      now lists each node's world size and triangle count.
 - [ ] Texture Lab — export albedo, tangent-space normal, and packed
       metallic-roughness maps; then optionally wire normal and roughness into
       the material schema and GLB export.

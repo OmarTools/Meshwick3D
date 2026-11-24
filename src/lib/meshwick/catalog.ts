@@ -622,6 +622,36 @@ const RAW_TOOLS: ToolSpec[] = [
     },
   },
   {
+    name: "meshwick_snap_face",
+    description:
+      "Snap a node flush to a target node's nearest face, or to the ground. The node moves as a whole; rotation and scale are unchanged. target is a node id or \"ground\" (the default). face picks left/right/front/back/top/bottom; omit it to use the nearest face the node is already outside of. gap leaves that much clear space in meters, and align (default true) centres the node on the target face's other two axes.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "string" },
+        target: { type: "string", description: "Node id, or \"ground\". Defaults to ground." },
+        face: { type: "string", enum: ["left", "right", "front", "back", "top", "bottom"] },
+        gap: { type: "number", minimum: -2, maximum: 2, description: "Clear space between the faces in meters. Default 0." },
+        align: { type: "boolean", description: "Centre on the target face's other two axes. Default true." },
+      },
+      required: ["id"],
+    },
+  },
+  {
+    name: "meshwick_assembly_qa",
+    description:
+      "Check how an assembly fits together: per-part world bounds, size, and triangle count, which parts touch, which float (above ground and touching nothing), which sit below ground, and overlapping pairs with penetration depth. Uses oriented boxes and a 15-axis separating-axis test, so rotated parts are not misread as their AABB. Read-only, returns JSON. Scope with ids or group; tolerance is the contact distance in meters (0.001-0.5, default 0.01).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        ids: { type: "array", items: { type: "string" }, description: "Nodes to check. Defaults to every visible node." },
+        id: { type: "string" },
+        group: { type: "string", description: "Check one group and its descendants." },
+        tolerance: { type: "number", minimum: 0.001, maximum: 0.5, description: "Contact distance in meters. Default 0.01." },
+      },
+    },
+  },
+  {
     name: "meshwick_set_profile",
     description:
       "Draw or edit a CAD profile. Lathe points are [radius, height] from base to rim; extrude points are a closed [x, y] outline with optional holes. Omit id to create a new lathe or extrude node from the profile (preset picks its base shape, default vase/house); pass id to update that node in place, where omitted fields keep their current values and preset resets the outline. Points clamp to 12 m, 2-32 per outline, up to 4 holes of 3-32 points; depth 0.02-24 m, bevel 0-1 m, segments 3-96. Holes, depth, and bevel are extrude-only.",
@@ -1046,6 +1076,7 @@ export const TOOLS: ToolSpec[] = RAW_TOOLS.map((tool) => ({ ...tool, inputSchema
 /** Tools that never change the scene. Everything else is treated as a mutation, so a new tool syncs to the open studio by default. */
 export const READ_ONLY_TOOL_NAMES: ReadonlySet<string> = new Set([
   "meshwick_get_scene",
+  "meshwick_assembly_qa",
   "meshwick_activity",
   "meshwick_stats",
   "meshwick_validate",
@@ -1126,6 +1157,7 @@ export const SERVER_INSTRUCTIONS = [
   "Y is up. Units are meters. Node position is the base center on the ground (y=0). Keep layouts inside x/z -6..6 and prefer yaw-only rotation.",
   "Prefer meshwick_add_lowpoly when the brief asks for lowpoly or faceted models, meshwick_add_kit for quick props, and meshwick_recipe for a whole layout. Use meshwick_repeat for rows, grids, and rings and meshwick_ground to settle a blockout on y=0. Groups are nested logical assemblies: meshwick_group makes one, optionally under a parent, and a selected subset inside a group becomes a child assembly; meshwick_transform_nodes moves, rotates, or scales a whole subtree as a unit, and meshwick_ungroup dissolves one group while promoting its children. Mutations update the session; when the URL carries ?session=<id> from the Meshwick Wire pane, edits appear in the open studio live. Otherwise pass arguments.scene on every mutating call so it is stateless; structuredContent.scene is the next document.",
   "Use meshwick_update_geometry to resize a primitive in place; it updates width/height/depth/radius/top/base/inner/tube/length without moving the node. Use meshwick_set_profile to draw a lathe silhouette or an extruded outline with holes, depth, and bevel; the same profile renders in the studio Sketch panel.",
+  "meshwick_snap_face seats a node flush to another node's face or to the ground, keeping its rotation and scale; meshwick_assembly_qa reports floating parts, overlapping oriented boxes, and per-part bounds without changing the scene.",
   "Every MCP session records recent tool calls. meshwick/pull returns activity summaries, meshwick_activity lists them, and meshwick_revert_activity restores the scene before a recorded call when its bounded snapshot is still retained.",
   "Textures are procedural ids (wood, planks, stone, brick, metal, rust, cloth, clay, hex, sand, moss, lava, stripes), not image files.",
   "Imported GLB/OBJ nodes expose materialSlots with id, name, color, and an optional override. Pass slot to meshwick_set_material to replace one imported material; untouched slots keep the source material. Slot overrides export as separate glTF materials.",

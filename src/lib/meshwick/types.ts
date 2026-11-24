@@ -1,5 +1,6 @@
 import { isLowpoly, sanitizeMesh, lowpolyTris, type PolyMesh } from "./lowpoly";
 import { isShader, type ShaderId } from "./shaders";
+import { nodeWorldBox } from "./bounds";
 
 export const PRIMITIVES = [
   "box",
@@ -1115,7 +1116,11 @@ export function describeScene(scene: SceneDoc): string {
     const profile = node.profile
       ? ` profile=${node.profile.points.length}pt${node.profile.holes?.length ? `+${node.profile.holes.length}hole` : ""}`
       : "";
-    lines.push(`- ${node.id} ${node.name} ${node.kind}:${node.shape} pos=${p} ${node.material.color} tex=${node.material.texture}${shade}${grouped}${lodLabel}${pivot}${profile}`);
+    const box = nodeWorldBox(node);
+    const size = [box.max[0] - box.min[0], box.max[1] - box.min[1], box.max[2] - box.min[2]]
+      .map((value) => value.toFixed(2))
+      .join("x");
+    lines.push(`- ${node.id} ${node.name} ${node.kind}:${node.shape} pos=${p} size=${size} tris=${estimateTris(node)} ${node.material.color} tex=${node.material.texture}${shade}${grouped}${lodLabel}${pivot}${profile}`);
   }
   for (const group of scene.groups) {
     const total = groupNodeIds(scene.groups, group.id);

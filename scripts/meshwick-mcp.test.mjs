@@ -447,6 +447,83 @@ describe("Meshwick live sync", () => {
     assert.equal(unknownKind.isError, true);
   });
 
+  it("snaps a node flush to a face and to the ground", async () => {
+    const agent = client("meshwick_snap_face1");
+    const base = await agent.tool("meshwick_add_primitive", { shape: "box", position: [0, 0, 0] });
+    const baseId = sceneOf(base).nodes[0].id;
+    const moved = await agent.tool("meshwick_add_primitive", { shape: "box", position: [3, 2, 1] });
+    const movedId = sceneOf(moved).nodes.find((node) => node.position[0] === 3).id;
+
+    const snapped = await agent.tool("meshwick_snap_face", { id: movedId, target: baseId, face: "right" });
+    assert.notEqual(snapped.isError, true, snapped.content[0].text);
+    const seated = sceneOf(snapped).nodes.find((node) => node.id === movedId);
+    assert.deepEqual(seated.position, [1, 0, 0], "flush on X and centred on the face");
+    assert.deepEqual(seated.rotation, [0, 0, 0], "snapping keeps rotation");
+
+    const gap = await agent.tool("meshwick_snap_face", { id: movedId, target: baseId, face: "right", gap: 0.5 });
+    assert.equal(sceneOf(gap).nodes.find((node) => node.id === movedId).position[0], 1.5);
+
+    await agent.tool("meshwick_set_transform", { id: movedId, position: [1.5, 4, 0] });
+    const grounded = await agent.tool("meshwick_snap_face", { id: movedId });
+    assert.equal(sceneOf(grounded).nodes.find((node) => node.id === movedId).position[1], 0);
+
+    const missing = await agent.tool("meshwick_snap_face", { id: movedId, target: "missing-node" });
+    assert.equal(missing.isError, true);
+    const self = await agent.tool("meshwick_snap_face", { id: movedId, target: movedId });
+    assert.equal(self.isError, true);
+    assert.match(self.content[0].text, /itself/);
+    const badFace = await agent.tool("meshwick_snap_face", { id: movedId, target: baseId, face: "diagonal" });
+    assert.equal(badFace.isError, true);
+  });
+
+  it("reports floating parts, overlaps, and per-node bounds", async () => {
+    const agent = client("meshwick_assembly_qa1");
+    const base = await agent.tool("meshwick_add_primitive", { shape: "box", position: [0, 0, 0] });
+    const baseId = sceneOf(base).nodes[0].id;
+    const hover = await agent.tool("meshwick_add_primitive", { shape: "box", width: 0.5, height: 0.5, depth: 0.5, position: [0, 2, 0] });
+    const hoverId = sceneOf(hover).nodes.find((node) => node.position[1] === 2).id;
+    const overlap = await agent.tool("meshwick_add_primitive", { shape: "box", position: [0.25, 0, 0] });
+    const overlapId = sceneOf(overlap).nodes.find((node) => node.position[0] === 0.25).id;
+
+    const response = await agent.tool("meshwick_assembly_qa", {});
+    assert.notEqual(response.isError, true, response.content[0].text);
+    const report = JSON.parse(response.content[0].text);
+    assert.equal(report.parts.length, 3);
+    assert.ok(report.floating.includes(hoverId), "a part touching nothing floats");
+    assert.ok(!report.floating.includes(baseId));
+    const pair = report.overlaps.find(
+      (item) => (item.a === baseId && item.b === overlapId) || (item.a === overlapId && item.b === baseId),
+    );
+    assert.ok(pair, "overlapping boxes are reported");
+    assert.ok(pair.depth > 0.7 && pair.depth < 0.8, `penetration ${pair.depth}`);
+    assert.ok(pair.axis[0] > 0.9, "penetration axis is world X");
+    assert.equal(report.belowGround.length, 0);
+
+    const plank = await agent.tool("meshwick_add_primitive", { shape: "box", position: [4, 0, 0] });
+    const plankId = sceneOf(plank).nodes.find((node) => node.position[0] === 4 && node.position[2] === 0).id;
+    const rotated = await agent.tool("meshwick_add_primitive", {
+      shape: "box",
+      width: 2,
+      height: 1,
+      depth: 0.1,
+      position: [4, 0, 1.2],
+      rotation: [0, 45, 0],
+    });
+    const rotatedId = sceneOf(rotated).nodes.find((node) => node.position[2] === 1.2).id;
+    const narrow = JSON.parse((await agent.tool("meshwick_assembly_qa", { ids: [plankId, rotatedId] })).content[0].text);
+    const left = narrow.parts.find((part) => part.id === plankId);
+    const right = narrow.parts.find((part) => part.id === rotatedId);
+    assert.ok(left.bounds.max[2] > right.bounds.min[2], "the AABBs do overlap");
+    assert.equal(narrow.overlaps.length, 0, "oriented boxes separate where the AABBs do not");
+
+    const summary = await agent.tool("meshwick_get_scene");
+    assert.match(summary.content[0].text, /size=1\.00x1\.00x1\.00/);
+    assert.match(summary.content[0].text, /tris=12/);
+
+    const missing = await agent.tool("meshwick_assembly_qa", { ids: ["missing-node"] });
+    assert.equal(missing.isError, true);
+  });
+
   it("records agent activity, bounds the pull payload, and reverts a call", async () => {
     const agent = client("meshwick_activity_log1");
     const first = await agent.tool("meshwick_add_primitive", { shape: "box", name: "first" });
