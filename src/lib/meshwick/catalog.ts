@@ -10,6 +10,7 @@ import { GEAR_STYLES } from "./generators";
 import { LOWPOLY, MAX_POLY_TRIANGLES, MAX_POLY_VERTICES } from "./lowpoly";
 import { SCULPT_OPS } from "./sculpt";
 import { SHADERS } from "./shaders";
+import { POSE_PRESETS, RIG_TEMPLATES } from "./rig-templates";
 import { LAB_PATTERNS } from "./texture-lab";
 
 const vec = {
@@ -954,16 +955,31 @@ const RAW_TOOLS: ToolSpec[] = [
   {
     name: "meshwick_rig",
     description:
-      "Create or replace an armature on one built-in mesh node, or remove it with remove:true. Meshwick builds a vertical chain with automatic nearest-bone weights; 2-12 bones, default 3. Imported models, multi-part kits, and planes cannot be bound. Use meshwick_pose to rotate bones and key poses.",
+      "Create or replace an armature on one built-in mesh node, or remove it with remove:true. Without template, Meshwick builds a vertical chain with automatic nearest-bone weights; 2-12 bones, default 3. template humanoid (11 branched bones) or quadruped (12 bones, four legs) fits a branched skeleton to the mesh's local bounds and reuses the same automatic weights and weight brush. Imported models, multi-part kits, and planes cannot be bound. Use meshwick_pose to rotate bones and key poses, or meshwick_pose_preset for idle, walk, run, and wave rest poses.",
     inputSchema: {
       type: "object",
       properties: {
         id: { type: "string", description: "Mesh node id." },
-        bones: { type: "integer", minimum: 2, maximum: MAX_RIG_BONES, description: "Chain length, default 3." },
+        template: { type: "string", enum: [...RIG_TEMPLATES], description: "Branched template fitted to the mesh bounds. Omit for a vertical chain." },
+        bones: { type: "integer", minimum: 2, maximum: MAX_RIG_BONES, description: "Chain length, default 3. Ignored when template is set." },
         name: { type: "string" },
         remove: { type: "boolean", description: "Remove the rig and leave the mesh unskinned." },
       },
       required: ["id"],
+    },
+  },
+  {
+    name: "meshwick_pose_preset",
+    description:
+      "Apply a rest-pose preset to a humanoid, quadruped, or character rig: idle, walk, run, or wave. Bones with template ids are rotated together and existing pose keys are cleared, leaving a static pose that can be keyed or exported. Returns an error when the rig has none of the preset's bones.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        rig: { type: "string", description: "Rig id. Alternatively pass the rigged node id." },
+        id: { type: "string", description: "Rigged node id when rig is omitted." },
+        preset: { type: "string", enum: [...POSE_PRESETS] },
+      },
+      required: ["preset"],
     },
   },
   {
@@ -1210,6 +1226,7 @@ const IDEMPOTENT_TOOL_NAMES: ReadonlySet<string> = new Set([
   "meshwick_material_from_image",
   "meshwick_repair",
   "meshwick_set_shading",
+  "meshwick_pose_preset",
   "meshwick_set_shader",
   "meshwick_camera",
   "meshwick_rename",

@@ -9,6 +9,7 @@ let applyTool;
 let sanitizeScene;
 let defaultScene;
 let rigging;
+let rigTemplates;
 let lowpoly;
 let assets;
 let exportScene;
@@ -55,11 +56,12 @@ before(async () => {
     server: { middlewareMode: true },
   });
   const load = (id) => server.ssrLoadModule(id);
-  const [opsModule, typesModule, riggingModule, assetsModule, exportModule, lowpolyModule, threeModule] =
+  const [opsModule, typesModule, riggingModule, rigTemplateModule, assetsModule, exportModule, lowpolyModule, threeModule] =
     await Promise.all([
       load("/src/lib/meshwick/ops.ts"),
       load("/src/lib/meshwick/types.ts"),
       load("/src/lib/meshwick/rigging.ts"),
+      load("/src/lib/meshwick/rig-templates.ts"),
       load("/src/lib/meshwick/assets.ts"),
       load("/src/components/meshwick/export-scene.ts"),
       load("/src/lib/meshwick/lowpoly.ts"),
@@ -69,6 +71,7 @@ before(async () => {
   sanitizeScene = typesModule.sanitizeScene;
   defaultScene = typesModule.defaultScene;
   rigging = riggingModule;
+  rigTemplates = rigTemplateModule;
   lowpoly = lowpolyModule;
   assets = assetsModule;
   exportScene = exportModule;
@@ -304,6 +307,51 @@ describe("Meshwick rigging regression", () => {
       { vertex: 2, boneIds: [rig.bones[2].id], weights: [1] },
       { vertex: 4, boneIds: [rig.bones[1].id, rig.bones[0].id], weights: [0.5, 0.5] },
     ]);
+  });
+
+  it("fits humanoid and quadruped templates to a mesh's bounds", () => {
+    const added = applyTool(defaultScene(), "meshwick_add_lowpoly", { preset: "hero" });
+    const node = added.scene.nodes[0];
+
+    const humanoid = rigTemplates.createTemplateRig(node, "humanoid", "Humanoid test");
+    assert.equal(humanoid.bones.length, 11);
+    assert.equal(new Set(humanoid.bones.map((bone) => bone.id)).size, 11);
+    assert.ok(humanoid.bones.some((bone) => bone.id === "forearmL" && bone.parentId === "armL"));
+    const heads = rigging.rigBindHeads(humanoid);
+    assert.ok(heads.get("head")[1] > heads.get("spine")[1]);
+    assert.ok(heads.get("shinL")[1] < heads.get("hips")[1]);
+    assert.ok(heads.get("armR")[0] > heads.get("spine")[0]);
+
+    const quadruped = rigTemplates.createTemplateRig(node, "quadruped", "Quadruped test");
+    assert.equal(quadruped.bones.length, 12);
+    for (const leg of ["legFL", "legFR", "legBL", "legBR"]) {
+      assert.ok(quadruped.bones.some((bone) => bone.id === leg), `${leg} exists`);
+      assert.ok(quadruped.bones.some((bone) => bone.id === `shin${leg.slice(3)}` && bone.parentId === leg));
+    }
+    const quadHeads = rigging.rigBindHeads(quadruped);
+    assert.ok(quadHeads.get("head")[2] > quadHeads.get("body")[2], "head sits in front of the body");
+
+    const rigged = applyTool(added.scene, "meshwick_rig", { id: node.id, template: "humanoid" });
+    assert.notEqual(rigged.ok, false);
+    assert.equal(rigged.scene.rigs[0].bones.length, 11);
+    assert.match(rigged.note, /humanoid template/);
+
+    const posed = applyTool(rigged.scene, "meshwick_pose_preset", { id: node.id, preset: "wave" });
+    assert.notEqual(posed.ok, false);
+    const wave = posed.scene.rigs[0];
+    assert.equal(wave.keys.length, 0);
+    assert.ok(wave.bones.find((bone) => bone.id === "armR").rotation[2] > 90);
+
+    const walked = applyTool(posed.scene, "meshwick_pose_preset", { id: node.id, preset: "walk" });
+    const thigh = walked.scene.rigs[0].bones.find((bone) => bone.id === "thighL");
+    assert.ok(thigh.rotation[0] < 0);
+    assert.ok(walked.scene.rigs[0].bones.find((bone) => bone.id === "thighR").rotation[0] > 0);
+
+    const chained = applyTool(added.scene, "meshwick_rig", { id: node.id, bones: 3 });
+    const refused = applyTool(chained.scene, "meshwick_pose_preset", { id: node.id, preset: "walk" });
+    assert.equal(refused.ok, false);
+    assert.match(refused.note, /humanoid or quadruped rig/);
+    assert.equal(applyTool(added.scene, "meshwick_rig", { id: node.id, template: "dragon" }).ok, false);
   });
 
   it("creates, caps, sanitizes, and deletes rigs through scene operations", () => {

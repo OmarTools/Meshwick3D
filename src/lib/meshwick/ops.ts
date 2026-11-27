@@ -33,6 +33,7 @@ import { KIT_MATERIAL } from "./kits";
 import { LOWPOLY_LOOK, MAX_POLY_TRIANGLES, MAX_POLY_VERTICES, isLowpoly, lowpolyMesh, parseCustomMesh, type PolyMesh } from "./lowpoly";
 import { withPivot } from "./pivot";
 import { canRigNode, createDefaultRig, updateRigPose } from "./rigging";
+import { applyPosePreset, createTemplateRig, isPosePreset, isRigTemplate } from "./rig-templates";
 import { isShader } from "./shaders";
 import {
   LOD_LEVEL_NAMES,
@@ -1943,12 +1944,33 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
       if (!existing && scene.rigs.length >= MAX_RIGS) {
         return { scene, note: `rig cap reached (${MAX_RIGS})`, ok: false };
       }
+      const template = isRigTemplate(args.template) ? args.template : null;
+      if (args.template !== undefined && !template) {
+        return { scene, note: "template must be humanoid or quadruped", ok: false };
+      }
       const count = Math.round(clamp(args.bones, 2, MAX_RIG_BONES, 3));
-      const next = createDefaultRig(node, count, typeof args.name === "string" ? args.name : existing?.name);
+      const next = template
+        ? createTemplateRig(node, template, typeof args.name === "string" ? args.name : existing?.name)
+        : createDefaultRig(node, count, typeof args.name === "string" ? args.name : existing?.name);
       const rigs = [...scene.rigs.filter((rig) => rig.nodeId !== node.id), next];
       return {
         scene: { ...scene, rigs },
-        note: `rigged ${node.name} with ${next.bones.length} bones (${next.id})`,
+        note: `rigged ${node.name} with ${next.bones.length} bones${template ? ` (${template} template)` : ""} (${next.id})`,
+      };
+    }
+    case "meshwick_pose_preset": {
+      const rig = scene.rigs.find(
+        (item) => item.id === args.rig || (typeof args.id === "string" && item.nodeId === args.id),
+      );
+      if (!rig) return { scene, note: "rig not found; pass rig or node id", ok: false };
+      if (!isPosePreset(args.preset)) {
+        return { scene, note: "preset must be idle, walk, run, or wave", ok: false };
+      }
+      const { rig: next, matched } = applyPosePreset(rig, args.preset);
+      if (!matched) return { scene, note: "preset needs a humanoid or quadruped rig", ok: false };
+      return {
+        scene: { ...scene, rigs: scene.rigs.map((item) => (item.id === rig.id ? next : item)) },
+        note: `applied ${args.preset} pose to ${matched} ${rig.name} bones; pose keys cleared`,
       };
     }
     case "meshwick_pose": {

@@ -41,6 +41,7 @@ import { withPivot } from "@/lib/meshwick/pivot";
 import { baseProfile } from "@/lib/meshwick/profiles";
 import { buildTextureLab, type TextureLabResult } from "@/lib/meshwick/texture-lab";
 import { canRigNode, createDefaultRig, resetRigPose, sampleRigPose, updateRigPose } from "@/lib/meshwick/rigging";
+import { applyPosePreset, createTemplateRig, POSE_PRESETS, RIG_TEMPLATES, type PosePreset, type RigTemplate } from "@/lib/meshwick/rig-templates";
 import type { ActivityView } from "@/lib/meshwick/activity";
 import { SHADER_GROUPS, SHADERS, type ShaderId } from "@/lib/meshwick/shaders";
 import type { ProjectSummary } from "@/lib/meshwick/projects";
@@ -3002,6 +3003,7 @@ function RigPanel({ node, rig }: { node: SceneNode; rig?: SceneRig }) {
   const setWeightPreview = useMeshwick((state) => state.setWeightPreview);
   const [posing, setPosing] = useState(false);
   const [boneCount, setBoneCount] = useState(3);
+  const [template, setTemplate] = useState<"chain" | RigTemplate>("chain");
   const [error, setError] = useState("");
   useEffect(() => {
     setPosing(false);
@@ -3016,7 +3018,10 @@ function RigPanel({ node, rig }: { node: SceneNode; rig?: SceneRig }) {
         setError(`Rig cap reached (${MAX_RIGS}). Delete a rig before adding another.`);
         return;
       }
-      const next = createDefaultRig(node, boneCount, `${node.name} rig`);
+      const next =
+        template === "chain"
+          ? createDefaultRig(node, boneCount, `${node.name} rig`)
+          : createTemplateRig(node, template, `${node.name} ${template} rig`);
       useMeshwick.getState().commit({ ...current, rigs: [...current.rigs, next] }, node.id);
       setError("");
       setPosing(true);
@@ -3027,19 +3032,35 @@ function RigPanel({ node, rig }: { node: SceneNode; rig?: SceneRig }) {
           <p className="kicker">Rigging</p>
           <span className="timeline-meta">Auto weights</span>
         </div>
-        <p className="muted">Build a vertical bone chain through this mesh, then pose it and key the bones into the GLB animation.</p>
+        <p className="muted">Fit a branched skeleton to this mesh, then pose it and key the bones into the GLB animation.</p>
         <div className="rig-create">
           <label className="field">
-            Bones
-            <input
-              type="number"
-              min={2}
-              max={MAX_RIG_BONES}
-              step={1}
-              value={boneCount}
-              onChange={(event) => setBoneCount(Math.max(2, Math.min(MAX_RIG_BONES, Number(event.target.value) || 3)))}
-            />
+            Template
+            <select
+              value={template}
+              onChange={(event) => setTemplate(event.target.value as "chain" | RigTemplate)}
+            >
+              <option value="chain">Vertical chain</option>
+              {RIG_TEMPLATES.map((id) => (
+                <option key={id} value={id}>
+                  {id === "humanoid" ? "Humanoid (11 bones)" : "Quadruped (12 bones)"}
+                </option>
+              ))}
+            </select>
           </label>
+          {template === "chain" && (
+            <label className="field">
+              Bones
+              <input
+                type="number"
+                min={2}
+                max={MAX_RIG_BONES}
+                step={1}
+                value={boneCount}
+                onChange={(event) => setBoneCount(Math.max(2, Math.min(MAX_RIG_BONES, Number(event.target.value) || 3)))}
+              />
+            </label>
+          )}
           <button type="button" className="btn" onClick={create}>
             <Crosshair /> Create rig
           </button>
@@ -3111,7 +3132,20 @@ function RigPanel({ node, rig }: { node: SceneNode; rig?: SceneRig }) {
           {rig.bones.length} bones · {rig.keys.length} pose keys{painted ? ` · ${painted} painted` : ""}
         </span>
       </div>
-      <p className="muted">Automatic weights across the chain. Paint to override them, or pose and key the bones.</p>
+      <p className="muted">Automatic weights across the skeleton. Paint to override them, or pose and key the bones.</p>
+      <div className="rig-presets">
+        <span className="muted">Pose preset</span>
+        {POSE_PRESETS.map((preset: PosePreset) => (
+          <button
+            key={preset}
+            type="button"
+            className="btn"
+            onClick={() => replaceRig(applyPosePreset(rig, preset).rig)}
+          >
+            {preset.charAt(0).toUpperCase() + preset.slice(1)}
+          </button>
+        ))}
+      </div>
       <div className="row-actions">
         <button
           type="button"

@@ -165,11 +165,17 @@ already at parity are not ported; these are the additive slices.
       panel and `meshwick_set_shading` expose it, the viewport and skinned
       characters render it, and GLB export carries the normals. Primitives keep
       Three's own normals.
-- [ ] **Humanoid and quadruped rig templates** — fit a branched skeleton to a
-      mesh's bounds, reuse the existing automatic weights and weight brush, and
-      add walk / run / wave / idle pose presets. `RigBone.parentId` already
-      supports branches, so this is a template and preset library, not a schema
-      change; `canRigNode` needs to allow imported meshes.
+- [x] **Humanoid and quadruped rig templates** — `meshwick_rig` takes
+      `template: humanoid` (11 branched bones) or `quadruped` (12 bones, four
+      legs) and fits proportions to the mesh's local bounds. Both reuse the
+      automatic nearest-bone weights and the weight brush unchanged, and keep
+      working through save, prefab, and GLB export. `meshwick_pose_preset` and
+      Rig-panel buttons apply idle, walk, run, and wave rest poses to templates
+      and the procedural character rig.
+- [ ] **Imported-model rigging** — `canRigNode` still excludes imported GLB/OBJ
+      models, kits, and planes. Skinning them needs the viewport's model renderer
+      to build a skinned mesh from the imported hierarchy, not just a wider
+      guard.
 - [ ] **UV projection and atlas unwrap** — box / planar / cylindrical /
       spherical projection with a texel-density control, then normal-clustered
       chart packing and an optional bake, so CSG and merged meshes can take
