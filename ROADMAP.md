@@ -198,9 +198,14 @@ already at parity are not ported; these are the additive slices.
       alternative to Surface Nets for the same SDF tree. The tree, transforms,
       and tool schema are in place; this is only a second meshing backend, kept
       out of the default path so triangle counts stay predictable.
-- [ ] **Editable texture recipes** — expose Texture Lab as a small node graph
-      (noise, bricks, wood, weave, blend, warp, levels, blur, ramp) so an agent
-      can copy a preset and change one node instead of choosing a fixed pattern.
+- [x] **Editable texture recipes** — `meshwick_texture_recipe` evaluates a
+      small node graph (noise, bricks, wood, weave, blend, warp, levels, blur,
+      and ramp) into one tileable height field, then reuses Texture Lab's
+      normal/ORM pipeline and a colour ramp for the albedo. Every Texture Lab
+      pattern is available as a copyable preset tree, and the returned `recipe`
+      can be resubmitted with one node changed. `apply` and `applyMaps` write the
+      result onto a node's material slots, with the same image-size guards as
+      Texture Lab.
 - [ ] **Diagnostic render modes and pose sheets** — clay, normals, UV-checker,
       and wireframe views plus animation pose sheets from `meshwick_turntable`,
       reusing the live viewport's material overrides with one camera frame.

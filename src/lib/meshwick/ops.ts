@@ -14,6 +14,7 @@ import { gearMesh, isGearStyle, ropeMesh } from "./generators";
 import { baseProfile } from "./profiles";
 import { assemblyReport, assemblySummary, BOX_FACES, boxFace, boxSupport, isLodAlternate, orientedBox, type BoxFace } from "./assembly";
 import { buildTextureLab, LAB_PATTERNS, type LabPattern } from "./texture-lab";
+import { buildTextureRecipe } from "./texture-recipe";
 import { drapeMesh } from "./cloth";
 import { erodeMesh, isErodeMode } from "./erode";
 import { attachToBone } from "./attach";
@@ -1556,6 +1557,55 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
                   normalScale: 1,
                   metallicRoughnessImage: result.metallicRoughness.image,
                   metallicRoughnessName: `lab-${result.pattern}-metallicRoughness.png`,
+                }
+              : {}),
+          }),
+        }));
+        applied = node.id;
+      }
+      return { scene: next, note: JSON.stringify(applied ? { ...result, applied } : result) };
+    }
+    case "meshwick_texture_recipe": {
+      const node = typeof args.id === "string" ? find(scene, args.id) : undefined;
+      if (args.id !== undefined && !node) return { scene, note: "node not found", ok: false };
+      const result = buildTextureRecipe({
+        recipe: args.recipe,
+        preset: typeof args.preset === "string" ? args.preset : undefined,
+        size: clamp(args.size, 64, 512, 256),
+        seed: typeof args.seed === "number" ? args.seed : 0,
+        bump: typeof args.bump === "number" ? args.bump : 1,
+        roughness: typeof args.roughness === "number" ? args.roughness : node?.material.roughness,
+        metalness: typeof args.metalness === "number" ? args.metalness : node?.material.metalness,
+      });
+      if ("error" in result) return { scene, note: result.error, ok: false };
+      let next = scene;
+      let applied: string | undefined;
+      const withAlbedo = node && args.apply === true;
+      const withMaps = node && args.applyMaps === true;
+      if (node && (withAlbedo || withMaps)) {
+        if (withAlbedo && result.albedo.image.length > MAX_IMAGE_SOURCE) {
+          return { scene, note: "recipe albedo exceeds the material image limit; use a smaller size", ok: false };
+        }
+        if (
+          withMaps &&
+          (result.normal.image.length > MAX_IMAGE_SOURCE || result.metallicRoughness.image.length > MAX_IMAGE_SOURCE)
+        ) {
+          return { scene, note: "recipe map exceeds the material image limit; use a smaller size", ok: false };
+        }
+        const slug = result.preset ?? "custom";
+        next = mapNode(scene, node.id, (current) => ({
+          ...current,
+          material: mergeMaterial(current.material, {
+            ...(withAlbedo
+              ? { image: result.albedo.image, imageName: `recipe-${slug}-albedo.png`, color: "#ffffff" }
+              : {}),
+            ...(withMaps
+              ? {
+                  normalImage: result.normal.image,
+                  normalName: `recipe-${slug}-normal.png`,
+                  normalScale: 1,
+                  metallicRoughnessImage: result.metallicRoughness.image,
+                  metallicRoughnessName: `recipe-${slug}-metallicRoughness.png`,
                 }
               : {}),
           }),

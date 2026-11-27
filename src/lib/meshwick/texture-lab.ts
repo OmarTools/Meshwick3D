@@ -199,6 +199,48 @@ function colorByte(base: Vec3, accent: Vec3, height: number, pattern: LabPattern
   return [tone(0), tone(1), tone(2)];
 }
 
+/** Tangent-space normal map from a wrapping 0..1 height field. */
+export function normalMapFromHeight(height: Float32Array, size: number, bump: number): LabMap {
+  const normal = new Uint8ClampedArray(size * size * 4);
+  for (let y = 0; y < size; y += 1) {
+    const up = ((y - 1 + size) % size) * size;
+    const down = ((y + 1) % size) * size;
+    const row = y * size;
+    for (let x = 0; x < size; x += 1) {
+      const pixel = (row + x) * 4;
+      const left = height[row + ((x - 1 + size) % size)];
+      const right = height[row + ((x + 1) % size)];
+      const dx = (left - right) * bump * 6;
+      const dy = (height[up + x] - height[down + x]) * bump * 6;
+      const length = Math.hypot(dx, dy, 1);
+      normal[pixel] = Math.round((dx / length) * 0.5 * 255 + 127.5);
+      normal[pixel + 1] = Math.round((dy / length) * 0.5 * 255 + 127.5);
+      normal[pixel + 2] = Math.round((1 / length) * 0.5 * 255 + 127.5);
+      normal[pixel + 3] = 255;
+    }
+  }
+  return { ...pngDataUrl(size, size, normal), width: size, height: size };
+}
+
+/** Packed metallic-roughness map: R occlusion, G roughness, B metalness. */
+export function ormMapFromHeight(
+  height: Float32Array,
+  size: number,
+  roughness: number,
+  metalness: number,
+): LabMap {
+  const pixels = new Uint8ClampedArray(size * size * 4);
+  for (let index = 0; index < height.length; index += 1) {
+    const h = height[index];
+    const pixel = index * 4;
+    pixels[pixel] = Math.round(255 * clamp01(0.7 + 0.3 * h));
+    pixels[pixel + 1] = Math.round(255 * clamp01(roughness * (0.85 + 0.3 * h)));
+    pixels[pixel + 2] = Math.round(255 * clamp01(metalness * (0.9 + 0.2 * h)));
+    pixels[pixel + 3] = 255;
+  }
+  return { ...pngDataUrl(size, size, pixels), width: size, height: size };
+}
+
 export function buildTextureLab(options: TextureLabOptions = {}): TextureLabResult {
   const texture = typeof options.texture === "string" ? options.texture : "stone";
   const pattern: LabPattern =
@@ -217,12 +259,8 @@ export function buildTextureLab(options: TextureLabOptions = {}): TextureLabResu
   }
 
   const albedo = new Uint8ClampedArray(size * size * 4);
-  const normal = new Uint8ClampedArray(size * size * 4);
-  const metallicRoughness = new Uint8ClampedArray(size * size * 4);
 
   for (let y = 0; y < size; y += 1) {
-    const up = ((y - 1 + size) % size) * size;
-    const down = ((y + 1) % size) * size;
     const row = y * size;
     for (let x = 0; x < size; x += 1) {
       const index = row + x;
@@ -233,21 +271,6 @@ export function buildTextureLab(options: TextureLabOptions = {}): TextureLabResu
       albedo[pixel + 1] = green;
       albedo[pixel + 2] = blue;
       albedo[pixel + 3] = 255;
-
-      const left = height[row + ((x - 1 + size) % size)];
-      const right = height[row + ((x + 1) % size)];
-      const dx = (left - right) * bump * 6;
-      const dy = (height[up + x] - height[down + x]) * bump * 6;
-      const length = Math.hypot(dx, dy, 1);
-      normal[pixel] = Math.round((dx / length) * 0.5 * 255 + 127.5);
-      normal[pixel + 1] = Math.round((dy / length) * 0.5 * 255 + 127.5);
-      normal[pixel + 2] = Math.round((1 / length) * 0.5 * 255 + 127.5);
-      normal[pixel + 3] = 255;
-
-      metallicRoughness[pixel] = Math.round(255 * clamp01(0.7 + 0.3 * h));
-      metallicRoughness[pixel + 1] = Math.round(255 * clamp01(roughness * (0.85 + 0.3 * h)));
-      metallicRoughness[pixel + 2] = Math.round(255 * clamp01(metalness * (0.9 + 0.2 * h)));
-      metallicRoughness[pixel + 3] = 255;
     }
   }
 
@@ -257,7 +280,7 @@ export function buildTextureLab(options: TextureLabOptions = {}): TextureLabResu
     pattern,
     size,
     albedo: pack(albedo),
-    normal: pack(normal),
-    metallicRoughness: pack(metallicRoughness),
+    normal: normalMapFromHeight(height, size, bump),
+    metallicRoughness: ormMapFromHeight(height, size, roughness, metalness),
   };
 }

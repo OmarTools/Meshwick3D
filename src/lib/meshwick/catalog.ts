@@ -13,6 +13,7 @@ import { SHADERS } from "./shaders";
 import { POSE_PRESETS, RIG_TEMPLATES } from "./rig-templates";
 import { UV_MODES } from "./uv";
 import { LAB_PATTERNS } from "./texture-lab";
+import { TEXTURE_RECIPE_PRESETS } from "./texture-recipe";
 
 const vec = {
   type: "array",
@@ -648,6 +649,26 @@ const RAW_TOOLS: ToolSpec[] = [
         accent: { type: "string", description: "Groove and highlight #rrggbb." },
         apply: { type: "boolean", description: "Set the albedo on the node material. Default false." },
         applyMaps: { type: "boolean", description: "Set the normal and metallic-roughness slots on the node material. Default false." },
+      },
+    },
+  },
+  {
+    name: "meshwick_texture_recipe",
+    description:
+      "Build a tileable PBR set from an editable texture node graph instead of a fixed pattern. Nodes: noise (frequency, octaves), bricks (rows, columns, mortar), wood (rings, warp), weave (threads), blend (two children, mode mix/add/multiply/screen/min/max, amount), warp (one child, amount, frequency), levels (one child, low, high, gamma), blur (one child, radius), and ramp (one child plus colorA/colorB/optional colorC; must be the root). Every node can take seed. Pass preset to start from a Texture Lab family and resubmit the returned recipe with one node changed. Returns albedo, normal, and packed metallic-roughness PNGs; with id, apply true sets the albedo and applyMaps true sets normal and ORM too.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        recipe: { type: "object", description: "Root ramp node, e.g. {op:'ramp', colorA:'#222222', colorB:'#dddddd', children:[{op:'noise', frequency:6, octaves:4}]}." },
+        preset: { type: "string", enum: [...TEXTURE_RECIPE_PRESETS], description: "Starting recipe when recipe is omitted." },
+        size: { type: "number", minimum: 64, maximum: 512, description: "Map size in pixels. Default 256." },
+        seed: { type: "number", description: "Adds to every node seed; 0-9999." },
+        bump: { type: "number", minimum: 0, maximum: 4, description: "Normal-map slope multiplier. Default 1." },
+        roughness: { type: "number", minimum: 0, maximum: 1, description: "Base roughness. Defaults to the node material." },
+        metalness: { type: "number", minimum: 0, maximum: 1, description: "Base metalness. Defaults to the node material." },
+        id: { type: "string", description: "Node whose material receives maps when apply is true." },
+        apply: { type: "boolean", description: "Set the albedo on the node material." },
+        applyMaps: { type: "boolean", description: "Set normal and metallic-roughness slots too." },
       },
     },
   },
