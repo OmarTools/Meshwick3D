@@ -2,8 +2,9 @@
  * Declarative signed-distance modeling.
  *
  * A JSON tree of primitives, smooth booleans, and modifiers is evaluated as a
- * distance field and meshed with Surface Nets. The result is an ordinary
- * lowpoly mesh, so the rest of the studio (paint, rig, UVs, export) can use it.
+ * distance field and meshed with Surface Nets or optional dual contouring. The
+ * result is an ordinary lowpoly mesh, so the rest of the studio (paint, rig,
+ * UVs, export) can use it.
  *
  * Trees are deliberately bounded: 48 nodes, depth 6, and a triangle cap that
  * keeps the result inside the scene's mesh budget.
@@ -21,6 +22,8 @@ export const SDF_MAX_NODES = 48;
 export const SDF_MAX_DEPTH = 6;
 export const SDF_MAX_RESOLUTION = 40;
 export const SDF_DEFAULT_RESOLUTION = 22;
+export const SDF_MESHERS = ["surface_nets", "dual_contouring"] as const;
+export type SdfMesher = (typeof SDF_MESHERS)[number];
 
 export type SdfOp = (typeof SDF_PRIMITIVES)[number] | (typeof SDF_BOOLEANS)[number] | (typeof SDF_MODIFIERS)[number];
 
@@ -48,7 +51,7 @@ export type SdfNode = Transform & {
 };
 
 type Box = { min: Vec3; max: Vec3 };
-type BuildOptions = { resolution?: number; seat?: boolean };
+type BuildOptions = { resolution?: number; seat?: boolean; mesher?: SdfMesher };
 
 const OPS = new Set<string>([...SDF_PRIMITIVES, ...SDF_BOOLEANS, ...SDF_MODIFIERS]);
 
@@ -464,6 +467,85 @@ export function buildSdfMesh(treeValue: unknown, options: BuildOptions = {}) {
   if (!negative) return { error: "SDF has no inside; check primitive sizes and boolean children" };
   if (!positive) return { error: "SDF is inside at every sample; reduce sizes or raise resolution" };
 
+  const eps = step * 0.3;
+  const gradient = (p: Vec3): Vec3 => [
+    evaluate(parsed.tree, [p[0] + eps, p[1], p[2]]) - evaluate(parsed.tree, [p[0] - eps, p[1], p[2]]),
+    evaluate(parsed.tree, [p[0], p[1] + eps, p[2]]) - evaluate(parsed.tree, [p[0], p[1] - eps, p[2]]),
+    evaluate(parsed.tree, [p[0], p[1], p[2] + eps]) - evaluate(parsed.tree, [p[0], p[1], p[2] - eps]),
+  ];
+  const mesher: SdfMesher = options.mesher === "dual_contouring" ? "dual_contouring" : "surface_nets";
+
+  /**
+   * Dual contouring places one vertex per surface cell by minimising the
+   * quadratic error of the edge crossings' tangent planes. Regularising toward
+   * the crossing centroid keeps flat and single-plane cells stable, while
+   * two- and three-plane cells resolve creases and corners.
+   */
+  const qefVertex = (x: number, y: number, z: number, cornerValues: number[]): Vec3 | null => {
+    const points: Vec3[] = [];
+    const normals: Vec3[] = [];
+    for (const [a, b] of EDGES) {
+      const va = cornerValues[a];
+      const vb = cornerValues[b];
+      if ((va < 0) === (vb < 0)) continue;
+      const t = va / (va - vb);
+      const ca = CORNERS[a];
+      const cb = CORNERS[b];
+      const px = padded.min[0] + (x + ca[0] + (cb[0] - ca[0]) * t) * step;
+      const py = padded.min[1] + (y + ca[1] + (cb[1] - ca[1]) * t) * step;
+      const pz = padded.min[2] + (z + ca[2] + (cb[2] - ca[2]) * t) * step;
+      const n = gradient([px, py, pz]);
+      const length = Math.hypot(n[0], n[1], n[2]);
+      if (length < 1e-9) continue;
+      points.push([px, py, pz]);
+      normals.push([n[0] / length, n[1] / length, n[2] / length]);
+    }
+    if (!points.length) return null;
+    const centre: Vec3 = [0, 0, 0];
+    for (const point of points) {
+      centre[0] += point[0] / points.length;
+      centre[1] += point[1] / points.length;
+      centre[2] += point[2] / points.length;
+    }
+    let a00 = 0, a01 = 0, a02 = 0, a11 = 0, a12 = 0, a22 = 0;
+    let b0 = 0, b1 = 0, b2 = 0;
+    for (let index = 0; index < points.length; index += 1) {
+      const dx = points[index][0] - centre[0];
+      const dy = points[index][1] - centre[1];
+      const dz = points[index][2] - centre[2];
+      const [nx, ny, nz] = normals[index];
+      const d = nx * dx + ny * dy + nz * dz;
+      a00 += nx * nx;
+      a01 += nx * ny;
+      a02 += nx * nz;
+      a11 += ny * ny;
+      a12 += ny * nz;
+      a22 += nz * nz;
+      b0 += nx * d;
+      b1 += ny * d;
+      b2 += nz * d;
+    }
+    // Pull singular systems back toward the centroid.
+    const lambda = 0.02;
+    a00 += lambda;
+    a11 += lambda;
+    a22 += lambda;
+    const det = a00 * (a11 * a22 - a12 * a12) - a01 * (a01 * a22 - a12 * a02) + a02 * (a01 * a12 - a11 * a02);
+    if (Math.abs(det) < 1e-12) return centre;
+    const dx = (b0 * (a11 * a22 - a12 * a12) - a01 * (b1 * a22 - a12 * b2) + a02 * (b1 * a12 - a11 * b2)) / det;
+    const dy = (a00 * (b1 * a22 - a12 * b2) - b0 * (a01 * a22 - a12 * a02) + a02 * (a01 * b2 - b1 * a02)) / det;
+    const dz = (a00 * (a11 * b2 - b1 * a12) - a01 * (a01 * b2 - b1 * a02) + b0 * (a01 * a12 - a11 * a02)) / det;
+    const originX = padded.min[0] + x * step;
+    const originY = padded.min[1] + y * step;
+    const originZ = padded.min[2] + z * step;
+    const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value));
+    return [
+      clamp(centre[0] + dx, originX, originX + step),
+      clamp(centre[1] + dy, originY, originY + step),
+      clamp(centre[2] + dz, originZ, originZ + step),
+    ];
+  };
+
   const cx = nx - 1;
   const cy = ny - 1;
   const cz = nz - 1;
@@ -477,6 +559,17 @@ export function buildSdfMesh(treeValue: unknown, options: BuildOptions = {}) {
         const cornerValues = CORNERS.map((corner) => values[((z + corner[2]) * ny + (y + corner[1])) * nx + (x + corner[0])]);
         const inside = cornerValues.filter((value) => value < 0).length;
         if (inside === 0 || inside === 8) continue;
+        if (mesher === "dual_contouring") {
+          const placed = qefVertex(x, y, z, cornerValues);
+          if (placed) {
+            const index = positions.length / 3;
+            positions.push(placed[0], placed[1], placed[2]);
+            cellVertices[cellIndex(x, y, z)] = index;
+            continue;
+          }
+          // A flat field with no usable gradient still needs a vertex, or the
+          // shared quad topology would punch a hole in the surface.
+        }
         let sumX = 0;
         let sumY = 0;
         let sumZ = 0;
@@ -562,13 +655,7 @@ export function buildSdfMesh(treeValue: unknown, options: BuildOptions = {}) {
   }
   if (!indices.length) return { error: "SDF produced no triangles" };
 
-  // Surface Nets winding is ambiguous; use the field gradient to face outward.
-  const eps = step * 0.3;
-  const gradient = (p: Vec3): Vec3 => [
-    evaluate(parsed.tree, [p[0] + eps, p[1], p[2]]) - evaluate(parsed.tree, [p[0] - eps, p[1], p[2]]),
-    evaluate(parsed.tree, [p[0], p[1] + eps, p[2]]) - evaluate(parsed.tree, [p[0], p[1] - eps, p[2]]),
-    evaluate(parsed.tree, [p[0], p[1], p[2] + eps]) - evaluate(parsed.tree, [p[0], p[1], p[2] - eps]),
-  ];
+  // Quad winding is ambiguous; use the field gradient to face outward.
   for (let t = 0; t < indices.length; t += 3) {
     const ia = indices[t] * 3;
     const ib = indices[t + 1] * 3;
@@ -614,5 +701,6 @@ export function buildSdfMesh(treeValue: unknown, options: BuildOptions = {}) {
     triangles: mesh.indices.length / 3,
     nodes: parsed.count,
     resolution,
+    mesher,
   };
 }

@@ -744,12 +744,13 @@ const RAW_TOOLS: ToolSpec[] = [
   {
     name: "meshwick_sdf",
     description:
-      "Model with a declarative signed-distance tree and mesh it with Surface Nets. Primitives: sphere (radius), box (size), capsule (radius, height), cylinder (radius, height), torus (radius, tube). Booleans: union, subtract, intersect, smooth_union, smooth_subtract, smooth_intersect; smooth ops take smoothness. Modifiers: round (radius), shell (thickness), twist/bend (angle), taper (amount), displace (amount, frequency), mirror (axis x/y/z), repeat (spacing, count). Every node accepts position, rotation in degrees, and scale; children nest up to depth 6 and 48 nodes total. resolution is 8-40 (default 22); the result is a smooth-shaded lowpoly mesh and is rejected if it exceeds the scene triangle cap. seat true (default) puts the result on the ground.",
+      "Model with a declarative signed-distance tree and mesh it with Surface Nets or dual contouring. Primitives: sphere (radius), box (size), capsule (radius, height), cylinder (radius, height), torus (radius, tube). Booleans: union, subtract, intersect, smooth_union, smooth_subtract, smooth_intersect; smooth ops take smoothness. Modifiers: round (radius), shell (thickness), twist/bend (angle), taper (amount), displace (amount, frequency), mirror (axis x/y/z), repeat (spacing, count). Every node accepts position, rotation in degrees, and scale; children nest up to depth 6 and 48 nodes total. resolution is 8-40 (default 22); the result is a smooth-shaded lowpoly mesh and is rejected if it exceeds the scene triangle cap. mesher surface_nets (default) or dual_contouring; dual contouring fits vertices to the field's tangent planes, so boxes and creases keep sharper corners at the same resolution. seat true (default) puts the result on the ground.",
     inputSchema: {
       type: "object",
       properties: {
         tree: { type: "object", description: "Root SDF node, e.g. {op:'smooth_union', smoothness:0.2, children:[{op:'sphere', radius:0.5, position:[0,0.5,0]}, {op:'box', size:[1,0.5,1], position:[0,0.25,0]}]}." },
         resolution: { type: "integer", minimum: 8, maximum: 40, description: "Grid cells across the longest axis, default 22." },
+        mesher: { type: "string", enum: ["surface_nets", "dual_contouring"], description: "Meshing backend. Surface Nets is the default; dual contouring preserves sharper creases at the same resolution." },
         seat: { type: "boolean", description: "Translate the result so its lowest point sits on y=0. Default true." },
         name: { type: "string" },
         material,

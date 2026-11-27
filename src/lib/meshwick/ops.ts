@@ -36,7 +36,7 @@ import { withPivot } from "./pivot";
 import { canRigNode, createDefaultRig, updateRigPose } from "./rigging";
 import { applyPosePreset, createTemplateRig, isPosePreset, isRigTemplate } from "./rig-templates";
 import { isShader } from "./shaders";
-import { buildSdfMesh } from "./sdf";
+import { buildSdfMesh, SDF_MESHERS, type SdfMesher } from "./sdf";
 import { isUvMode, projectUvs } from "./uv";
 import {
   LOD_LEVEL_NAMES,
@@ -719,9 +719,14 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
     }
     case "meshwick_sdf": {
       if (scene.nodes.length >= NODE_CAP) return { scene, note: `node cap reached (${NODE_CAP})`, ok: false };
+      const mesher = typeof args.mesher === "string" ? args.mesher : "surface_nets";
+      if (!(SDF_MESHERS as readonly string[]).includes(mesher)) {
+        return { scene, note: `unknown SDF mesher "${mesher}"; use ${SDF_MESHERS.join(" or ")}`, ok: false };
+      }
       const built = buildSdfMesh(args.tree, {
         resolution: typeof args.resolution === "number" ? args.resolution : undefined,
         seat: args.seat !== false,
+        mesher: mesher as SdfMesher,
       });
       if ("error" in built) return { scene, note: built.error ?? "SDF build failed", ok: false };
       const node: SceneNode = {
@@ -734,7 +739,7 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
       if (added.ok === false) return added;
       return {
         scene: added.scene,
-        note: `${node.name}: ${built.triangles.toLocaleString()} tris from ${built.nodes} SDF nodes at ${built.resolution}³`,
+        note: `${node.name}: ${built.triangles.toLocaleString()} tris from ${built.nodes} SDF nodes at ${built.resolution}³ with ${built.mesher === "dual_contouring" ? "dual contouring" : "Surface Nets"}`,
       };
     }
     case "meshwick_png_3d": {

@@ -122,6 +122,46 @@ describe("Meshwick SDF modeling", () => {
     }
   });
 
+  it("dual contouring keeps a box watertight with sharper corners", () => {
+    const tree = { op: "box", size: [1, 1, 1] };
+    const nets = build(tree);
+    const dual = build(tree, { mesher: "dual_contouring" });
+    assert.equal(nets.mesher, "surface_nets");
+    assert.equal(dual.mesher, "dual_contouring");
+    assert.equal(diagnostics.meshStats(dual.mesh).watertight, true);
+    assert.ok(Math.abs(diagnostics.meshStats(dual.mesh).volume - 1) < 0.06);
+    assert.ok(dual.mesh.positions.every(Number.isFinite));
+
+    const cornerDistance = (result) => {
+      let total = 0;
+      for (const sx of [-1, 1]) {
+        for (const sy of [-1, 1]) {
+          for (const sz of [-1, 1]) {
+            let closest = Infinity;
+            for (let index = 0; index < result.mesh.positions.length; index += 3) {
+              closest = Math.min(
+                closest,
+                Math.hypot(
+                  result.mesh.positions[index] - sx * 0.5,
+                  result.mesh.positions[index + 1] - sy * 0.5,
+                  result.mesh.positions[index + 2] - sz * 0.5,
+                ),
+              );
+            }
+            total += closest;
+          }
+        }
+      }
+      return total;
+    };
+    assert.ok(cornerDistance(dual) < cornerDistance(nets), `${cornerDistance(dual)} vs ${cornerDistance(nets)}`);
+
+    const sphere = build({ op: "sphere", radius: 1 }, { mesher: "dual_contouring" });
+    const sphereStats = diagnostics.meshStats(sphere.mesh);
+    assert.equal(sphereStats.watertight, true);
+    assert.ok(sphereStats.volume > 3.5 && sphereStats.volume < 4.6, `volume ${sphereStats.volume}`);
+  });
+
   it("rejects unknown nodes, empty booleans, and oversized trees", () => {
     assert.match(sdf.buildSdfMesh({ op: "dragon" }).error, /unknown SDF op/);
     assert.match(sdf.buildSdfMesh({ op: "union", children: [{ op: "sphere" }] }).error, /two children/);
@@ -155,6 +195,23 @@ describe("Meshwick SDF modeling", () => {
     assert.equal(node.shading, "smooth");
     assert.ok(node.mesh.indices.length > 0);
     assert.match(added.note, /SDF nodes/);
+    assert.match(added.note, /Surface Nets/);
     assert.equal(diagnostics.meshStats(node.mesh).watertight, true);
+
+    const sharp = ops.applyTool(types.defaultScene(), "meshwick_sdf", {
+      tree: { op: "box", size: [1, 1, 1] },
+      resolution: 20,
+      mesher: "dual_contouring",
+    });
+    assert.notEqual(sharp.ok, false);
+    assert.match(sharp.note, /dual contouring/);
+    assert.equal(diagnostics.meshStats(sharp.scene.nodes[0].mesh).watertight, true);
+
+    const bad = ops.applyTool(types.defaultScene(), "meshwick_sdf", {
+      tree: { op: "sphere", radius: 1 },
+      mesher: "marching_cubes",
+    });
+    assert.equal(bad.ok, false);
+    assert.match(bad.note, /unknown SDF mesher/);
   });
 });

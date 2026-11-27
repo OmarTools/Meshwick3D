@@ -194,10 +194,13 @@ already at parity are not ported; these are the additive slices.
       resolution is 8-40 and oversized triangle counts are rejected with a
       lower-resolution hint. Tests cover primitives, smooth booleans, every
       modifier, transforms, limits, and the scene tool.
-- [ ] **Optional dual-contouring mesher** — a sharp-feature-preserving
-      alternative to Surface Nets for the same SDF tree. The tree, transforms,
-      and tool schema are in place; this is only a second meshing backend, kept
-      out of the default path so triangle counts stay predictable.
+- [x] **Optional dual-contouring mesher** — `meshwick_sdf` accepts
+      `mesher: "dual_contouring"` for the same tree and resolution. Each
+      surface cell places its vertex with a regularised QEF over the edge
+      crossings' tangent planes, then clamps it to the cell, so box corners and
+      hard creases stay sharp while flat areas behave like Surface Nets. The
+      default remains `surface_nets`, and both backends share the same quad
+      topology, winding check, caps, and watertight output.
 - [x] **Editable texture recipes** — `meshwick_texture_recipe` evaluates a
       small node graph (noise, bricks, wood, weave, blend, warp, levels, blur,
       and ramp) into one tileable height field, then reuses Texture Lab's
