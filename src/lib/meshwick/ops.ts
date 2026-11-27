@@ -62,6 +62,7 @@ import {
   isRecipe,
   MAX_IMAGE_SOURCE,
   isTexture,
+  isShading,
   material,
   mergeMaterial,
   PRIMITIVE_MAX,
@@ -1744,6 +1745,23 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
       return {
         scene: mapNode(scene, node.id, (current) => ({ ...current, material: mergeMaterial(current.material, partial) })),
         note: `material ${node.name}`,
+      };
+    }
+    case "meshwick_set_shading": {
+      const node = find(scene, args.id);
+      if (!node) return { scene, note: "node not found", ok: false };
+      if (!(node.mesh || node.kind === "lowpoly")) {
+        return { scene, note: "shading applies to lowpoly and character meshes; primitives and imported models keep their source shading", ok: false };
+      }
+      if (!isShading(args.shading)) return { scene, note: "shading must be flat, smooth, or creased", ok: false };
+      const creaseAngle = args.creaseAngle === undefined ? undefined : clamp(args.creaseAngle, 1, 180, 40);
+      return {
+        scene: mapNode(scene, node.id, (current) => ({
+          ...current,
+          shading: args.shading as "flat" | "smooth" | "creased",
+          ...(args.shading === "creased" ? { creaseAngle: creaseAngle ?? current.creaseAngle ?? 40 } : {}),
+        })),
+        note: `shading ${node.name} ${args.shading}${args.shading === "creased" ? ` at ${creaseAngle ?? node.creaseAngle ?? 40}°` : ""}`,
       };
     }
     case "meshwick_set_shader": {

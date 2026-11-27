@@ -7,7 +7,8 @@ import { localBox, nodeWorldBox } from "@/lib/meshwick/bounds";
 import { sameCamera } from "@/lib/meshwick/camera";
 import { cloneModel, loadModelSource } from "@/lib/meshwick/import-model";
 import { kitParts } from "@/lib/meshwick/kits";
-import { facetMesh, linearizeColors, lowpolyMesh } from "@/lib/meshwick/lowpoly";
+import { linearizeColors, lowpolyMesh } from "@/lib/meshwick/lowpoly";
+import { shadeMesh } from "@/lib/meshwick/shading";
 import { COPPER, ENV_LOOK } from "@/lib/meshwick/look";
 import { roleStyle, type Role } from "@/lib/meshwick/materials";
 import { withPivot, worldPivot } from "@/lib/meshwick/pivot";
@@ -388,14 +389,14 @@ function LatheBody({ node, selected, wire }: { node: SceneNode; selected: boolea
 function LowpolyBody({ node, selected, wire }: { node: SceneNode; selected: boolean; wire: boolean }) {
   const geo = useMemo(() => {
     const source = node.shape === "custom" && node.mesh ? node.mesh : lowpolyMesh(node.shape);
-    const flat = facetMesh(source);
+    const flat = shadeMesh(source, node.shading ?? "flat", node.creaseAngle ?? 40);
     const buffer = new THREE.BufferGeometry();
     buffer.setAttribute("position", new THREE.BufferAttribute(flat.positions, 3));
     buffer.setAttribute("normal", new THREE.BufferAttribute(flat.normals, 3));
     buffer.setAttribute("uv", new THREE.BufferAttribute(flat.uvs, 2));
     if (flat.colors) buffer.setAttribute("color", new THREE.BufferAttribute(linearizeColors(flat.colors), 3));
     return buffer;
-  }, [node.shape, node.mesh]);
+  }, [node.shape, node.mesh, node.shading, node.creaseAngle]);
   useEffect(() => () => geo.dispose(), [geo]);
   return (
     <mesh geometry={geo} castShadow receiveShadow>

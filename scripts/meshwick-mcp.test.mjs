@@ -732,6 +732,29 @@ describe("Meshwick live sync", () => {
     assert.match(refused.content[0].text, /lowpoly or character mesh/);
   });
 
+  it("sets flat, smooth, and creased shading on a lowpoly mesh", async () => {
+    const agent = client("meshwick_set_shading1");
+    const added = await agent.tool("meshwick_add_lowpoly", { preset: "hero" });
+    const id = sceneOf(added).nodes[0].id;
+
+    const smooth = await agent.tool("meshwick_set_shading", { id, shading: "smooth" });
+    assert.notEqual(smooth.isError, true, smooth.content[0].text);
+    assert.equal(sceneOf(smooth).nodes[0].shading, "smooth");
+
+    const creased = await agent.tool("meshwick_set_shading", { id, shading: "creased", creaseAngle: 35 });
+    assert.equal(sceneOf(creased).nodes[0].shading, "creased");
+    assert.equal(sceneOf(creased).nodes[0].creaseAngle, 35);
+
+    const flat = await agent.tool("meshwick_set_shading", { id, shading: "flat" });
+    assert.equal(sceneOf(flat).nodes[0].shading, "flat");
+
+    const box = await agent.tool("meshwick_add_primitive", { shape: "box" });
+    const boxId = sceneOf(box).nodes.find((node) => node.id !== id).id;
+    const refused = await agent.tool("meshwick_set_shading", { id: boxId, shading: "smooth" });
+    assert.equal(refused.isError, true);
+    assert.match(refused.content[0].text, /lowpoly and character meshes/);
+  });
+
   it("validates and persists PBR map slots", async () => {
     const agent = client("meshwick_pbr_slots1");
     const added = await agent.tool("meshwick_add_primitive", {

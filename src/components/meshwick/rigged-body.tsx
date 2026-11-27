@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
 import { useThree, type ThreeEvent } from "@react-three/fiber";
 import * as THREE from "three";
-import { facetMesh, linearizeColors, lowpolyMesh } from "@/lib/meshwick/lowpoly";
+import { linearizeColors, lowpolyMesh } from "@/lib/meshwick/lowpoly";
+import { shadeMesh } from "@/lib/meshwick/shading";
 import { latheProfile } from "@/lib/meshwick/profiles";
 import {
   applyRigWeightOverrides,
@@ -25,6 +26,8 @@ function vertexGeometry(
   shape: string,
   params: SceneNode["params"],
   mesh: SceneNode["mesh"],
+  shading: SceneNode["shading"],
+  creaseAngle: SceneNode["creaseAngle"],
 ): THREE.BufferGeometry | null {
   if (kind === "model" || kind === "kit" || (kind === "primitive" && shape === "plane")) return null;
   if (kind === "primitive") {
@@ -88,7 +91,7 @@ function vertexGeometry(
   if (kind === "extrude") return buildExtrude(shape);
   if (kind === "lowpoly") {
     const source = mesh ?? lowpolyMesh(shape);
-    const flat = facetMesh(source);
+    const flat = shadeMesh(source, shading ?? "flat", creaseAngle ?? 40);
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute("position", new THREE.BufferAttribute(flat.positions, 3));
     geometry.setAttribute("normal", new THREE.BufferAttribute(flat.normals, 3));
@@ -191,9 +194,9 @@ export function RiggedBody({
   const weightBoneId = weightPreview?.boneId ?? null;
   const painting = Boolean(weightPreview?.paint);
   const geometry = useMemo(() => {
-    const next = vertexGeometry(node.kind, node.shape, node.params, node.mesh);
+    const next = vertexGeometry(node.kind, node.shape, node.params, node.mesh, node.shading, node.creaseAngle);
     return next ? attachSkin(next, rig.bones, rig.weightOverrides) : null;
-  }, [node.kind, node.shape, node.params, node.mesh, rig.bones, rig.weightOverrides]);
+  }, [node.kind, node.shape, node.params, node.mesh, node.shading, node.creaseAngle, rig.bones, rig.weightOverrides]);
   const rigObjects = useMemo(() => buildBones(rig.id, rig.bones), [rig.id, rig.bones]);
   const pose = useMemo(
     () => (painting ? baseRigPose(rig) : sampleRigPose(rig, playhead)),

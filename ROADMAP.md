@@ -157,10 +157,14 @@ already at parity are not ported; these are the additive slices.
       duplicate, and non-manifold faces, fixes winding and outward orientation,
       fills small boundary loops, and removes unreferenced vertices. It reports
       before/after topology and refuses a rigged node unless `dropRig` is set.
-- [ ] **Angle-crease normals** — deferred. Poly meshes carry no normal
-      attribute and `LowpolyBody` always builds faceted geometry, so a crease
-      angle needs a shading-mode and normal-storage design first; Three's
-      primitives already split hard edges themselves.
+- [x] **Angle-crease normals** — lowpoly and character nodes take `shading`
+      (`flat`, `smooth`, `creased`) and a `creaseAngle`. Per-corner normals are
+      averaged from area-weighted face normals across coincident positions;
+      creased keeps an edge hard when adjacent faces exceed the angle, so curved
+      surfaces stay smooth while box edges stay crisp. The Inspector Shading
+      panel and `meshwick_set_shading` expose it, the viewport and skinned
+      characters render it, and GLB export carries the normals. Primitives keep
+      Three's own normals.
 - [ ] **Humanoid and quadruped rig templates** — fit a branched skeleton to a
       mesh's bounds, reuse the existing automatic weights and weight brush, and
       add walk / run / wave / idle pose presets. `RigBone.parentId` already

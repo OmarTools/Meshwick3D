@@ -1,4 +1,4 @@
-import { ANIMATION_PROPERTIES, ENVIRONMENTS, EXTRUDES, KITS, LATHES, MAX_LODS, MAX_LOD_LEVELS, MAX_RIG_BONES, MAX_RIGS, NODE_CAP, PRIMITIVES, RECIPES, TEXTURES } from "./types";
+import { ANIMATION_PROPERTIES, ENVIRONMENTS, EXTRUDES, KITS, LATHES, MAX_LODS, MAX_LOD_LEVELS, MAX_RIG_BONES, MAX_RIGS, NODE_CAP, PRIMITIVES, RECIPES, SHADING_MODES, TEXTURES } from "./types";
 import { IMAGE_MODES } from "./image-mesh";
 import { IMAGE_PRESETS } from "./image-presets";
 import { EXPLODE_MODES } from "./explode";
@@ -690,6 +690,20 @@ const RAW_TOOLS: ToolSpec[] = [
     },
   },
   {
+    name: "meshwick_set_shading",
+    description:
+      "Set how a lowpoly or character mesh shades. flat keeps every triangle hard; smooth averages face normals across coincident positions; creased averages only faces within creaseAngle of each corner's own face, so curved surfaces stay smooth while box-like edges stay hard. The change is scene data, so it saves, exports in GLB, and previews immediately. Imported models and primitives keep their source shading.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "string" },
+        shading: { type: "string", enum: [...SHADING_MODES], description: "Shading mode. Defaults to flat when never set." },
+        creaseAngle: { type: "number", minimum: 1, maximum: 180, description: "Crease threshold in degrees for creased shading. Default 40." },
+      },
+      required: ["id", "shading"],
+    },
+  },
+  {
     name: "meshwick_snap_face",
     description:
       "Snap a node flush to a target node's nearest face, or to the ground. The node moves as a whole; rotation and scale are unchanged. target is a node id or \"ground\" (the default). face picks left/right/front/back/top/bottom in the target's own axes, so a rotated prop seats against its real oriented face plane rather than its world bounding box: right/left are its local X faces, top/bottom its local Y faces, and back/front its local Z faces. Omit face to use the nearest face the node is already outside of. gap leaves that much clear space along the face normal in meters, and align (default true) centres the node on the target face's other two axes.",
@@ -1195,6 +1209,7 @@ const IDEMPOTENT_TOOL_NAMES: ReadonlySet<string> = new Set([
   "meshwick_set_material",
   "meshwick_material_from_image",
   "meshwick_repair",
+  "meshwick_set_shading",
   "meshwick_set_shader",
   "meshwick_camera",
   "meshwick_rename",

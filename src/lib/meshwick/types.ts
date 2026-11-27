@@ -194,6 +194,13 @@ export type ImportedModel = {
   materialSlots: ModelMaterialSlot[];
 };
 
+export const SHADING_MODES = ["flat", "smooth", "creased"] as const;
+export type ShadingMode = (typeof SHADING_MODES)[number];
+
+export function isShading(value: unknown): value is ShadingMode {
+  return typeof value === "string" && (SHADING_MODES as readonly string[]).includes(value);
+}
+
 export type NodeKind = "primitive" | "kit" | "lathe" | "extrude" | "lowpoly" | "model";
 
 export type SceneNode = {
@@ -211,6 +218,10 @@ export type SceneNode = {
   pivot: Vec3;
   material: MaterialSpec;
   visible: boolean;
+  /** Lowpoly shading mode. Omitted means flat. */
+  shading?: ShadingMode;
+  /** Crease threshold in degrees when shading is creased. */
+  creaseAngle?: number;
   mesh?: PolyMesh;
   model?: ImportedModel;
 };
@@ -797,6 +808,7 @@ function sanitizeNode(value: unknown): SceneNode | null {
       ? {}
       : numRecord(raw.params);
   const profile = kind === "lathe" || kind === "extrude" ? sanitizeProfile(raw.profile, kind) : null;
+  const shading = kind === "lowpoly" && isShading(raw.shading) ? raw.shading : undefined;
   return {
     id: typeof raw.id === "string" && raw.id.length < 40 ? raw.id : `n${Math.random().toString(36).slice(2, 8)}`,
     name: typeof raw.name === "string" && raw.name.trim() ? raw.name.trim().slice(0, 48) : kind === "model" ? model?.name ?? "model" : shape,
@@ -810,6 +822,8 @@ function sanitizeNode(value: unknown): SceneNode | null {
     pivot: vec3(raw.pivot, -40, 40) ?? [0, 0, 0],
     material: material(raw.material ?? {}),
     visible: raw.visible !== false,
+    ...(shading ? { shading } : {}),
+    ...(shading === "creased" ? { creaseAngle: clamp(raw.creaseAngle, 1, 180, 40) } : {}),
     ...(mesh ? { mesh } : {}),
     ...(model ? { model } : {}),
   };

@@ -44,7 +44,7 @@ import { canRigNode, createDefaultRig, resetRigPose, sampleRigPose, updateRigPos
 import type { ActivityView } from "@/lib/meshwick/activity";
 import { SHADER_GROUPS, SHADERS, type ShaderId } from "@/lib/meshwick/shaders";
 import type { ProjectSummary } from "@/lib/meshwick/projects";
-import { describeScene, estimateTris, material, MAX_IMAGE_SOURCE, MAX_LOD_LEVELS, MAX_RIG_BONES, MAX_RIGS, mergeMaterial, PROFILE_BEVEL_MAX, PROFILE_DEPTH_MAX, PROFILE_DEPTH_MIN, PROFILE_HOLES_MAX, PROFILE_POINTS_MAX, PROFILE_POINTS_MIN, PROFILE_SEGMENTS_MAX, PROFILE_SEGMENTS_MIN, PROFILE_SPAN, sanitizeScene, NODE_CAP, type AnimationProperty, type CameraDoc, type EnvironmentId, type KitId, type MaterialSpec, type Primitive, type ProfilePoint, type RecipeId, type SceneDoc, type SceneLod, type SceneNode, type SceneProfile, type SceneRig, type TextureKind, type ToolCall, type Vec3 } from "@/lib/meshwick/types";
+import { describeScene, estimateTris, material, MAX_IMAGE_SOURCE, MAX_LOD_LEVELS, MAX_RIG_BONES, MAX_RIGS, mergeMaterial, PROFILE_BEVEL_MAX, PROFILE_DEPTH_MAX, PROFILE_DEPTH_MIN, PROFILE_HOLES_MAX, PROFILE_POINTS_MAX, PROFILE_POINTS_MIN, PROFILE_SEGMENTS_MAX, PROFILE_SEGMENTS_MIN, PROFILE_SPAN, sanitizeScene, NODE_CAP, SHADING_MODES, type AnimationProperty, type ShadingMode, type CameraDoc, type EnvironmentId, type KitId, type MaterialSpec, type Primitive, type ProfilePoint, type RecipeId, type SceneDoc, type SceneLod, type SceneNode, type SceneProfile, type SceneRig, type TextureKind, type ToolCall, type Vec3 } from "@/lib/meshwick/types";
 import { deepestGroupForNodes, findLodForNode, groupNodeIds, nodeGroup, type SceneGroup } from "@/lib/meshwick/types";
 import { IMAGE_MODES, type ImageMode } from "@/lib/meshwick/image-mesh";
 import { defaultParams, EXTRUDES, KITS, LATHES, PRIMITIVE_MAX, PRIMITIVE_MIN, PRIMITIVE_PARAM_KEYS, PRIMITIVES, TEXTURES } from "@/lib/meshwick/types";
@@ -2337,6 +2337,45 @@ function TextureLabPanel({ node }: { node: SceneNode }) {
   );
 }
 
+function ShadingPanel({ node }: { node: SceneNode }) {
+  const mode = node.shading ?? "flat";
+  const angle = node.creaseAngle ?? 40;
+  const patch = (next: Partial<SceneNode>) =>
+    useMeshwick.getState().patchNode(node.id, (current) => ({ ...current, ...next }), true);
+  return (
+    <fieldset className="vecs shade-panel">
+      <legend>Shading</legend>
+      <label>
+        Mode
+        <select value={mode} onChange={(event) => patch({ shading: event.target.value as ShadingMode })}>
+          {SHADING_MODES.map((id) => (
+            <option key={id} value={id}>
+              {id.charAt(0).toUpperCase() + id.slice(1)}
+            </option>
+          ))}
+        </select>
+      </label>
+      {mode === "creased" && (
+        <label>
+          Crease angle
+          <input
+            type="number"
+            min={1}
+            max={180}
+            step={1}
+            value={angle}
+            onChange={(event) => {
+              const value = Number(event.target.value);
+              if (Number.isFinite(value)) patch({ creaseAngle: Math.min(180, Math.max(1, value)) });
+            }}
+          />
+        </label>
+      )}
+      <p className="muted">Flat keeps every face hard; smooth averages all faces at a position; creased only averages faces within the angle.</p>
+    </fieldset>
+  );
+}
+
 function Inspector({ node }: { node: SceneNode }) {
   const scene = useMeshwick((state) => state.scene);
   const pivotPick = useMeshwick((state) => state.pivotPick);
@@ -2438,6 +2477,7 @@ function Inspector({ node }: { node: SceneNode }) {
       {!lodInfo && !rig && (node.mesh || node.kind === "lowpoly") ? <AutoLodPanel node={node} /> : null}
       <RigPanel node={node} rig={rig} />
       {node.mesh || node.kind === "lowpoly" ? <SculptPanel node={node} /> : null}
+      {node.kind === "lowpoly" ? <ShadingPanel node={node} /> : null}
       {node.mesh ? <CheckPanel node={node} /> : null}
       <VecFields label="Position" value={node.position} onChange={(axis, value) => setVec("position", axis, value, true)} />
       <VecFields label="Rotation" value={node.rotation} onChange={(axis, value) => setVec("rotation", axis, value, true)} />
