@@ -618,6 +618,120 @@ describe("Meshwick live sync", () => {
     assert.match(unknown.content[0].text, /pattern must be one of/);
   });
 
+  it("derives a tileable PBR set from a photo", async () => {
+    const agent = client("meshwick_material_from_image1");
+    const added = await agent.tool("meshwick_add_primitive", { shape: "box" });
+    const id = sceneOf(added).nodes[0].id;
+    const { pngDataUrl } = await server.ssrLoadModule("/src/lib/meshwick/png-write.ts");
+    const { decodePngData } = await server.ssrLoadModule("/src/lib/meshwick/png.ts");
+    const size = 32;
+    const rgba = new Uint8ClampedArray(size * size * 4);
+    for (let i = 0; i < size * size; i += 1) {
+      rgba[i * 4] = 120;
+      rgba[i * 4 + 1] = 90;
+      rgba[i * 4 + 2] = 60;
+      rgba[i * 4 + 3] = 255;
+    }
+    const photo = pngDataUrl(size, size, rgba).image;
+
+    const response = await agent.tool("meshwick_material_from_image", {
+      id,
+      image: photo,
+      size: 64,
+      apply: true,
+    });
+    assert.notEqual(response.isError, true, response.content[0].text);
+    const maps = JSON.parse(response.content[0].text);
+    assert.equal(maps.size, 64);
+    assert.equal(maps.applied, id);
+    for (const key of ["albedo", "normal", "metallicRoughness"]) {
+      assert.match(maps[key].image, /^data:image\/png;base64,/);
+      const png = Buffer.from(maps[key].image.split(",")[1], "base64");
+      assert.equal(png.readUInt32BE(16), 64);
+      assert.equal(png.readUInt32BE(20), 64);
+      assert.equal(maps[key].bytes, png.length);
+    }
+
+    const normal = decodePngData(maps.normal.image);
+    assert.deepEqual(
+      [normal.data[0], normal.data[1], normal.data[2]],
+      [128, 128, 255],
+      "a constant image yields a tangent-space up normal",
+    );
+    const packed = decodePngData(maps.metallicRoughness.image);
+    assert.ok(Math.abs(packed.data[0] - 242) <= 1, `occlusion in R (${packed.data[0]})`);
+    assert.ok(Math.abs(packed.data[1] - 223) <= 2, `roughness in G (${packed.data[1]})`);
+    assert.equal(packed.data[2], 0, "metalness sits in B");
+
+    const material = sceneOf(response).nodes.find((node) => node.id === id).material;
+    assert.equal(material.image, maps.albedo.image);
+    assert.equal(material.imageName, "photo-albedo.png");
+    assert.equal(material.color, "#ffffff");
+    assert.equal(material.normalImage, maps.normal.image);
+    assert.equal(material.metallicRoughnessImage, maps.metallicRoughness.image);
+    assert.equal(material.normalScale, 1);
+
+    const bad = await agent.tool("meshwick_material_from_image", { image: "data:image/png;base64,AAAA" });
+    assert.equal(bad.isError, true);
+    assert.match(bad.content[0].text, /could not decode PNG/);
+  });
+
+  it("repairs a broken mesh into a watertight solid", async () => {
+    const agent = client("meshwick_repair1");
+    const vertices = [
+      [-0.5, 0, -0.5],
+      [0.5, 0, -0.5],
+      [0.5, 1, -0.5],
+      [-0.5, 1, -0.5],
+      [-0.5, 0, 0.5],
+      [0.5, 0, 0.5],
+      [0.5, 1, 0.5],
+      [-0.5, 1, 0.5],
+      [2, 0, 2],
+    ];
+    const faces = [
+      [0, 4, 5],
+      [0, 5, 1],
+      [0, 1, 2],
+      [0, 2, 3],
+      [4, 7, 6],
+      [4, 6, 5],
+      [0, 3, 7],
+      [0, 7, 4],
+      [1, 5, 6],
+      [1, 6, 2],
+      [3, 6, 7],
+      [0, 4, 5],
+      [0, 0, 1],
+    ];
+    const added = await agent.tool("meshwick_add_lowpoly", { vertices, faces, name: "broken" });
+    const id = sceneOf(added).nodes.find((node) => node.name === "broken").id;
+
+    const before = JSON.parse((await agent.tool("meshwick_validate", { id })).content[0].text);
+    assert.equal(before.clean, false);
+
+    const repaired = await agent.tool("meshwick_repair", { id });
+    assert.notEqual(repaired.isError, true, repaired.content[0].text);
+    const report = JSON.parse(repaired.content[0].text);
+    assert.equal(report.duplicateFacesRemoved, 1);
+    assert.equal(report.holesFilled, 1);
+    assert.equal(report.watertight, true);
+    assert.equal(report.after.triangles, 12);
+    assert.equal(report.after.vertices, 8);
+
+    const after = JSON.parse((await agent.tool("meshwick_validate", { id })).content[0].text);
+    assert.equal(after.clean, true);
+    const stats = JSON.parse((await agent.tool("meshwick_stats", { id })).content[0].text);
+    assert.equal(stats.watertight, true);
+    assert.equal(stats.triangles, 12);
+
+    const primitive = await agent.tool("meshwick_add_primitive", { shape: "box" });
+    const primitiveId = sceneOf(primitive).nodes.find((node) => node.id !== id).id;
+    const refused = await agent.tool("meshwick_repair", { id: primitiveId });
+    assert.equal(refused.isError, true);
+    assert.match(refused.content[0].text, /lowpoly or character mesh/);
+  });
+
   it("validates and persists PBR map slots", async () => {
     const agent = client("meshwick_pbr_slots1");
     const added = await agent.tool("meshwick_add_primitive", {

@@ -7,6 +7,8 @@ import { decimateMesh } from "./decimate";
 import { imageToMesh, isImageMode } from "./image-mesh";
 import { getImagePreset } from "./image-presets";
 import { displaceMesh, maskMesh, paletteMesh } from "./image-ops";
+import { buildImageMaterial } from "./image-material";
+import { repairMesh } from "./repair";
 import { explodeMesh, isExplodeMode, mergeMeshes } from "./explode";
 import { gearMesh, isGearStyle, ropeMesh } from "./generators";
 import { baseProfile } from "./profiles";
@@ -1053,6 +1055,36 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
         note: JSON.stringify({ checked: targets.length, clean: issues.length === 0, issues }),
       };
     }
+    case "meshwick_repair": {
+      const node = find(scene, args.id);
+      if (!node) return { scene, note: "node not found", ok: false };
+      const source = meshOf(node);
+      if (!source) {
+        return {
+          scene,
+          note: "repair needs a lowpoly or character mesh; primitives and imported models have no editable geometry",
+          ok: false,
+        };
+      }
+      const rig = scene.rigs.find((item) => item.nodeId === node.id);
+      if (rig && args.dropRig !== true) {
+        return { scene, note: `${node.name} is rigged; pass dropRig true to repair and remove the rig`, ok: false };
+      }
+      const result = repairMesh(source, {
+        weldTolerance: typeof args.weldTolerance === "number" ? args.weldTolerance : undefined,
+        fillHoles: args.fillHoles !== false,
+        maxHoleEdges: typeof args.maxHoleEdges === "number" ? args.maxHoleEdges : undefined,
+        minShellFaces: typeof args.minShellFaces === "number" ? args.minShellFaces : undefined,
+      });
+      if ("error" in result) return { scene, note: result.error, ok: false };
+      let next = mapNode(scene, node.id, (current) => ({
+        ...current,
+        mesh: result.mesh,
+        ...(current.mesh ? {} : { shape: "custom", params: {} }),
+      }));
+      if (rig) next = { ...next, rigs: next.rigs.filter((item) => item.nodeId !== node.id) };
+      return { scene: next, note: JSON.stringify(result.report) };
+    }
     case "meshwick_check": {
       const id = typeof args.id === "string" ? args.id : "";
       const node = scene.nodes.find((item) => item.id === id);
@@ -1502,6 +1534,52 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
                   metallicRoughnessName: `lab-${result.pattern}-metallicRoughness.png`,
                 }
               : {}),
+          }),
+        }));
+        applied = node.id;
+      }
+      return { scene: next, note: JSON.stringify(applied ? { ...result, applied } : result) };
+    }
+    case "meshwick_material_from_image": {
+      const node = typeof args.id === "string" ? find(scene, args.id) : undefined;
+      if (args.id !== undefined && !node) return { scene, note: "node not found", ok: false };
+      if (typeof args.image !== "string" || !args.image.trim()) {
+        return { scene, note: "meshwick_material_from_image needs a PNG data URL in image", ok: false };
+      }
+      const numberOr = (value: unknown) => (typeof value === "number" && Number.isFinite(value) ? value : undefined);
+      const result = buildImageMaterial(args.image, {
+        size: numberOr(args.size),
+        seamless: args.seamless !== false,
+        delight: numberOr(args.delight),
+        normalStrength: numberOr(args.normalStrength),
+        roughness: numberOr(args.roughness),
+        roughContrast: numberOr(args.roughContrast),
+        metalness: numberOr(args.metalness),
+        brightness: numberOr(args.brightness),
+        heightDetail: numberOr(args.heightDetail),
+      });
+      if ("error" in result) return { scene, note: result.error, ok: false };
+      let next = scene;
+      let applied: string | undefined;
+      if (node && args.apply === true) {
+        if (
+          result.albedo.image.length > MAX_IMAGE_SOURCE ||
+          result.normal.image.length > MAX_IMAGE_SOURCE ||
+          result.metallicRoughness.image.length > MAX_IMAGE_SOURCE
+        ) {
+          return { scene, note: "image maps exceed the material image limit; use a smaller size", ok: false };
+        }
+        next = mapNode(scene, node.id, (current) => ({
+          ...current,
+          material: mergeMaterial(current.material, {
+            image: result.albedo.image,
+            imageName: "photo-albedo.png",
+            color: "#ffffff",
+            normalImage: result.normal.image,
+            normalName: "photo-normal.png",
+            normalScale: 1,
+            metallicRoughnessImage: result.metallicRoughness.image,
+            metallicRoughnessName: "photo-metallicRoughness.png",
           }),
         }));
         applied = node.id;

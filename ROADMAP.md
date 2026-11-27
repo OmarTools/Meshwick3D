@@ -142,6 +142,47 @@ drawing, face-level assembly checks, and texture-map export.
       `prop_brief`. Skip Atelier's single-global-scene server, open CORS, and
       16/32-only pixel UI.
 
+### Forge3D review — Tier 1 and 2
+
+A second reference project (`~/Downloads/forge3d-mcpnew`, Python/NumPy) was
+audited for capabilities Meshwick lacks. Architecture, transports, and features
+already at parity are not ported; these are the additive slices.
+
+- [x] **Photo to PBR** — `meshwick_material_from_image` centre-crops a PNG,
+      cross-blends it into a tileable surface, de-lights it, and derives a
+      tangent-space normal, cavity occlusion, and roughness from one high-passed
+      height field. Returns albedo, normal, and packed metallic-roughness data
+      URLs; `apply` writes all three existing material slots.
+- [x] **Mesh repair** — `meshwick_repair` welds positions, drops degenerate,
+      duplicate, and non-manifold faces, fixes winding and outward orientation,
+      fills small boundary loops, and removes unreferenced vertices. It reports
+      before/after topology and refuses a rigged node unless `dropRig` is set.
+- [ ] **Angle-crease normals** — deferred. Poly meshes carry no normal
+      attribute and `LowpolyBody` always builds faceted geometry, so a crease
+      angle needs a shading-mode and normal-storage design first; Three's
+      primitives already split hard edges themselves.
+- [ ] **Humanoid and quadruped rig templates** — fit a branched skeleton to a
+      mesh's bounds, reuse the existing automatic weights and weight brush, and
+      add walk / run / wave / idle pose presets. `RigBone.parentId` already
+      supports branches, so this is a template and preset library, not a schema
+      change; `canRigNode` needs to allow imported meshes.
+- [ ] **UV projection and atlas unwrap** — box / planar / cylindrical /
+      spherical projection with a texel-density control, then normal-clustered
+      chart packing and an optional bake, so CSG and merged meshes can take
+      textures. Poly meshes currently have no UV storage, so this starts with a
+      schema addition.
+- [ ] **Declarative SDF modeling** — a JSON tree of primitives, smooth
+      union/subtract/intersect, shell/round/twist/bend/taper/displace/mirror/
+      repeat modifiers, and per-node transforms, meshed with Surface Nets and
+      optional dual contouring. Largest slice; needs chunking or a worker at
+      useful resolutions.
+- [ ] **Editable texture recipes** — expose Texture Lab as a small node graph
+      (noise, bricks, wood, weave, blend, warp, levels, blur, ramp) so an agent
+      can copy a preset and change one node instead of choosing a fixed pattern.
+- [ ] **Diagnostic render modes and pose sheets** — clay, normals, UV-checker,
+      and wireframe views plus animation pose sheets from `meshwick_turntable`,
+      reusing the live viewport's material overrides with one camera frame.
+
 ### Image to model — `meshwick_png_3d`
 
 The portable reference pipeline (no Gemini, all local JS): alpha threshold at

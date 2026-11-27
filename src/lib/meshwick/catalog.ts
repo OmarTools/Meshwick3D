@@ -650,6 +650,46 @@ const RAW_TOOLS: ToolSpec[] = [
     },
   },
   {
+    name: "meshwick_material_from_image",
+    description:
+      "Turn a PNG photo, scan, or generated surface image into a complete tileable PBR material: albedo, tangent-space normal, and packed metallic-roughness (R occlusion, G roughness, B metalness) PNGs as data URLs. The image is centre-cropped, cross-blended so the borders tile, optionally de-lit, then high-passed into a height field that drives the normal, cavity occlusion, and roughness. Alpha is ignored, so use an opaque surface image. size is 64-512 (default 256). Pass id with apply true to set all three map slots on that node's material and whiten its tint; omit apply to inspect the maps only.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        image: { type: "string", description: "Source image as a PNG data URL (data:image/png;base64,...)." },
+        id: { type: "string", description: "Node whose material receives the maps when apply is true." },
+        apply: { type: "boolean", description: "Write albedo, normal, and metallic-roughness onto the node material. Default false." },
+        size: { type: "number", minimum: 64, maximum: 512, description: "Output map size in pixels. Default 256." },
+        seamless: { type: "boolean", description: "Cross-blend the borders so the maps tile. Default true." },
+        delight: { type: "number", minimum: 0, maximum: 1, description: "Remove baked-in lighting gradients, 0-1. Default 0.6." },
+        normalStrength: { type: "number", minimum: 0, maximum: 10, description: "Normal-map slope multiplier. Default 2." },
+        roughness: { type: "number", minimum: 0, maximum: 1, description: "Base roughness. Default 0.7." },
+        roughContrast: { type: "number", minimum: 0, maximum: 1, description: "How strongly luminance modulates roughness. Default 0.35." },
+        metalness: { type: "number", minimum: 0, maximum: 1, description: "Flat metalness. Default 0." },
+        brightness: { type: "number", minimum: 0.1, maximum: 3, description: "Albedo multiplier. Default 1." },
+        heightDetail: { type: "number", minimum: 0, maximum: 3, description: "Fine-detail height multiplier. Default 1." },
+      },
+      required: ["image"],
+    },
+  },
+  {
+    name: "meshwick_repair",
+    description:
+      "Repair a lowpoly or character mesh in place: weld coincident vertices, drop degenerate and duplicate faces, prune faces on non-manifold edges, make winding consistent and each closed shell outward, fill small boundary loops, and drop unreferenced vertices. Returns a JSON report with before/after counts, holes filled or left open, and watertightness; run meshwick_validate afterwards for a clean check. Repair changes vertex order, so it refuses a rigged node unless dropRig is true. Primitives, kits, lathes, extrudes, and imported models have no editable poly mesh and are rejected.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "string" },
+        weldTolerance: { type: "number", minimum: 0.0000001, maximum: 0.01, description: "Position weld tolerance in meters. Default 0.000001." },
+        fillHoles: { type: "boolean", description: "Fill boundary loops up to maxHoleEdges. Default true." },
+        maxHoleEdges: { type: "number", minimum: 3, maximum: 512, description: "Largest boundary loop to fill, in edges. Default 64." },
+        minShellFaces: { type: "number", minimum: 0, maximum: 10000, description: "Drop connected shells with fewer faces than this. Default 0 (keep all)." },
+        dropRig: { type: "boolean", description: "Allow repairing a rigged node and remove its rig. Default false." },
+      },
+      required: ["id"],
+    },
+  },
+  {
     name: "meshwick_snap_face",
     description:
       "Snap a node flush to a target node's nearest face, or to the ground. The node moves as a whole; rotation and scale are unchanged. target is a node id or \"ground\" (the default). face picks left/right/front/back/top/bottom in the target's own axes, so a rotated prop seats against its real oriented face plane rather than its world bounding box: right/left are its local X faces, top/bottom its local Y faces, and back/front its local Z faces. Omit face to use the nearest face the node is already outside of. gap leaves that much clear space along the face normal in meters, and align (default true) centres the node on the target face's other two axes.",
@@ -1153,6 +1193,8 @@ const IDEMPOTENT_TOOL_NAMES: ReadonlySet<string> = new Set([
   "meshwick_update_geometry",
   "meshwick_set_pivot",
   "meshwick_set_material",
+  "meshwick_material_from_image",
+  "meshwick_repair",
   "meshwick_set_shader",
   "meshwick_camera",
   "meshwick_rename",
