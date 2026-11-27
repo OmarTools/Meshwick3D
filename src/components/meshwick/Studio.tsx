@@ -49,7 +49,8 @@ import { describeScene, estimateTris, material, MAX_IMAGE_SOURCE, MAX_LOD_LEVELS
 import { deepestGroupForNodes, findLodForNode, groupNodeIds, nodeGroup, type SceneGroup } from "@/lib/meshwick/types";
 import { IMAGE_MODES, type ImageMode } from "@/lib/meshwick/image-mesh";
 import { defaultParams, EXTRUDES, KITS, LATHES, PRIMITIVE_MAX, PRIMITIVE_MIN, PRIMITIVE_PARAM_KEYS, PRIMITIVES, TEXTURES } from "@/lib/meshwick/types";
-import { LOWPOLY, type LowpolyId } from "@/lib/meshwick/lowpoly";
+import { isLowpoly, lowpolyMesh, LOWPOLY, type LowpolyId } from "@/lib/meshwick/lowpoly";
+import { projectUvs, UV_MODES, type UvAxis, type UvMode } from "@/lib/meshwick/uv";
 import { patchVec, selectedNode, useMeshwick, type Gizmo, type WeightPreview } from "@/lib/meshwick/store";
 import { bakeNodeTexture } from "./bake-texture";
 import { grabJpeg, grabThumbnail, setCaptureSession, viewportCanvas, watchShots } from "./capture";
@@ -2377,6 +2378,71 @@ function ShadingPanel({ node }: { node: SceneNode }) {
   );
 }
 
+function UvPanel({ node }: { node: SceneNode }) {
+  const [mode, setMode] = useState<UvMode>("box");
+  const [axis, setAxis] = useState<UvAxis>("y");
+  const [density, setDensity] = useState(1);
+  const [note, setNote] = useState("");
+  const mesh = node.mesh ?? (node.kind === "lowpoly" && isLowpoly(node.shape) ? lowpolyMesh(node.shape) : null);
+  if (!mesh) return null;
+  const apply = () => {
+    const result = projectUvs(mesh, { mode, axis, density });
+    if ("error" in result) {
+      setNote(result.error);
+      return;
+    }
+    useMeshwick.getState().patchNode(
+      node.id,
+      (current) => ({ ...current, shape: "custom", params: {}, mesh: { ...mesh, uvs: result.uvs } }),
+      true,
+    );
+    setNote(`${(result.uvs.length / 2).toLocaleString()} corners${result.charts ? ` · ${result.charts} charts` : " · world-space"}`);
+  };
+  return (
+    <fieldset className="vecs uv-panel">
+      <legend>UV projection</legend>
+      <label>
+        Mode
+        <select value={mode} onChange={(event) => setMode(event.target.value as UvMode)}>
+          {UV_MODES.map((id) => (
+            <option key={id} value={id}>
+              {id.charAt(0).toUpperCase() + id.slice(1)}
+            </option>
+          ))}
+        </select>
+      </label>
+      {mode === "planar" ? (
+        <label>
+          Axis
+          <select value={axis} onChange={(event) => setAxis(event.target.value as UvAxis)}>
+            {(["x", "y", "z"] as const).map((id) => (
+              <option key={id} value={id}>{id.toUpperCase()}</option>
+            ))}
+          </select>
+        </label>
+      ) : (
+        <label>
+          Density
+          <input
+            type="number"
+            min={0.05}
+            max={20}
+            step={0.1}
+            value={density}
+            onChange={(event) => setDensity(Math.min(20, Math.max(0.05, Number(event.target.value) || 1)))}
+          />
+        </label>
+      )}
+      <button type="button" className="btn" onClick={apply}>
+        Project UVs
+      </button>
+      <p className="muted">
+        {note || (mode === "atlas" ? "Packs six normal charts into a padded page." : "World-space tiles; density is tiles per meter.")}
+      </p>
+    </fieldset>
+  );
+}
+
 function Inspector({ node }: { node: SceneNode }) {
   const scene = useMeshwick((state) => state.scene);
   const pivotPick = useMeshwick((state) => state.pivotPick);
@@ -2479,6 +2545,7 @@ function Inspector({ node }: { node: SceneNode }) {
       <RigPanel node={node} rig={rig} />
       {node.mesh || node.kind === "lowpoly" ? <SculptPanel node={node} /> : null}
       {node.kind === "lowpoly" ? <ShadingPanel node={node} /> : null}
+      {node.mesh || node.kind === "lowpoly" ? <UvPanel node={node} /> : null}
       {node.mesh ? <CheckPanel node={node} /> : null}
       <VecFields label="Position" value={node.position} onChange={(axis, value) => setVec("position", axis, value, true)} />
       <VecFields label="Rotation" value={node.rotation} onChange={(axis, value) => setVec("rotation", axis, value, true)} />

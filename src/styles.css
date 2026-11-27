@@ -369,6 +369,7 @@
 .vecs input, .vecs select { width: 100%; min-width: 0; }
 .shade-panel { grid-template-columns: 1fr 1fr; }
 .shade-panel .muted { grid-column: 1 / -1; margin: 0; font-size: 0.68rem; }
+.uv-panel .btn, .uv-panel .muted { grid-column: 1 / -1; }
 
 .profile-field { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.5rem; }
 .profile-field legend { color: var(--color-muted); font-size: 0.75rem; padding: 0; }

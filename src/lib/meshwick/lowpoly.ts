@@ -24,6 +24,8 @@ export type PolyMesh = {
   colors?: number[];
   /** Optional per-vertex sculpt mask (one float per vertex): 0 pins, 1 moves freely. */
   mask?: number[];
+  /** Optional per-corner UVs (two floats per index). A missing or mismatched array falls back to box projection. */
+  uvs?: number[];
 };
 
 export const MAX_POLY_VERTICES = 6000;
@@ -495,6 +497,17 @@ function parseColors(value: unknown, vertexCount: number): number[] | undefined 
   return colors;
 }
 
+function parseUvs(value: unknown, cornerCount: number): number[] | undefined {
+  if (!Array.isArray(value) || value.length !== cornerCount * 2) return undefined;
+  const uvs: number[] = [];
+  for (const item of value) {
+    const n = Number(item);
+    if (!Number.isFinite(n)) return undefined;
+    uvs.push(Math.min(64, Math.max(-64, n)));
+  }
+  return uvs;
+}
+
 function parseMask(value: unknown, vertexCount: number): number[] | undefined {
   if (!Array.isArray(value) || value.length !== vertexCount) return undefined;
   const mask: number[] = [];
@@ -508,17 +521,19 @@ function parseMask(value: unknown, vertexCount: number): number[] | undefined {
 
 export function sanitizeMesh(value: unknown): PolyMesh | undefined {
   if (!value || typeof value !== "object") return undefined;
-  const raw = value as { positions?: unknown; indices?: unknown; colors?: unknown; mask?: unknown };
+  const raw = value as { positions?: unknown; indices?: unknown; colors?: unknown; mask?: unknown; uvs?: unknown };
   const mesh = parseArrays(raw.positions, raw.indices);
   if (!mesh) return undefined;
   const vertexCount = mesh.positions.length / 3;
   const colors = parseColors(raw.colors, vertexCount);
   const mask = parseMask(raw.mask, vertexCount);
+  const uvs = parseUvs(raw.uvs, mesh.indices.length);
   const seated = sitMesh(mesh);
   return {
     ...seated,
     ...(colors ? { colors } : {}),
     ...(mask ? { mask } : {}),
+    ...(uvs ? { uvs } : {}),
   };
 }
 
@@ -550,6 +565,7 @@ export function facetMesh(mesh: PolyMesh): {
   const uvs = new Float32Array(idx.length * 2);
   const sourceColors = mesh.colors && mesh.colors.length >= src.length ? mesh.colors : null;
   const colors = sourceColors ? new Float32Array(idx.length * 3) : null;
+  const sourceUvs = mesh.uvs && mesh.uvs.length === idx.length * 2 ? mesh.uvs : null;
   let w = 0;
   let uvi = 0;
   for (let t = 0; t < idx.length; t += 3) {
@@ -594,9 +610,15 @@ export function facetMesh(mesh: PolyMesh): {
       normals[w] = nx;
       normals[w + 1] = ny;
       normals[w + 2] = nz;
-      const [u, v] = project(corners[k], corners[k + 1], corners[k + 2]);
-      uvs[uvi] = u;
-      uvs[uvi + 1] = v;
+      const corner = t + k / 3;
+      if (sourceUvs) {
+        uvs[uvi] = sourceUvs[corner * 2];
+        uvs[uvi + 1] = sourceUvs[corner * 2 + 1];
+      } else {
+        const [u, v] = project(corners[k], corners[k + 1], corners[k + 2]);
+        uvs[uvi] = u;
+        uvs[uvi + 1] = v;
+      }
       if (colors && sourceColors) {
         const base = idx[t + k / 3] * 3;
         colors[w] = sourceColors[base];

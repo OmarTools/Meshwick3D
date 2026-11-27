@@ -11,6 +11,7 @@ import { LOWPOLY, MAX_POLY_TRIANGLES, MAX_POLY_VERTICES } from "./lowpoly";
 import { SCULPT_OPS } from "./sculpt";
 import { SHADERS } from "./shaders";
 import { POSE_PRESETS, RIG_TEMPLATES } from "./rig-templates";
+import { UV_MODES } from "./uv";
 import { LAB_PATTERNS } from "./texture-lab";
 
 const vec = {
@@ -705,6 +706,21 @@ const RAW_TOOLS: ToolSpec[] = [
     },
   },
   {
+    name: "meshwick_uv_project",
+    description:
+      "Project UVs onto a lowpoly, character, merged, or CSG mesh. box projects each triangle along its dominant normal, planar uses one axis, cylindrical wraps around Y, and spherical wraps longitude/latitude. density is texture tiles per meter (default 1). atlas groups triangles by their six dominant normals and packs them into a padded 3x2 page with no overlapping charts. UVs are stored per triangle corner and survive save, prefab, and GLB export; vertex order is unchanged, so rigs and painted weights survive.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "string" },
+        mode: { type: "string", enum: [...UV_MODES], description: "Default box." },
+        axis: { type: "string", enum: ["x", "y", "z"], description: "Planar projection axis, default y." },
+        density: { type: "number", minimum: 0.05, maximum: 20, description: "Texture tiles per meter, default 1. Ignored by atlas." },
+      },
+      required: ["id"],
+    },
+  },
+  {
     name: "meshwick_snap_face",
     description:
       "Snap a node flush to a target node's nearest face, or to the ground. The node moves as a whole; rotation and scale are unchanged. target is a node id or \"ground\" (the default). face picks left/right/front/back/top/bottom in the target's own axes, so a rotated prop seats against its real oriented face plane rather than its world bounding box: right/left are its local X faces, top/bottom its local Y faces, and back/front its local Z faces. Omit face to use the nearest face the node is already outside of. gap leaves that much clear space along the face normal in meters, and align (default true) centres the node on the target face's other two axes.",
@@ -1227,6 +1243,7 @@ const IDEMPOTENT_TOOL_NAMES: ReadonlySet<string> = new Set([
   "meshwick_repair",
   "meshwick_set_shading",
   "meshwick_pose_preset",
+  "meshwick_uv_project",
   "meshwick_set_shader",
   "meshwick_camera",
   "meshwick_rename",

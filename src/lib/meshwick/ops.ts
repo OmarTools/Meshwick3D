@@ -35,6 +35,7 @@ import { withPivot } from "./pivot";
 import { canRigNode, createDefaultRig, updateRigPose } from "./rigging";
 import { applyPosePreset, createTemplateRig, isPosePreset, isRigTemplate } from "./rig-templates";
 import { isShader } from "./shaders";
+import { isUvMode, projectUvs } from "./uv";
 import {
   LOD_LEVEL_NAMES,
   MAX_GROUP_DEPTH,
@@ -1763,6 +1764,30 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
           ...(args.shading === "creased" ? { creaseAngle: creaseAngle ?? current.creaseAngle ?? 40 } : {}),
         })),
         note: `shading ${node.name} ${args.shading}${args.shading === "creased" ? ` at ${creaseAngle ?? node.creaseAngle ?? 40}°` : ""}`,
+      };
+    }
+    case "meshwick_uv_project": {
+      const node = find(scene, args.id);
+      if (!node) return { scene, note: "node not found", ok: false };
+      const mesh = meshOf(node);
+      if (!mesh) return { scene, note: "UV projection needs a lowpoly or character mesh", ok: false };
+      if (args.mode !== undefined && !isUvMode(args.mode)) {
+        return { scene, note: "mode must be box, planar, cylindrical, spherical, or atlas", ok: false };
+      }
+      const result = projectUvs(mesh, {
+        mode: isUvMode(args.mode) ? args.mode : undefined,
+        axis: args.axis === "x" || args.axis === "y" || args.axis === "z" ? args.axis : undefined,
+        density: typeof args.density === "number" ? args.density : undefined,
+      });
+      if ("error" in result) return { scene, note: result.error, ok: false };
+      return {
+        scene: mapNode(scene, node.id, (current) => ({
+          ...current,
+          shape: "custom",
+          params: {},
+          mesh: { ...mesh, uvs: result.uvs },
+        })),
+        note: `projected ${args.mode ?? "box"} UVs on ${node.name}: ${result.uvs.length / 2} corners${result.charts ? `, ${result.charts} charts` : ""}`,
       };
     }
     case "meshwick_set_shader": {

@@ -176,11 +176,14 @@ already at parity are not ported; these are the additive slices.
       models, kits, and planes. Skinning them needs the viewport's model renderer
       to build a skinned mesh from the imported hierarchy, not just a wider
       guard.
-- [ ] **UV projection and atlas unwrap** — box / planar / cylindrical /
-      spherical projection with a texel-density control, then normal-clustered
-      chart packing and an optional bake, so CSG and merged meshes can take
-      textures. Poly meshes currently have no UV storage, so this starts with a
-      schema addition.
+- [x] **UV projection and atlas packing** — poly meshes store optional
+      per-corner UVs (`uvs`, two floats per index), so hard seams survive
+      without splitting vertices. `meshwick_uv_project` and the Inspector panel
+      offer box, planar, cylindrical, and spherical projection with a
+      tiles-per-meter density, plus a six-chart normal atlas packed into a padded
+      3×2 page for CSG and merged meshes. Vertex order is unchanged, so rigs and
+      painted weights survive, and the existing Bake texture action renders the
+      new UV layout to an albedo.
 - [ ] **Declarative SDF modeling** — a JSON tree of primitives, smooth
       union/subtract/intersect, shell/round/twist/bend/taper/displace/mirror/
       repeat modifiers, and per-node transforms, meshed with Surface Nets and
