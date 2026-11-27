@@ -309,6 +309,37 @@ function GameShade({ spec, role }: { spec: MaterialSpec; role: Role }) {
   return <primitive object={material} attach="material" />;
 }
 
+let uvChecker: THREE.DataTexture | null = null;
+
+/** A tinted 8x8 checker with grid lines, used by the UV diagnostic view. */
+function checkerTexture(): THREE.DataTexture {
+  if (uvChecker) return uvChecker;
+  const size = 64;
+  const cell = 8;
+  const data = new Uint8Array(size * size * 4);
+  for (let y = 0; y < size; y += 1) {
+    for (let x = 0; x < size; x += 1) {
+      const offset = (y * size + x) * 4;
+      const line = x % cell === 0 || y % cell === 0;
+      const light = ((Math.floor(x / cell) + Math.floor(y / cell)) % 2) === 0;
+      const base = line ? 42 : light ? 232 : 118;
+      data[offset] = Math.min(255, base + Math.round((x / size) * 28));
+      data[offset + 1] = Math.min(255, base + Math.round((y / size) * 22));
+      data[offset + 2] = base;
+      data[offset + 3] = 255;
+    }
+  }
+  uvChecker = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
+  uvChecker.wrapS = THREE.RepeatWrapping;
+  uvChecker.wrapT = THREE.RepeatWrapping;
+  uvChecker.magFilter = THREE.NearestFilter;
+  uvChecker.minFilter = THREE.LinearMipmapLinearFilter;
+  uvChecker.generateMipmaps = true;
+  uvChecker.colorSpace = THREE.SRGBColorSpace;
+  uvChecker.needsUpdate = true;
+  return uvChecker;
+}
+
 function Surface({
   spec,
   role,
@@ -322,6 +353,23 @@ function Surface({
   doubleSide?: boolean;
   vertexColors?: boolean;
 }) {
+  const viewMode = useMeshwick((state) => state.viewMode);
+  if (viewMode === "clay") {
+    return (
+      <meshStandardMaterial
+        color="#b9b1a4"
+        roughness={0.86}
+        metalness={0.02}
+        wireframe={wire || spec.wireframe}
+        side={doubleSide ? THREE.DoubleSide : THREE.FrontSide}
+      />
+    );
+  }
+  if (viewMode === "normals") return <meshNormalMaterial side={THREE.DoubleSide} />;
+  if (viewMode === "uv") return <meshBasicMaterial map={checkerTexture()} side={THREE.DoubleSide} />;
+  if (viewMode === "wireframe") {
+    return <meshBasicMaterial color="#d98a55" wireframe transparent opacity={0.9} side={THREE.DoubleSide} />;
+  }
   if (wire || spec.wireframe || spec.image || shaderMeta(spec.shader).mode === 0) {
     return <Pbr spec={spec} role={role} wire={wire} doubleSide={doubleSide} vertexColors={vertexColors} />;
   }

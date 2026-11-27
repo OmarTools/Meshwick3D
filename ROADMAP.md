@@ -206,9 +206,11 @@ already at parity are not ported; these are the additive slices.
       can be resubmitted with one node changed. `apply` and `applyMaps` write the
       result onto a node's material slots, with the same image-size guards as
       Texture Lab.
-- [ ] **Diagnostic render modes and pose sheets** — clay, normals, UV-checker,
-      and wireframe views plus animation pose sheets from `meshwick_turntable`,
-      reusing the live viewport's material overrides with one camera frame.
+- [x] **Diagnostic render modes and pose sheets** — the View menu swaps the
+      live viewport to clay, normals, a tinted UV checker, or wireframe without
+      touching scene materials, including skinned meshes. A selected rig can
+      capture a pose sheet: four playhead frames with time labels, composed into
+      one image beside the viewport.
 
 ### Image to model — `meshwick_png_3d`
 

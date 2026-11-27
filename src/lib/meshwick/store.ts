@@ -4,6 +4,7 @@ import { defaultScene, normalizeLods, normalizeRigs, sanitizeCamera, type Camera
 
 export type Gizmo = "translate" | "rotate" | "scale";
 export type ViewKind = "iso" | "front" | "top" | "focus";
+export type ViewMode = "studio" | "clay" | "normals" | "uv" | "wireframe";
 export type NodeTransform = { id: string; position: Vec3; rotation: Vec3; scale: Vec3 };
 export type WeightPaintMode = "add" | "subtract";
 export type WeightPreview = {
@@ -27,6 +28,7 @@ type MeshwickState = {
   pivotPick: boolean;
   wire: boolean;
   axes: boolean;
+  viewMode: ViewMode;
   brush: Partial<MaterialSpec>;
   view: { kind: ViewKind; n: number };
   playhead: number;
@@ -44,6 +46,7 @@ type MeshwickState = {
   setPivotPick: (pivotPick: boolean) => void;
   setWire: (wire: boolean) => void;
   setAxes: (axes: boolean) => void;
+  setViewMode: (mode: ViewMode) => void;
   setWeightPreview: (preview: WeightPreview | null) => void;
   setBrush: (brush: Partial<MaterialSpec>) => void;
   patchLod: (id: string, fn: (lod: SceneLod) => SceneLod, record: boolean) => void;
@@ -68,6 +71,7 @@ export const useMeshwick = create<MeshwickState>((set) => ({
   pivotPick: false,
   wire: false,
   axes: true,
+  viewMode: "studio",
   brush: {},
   view: { kind: "iso", n: 0 },
   playhead: 0,
@@ -145,6 +149,7 @@ export const useMeshwick = create<MeshwickState>((set) => ({
   setPivotPick: (pivotPick) => set({ pivotPick }),
   setWire: (wire) => set({ wire }),
   setAxes: (axes) => set({ axes }),
+  setViewMode: (viewMode) => set({ viewMode }),
   setWeightPreview: (weightPreview) => set({ weightPreview }),
   setBrush: (brush) => set({ brush }),
   patchLod: (id, fn, record) =>

@@ -51,13 +51,21 @@ import { IMAGE_MODES, type ImageMode } from "@/lib/meshwick/image-mesh";
 import { defaultParams, EXTRUDES, KITS, LATHES, PRIMITIVE_MAX, PRIMITIVE_MIN, PRIMITIVE_PARAM_KEYS, PRIMITIVES, TEXTURES } from "@/lib/meshwick/types";
 import { isLowpoly, lowpolyMesh, LOWPOLY, type LowpolyId } from "@/lib/meshwick/lowpoly";
 import { projectUvs, UV_MODES, type UvAxis, type UvMode } from "@/lib/meshwick/uv";
-import { patchVec, selectedNode, useMeshwick, type Gizmo, type WeightPreview } from "@/lib/meshwick/store";
+import { patchVec, selectedNode, useMeshwick, type Gizmo, type ViewMode, type WeightPreview } from "@/lib/meshwick/store";
 import { bakeNodeTexture } from "./bake-texture";
 import { grabJpeg, grabThumbnail, setCaptureSession, viewportCanvas, watchShots } from "./capture";
 import { exportGlb, exportJson, exportObj, exportStl, slugName } from "./export-scene";
 import { useAssetLibrarySync } from "./use-asset-sync";
 
 type Panel = "library" | "tree" | "inspect" | "agent";
+
+const VIEW_MODES: { id: ViewMode; label: string; hint: string }[] = [
+  { id: "studio", label: "Studio", hint: "Shaded materials and shaders" },
+  { id: "clay", label: "Clay", hint: "Neutral matte surface for silhouette checks" },
+  { id: "normals", label: "Normals", hint: "World-space normals, useful for shading bugs" },
+  { id: "uv", label: "UV checker", hint: "Checker map that exposes stretching and seams" },
+  { id: "wireframe", label: "Wireframe", hint: "Every triangle edge, including rigged meshes" },
+];
 
 const PRIMITIVE_PARAM_LABELS: Record<string, string> = {
   width: "Width",
@@ -179,6 +187,7 @@ export function Studio() {
   const snap = useMeshwick((state) => state.snap);
   const wire = useMeshwick((state) => state.wire);
   const axes = useMeshwick((state) => state.axes);
+  const viewMode = useMeshwick((state) => state.viewMode);
   const past = useMeshwick((state) => state.past.length);
   const future = useMeshwick((state) => state.future.length);
   const brush = useMeshwick((state) => state.brush);
@@ -219,6 +228,7 @@ export function Studio() {
   const modelRef = useRef<HTMLInputElement>(null);
   useAssetLibrarySync(sid, setStatus);
   const selected = selectedNode(scene, selectedId);
+  const poseRig = scene.rigs.find((rig) => selectedIds.includes(rig.nodeId));
   const tris = scene.nodes.reduce((sum, node) => sum + estimateTris(node), 0);
   const visibleProjects = projects.filter((project) => project.id !== "autosave" || project.nodes > 0);
   const exportLabel = selectedIds.length === 1 ? selected?.name || scene.name : selectedIds.length > 1 ? `${scene.name} selection` : scene.name;
@@ -795,6 +805,75 @@ export function Studio() {
       setStatus("Turntable failed.");
     }
   }
+  async function poseSheet() {
+    const state = useMeshwick.getState();
+    const source = viewportCanvas();
+    const rig = state.scene.rigs.find((item) => state.selectedIds.includes(item.nodeId));
+    if (!rig) {
+      setStatus("Select a rigged mesh to capture a pose sheet.");
+      return;
+    }
+    if (!source) {
+      setStatus("Open the viewport to capture a pose sheet.");
+      return;
+    }
+    const previous = state.playhead;
+    const wasPlaying = state.playing;
+    const duration = Math.max(0.1, state.scene.animation.duration);
+    const times = [0, 0.33, 0.66, 1].map((fraction) => Math.round(fraction * duration * 100) / 100);
+    setStatus("Capturing four poses…");
+    state.setPlaying(false);
+    try {
+      const shots: { url: string; time: number }[] = [];
+      for (const time of times) {
+        state.setPlayhead(time);
+        await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+        const url = grabThumbnail(source);
+        if (!url) throw new Error("empty frame");
+        shots.push({ url, time });
+      }
+      const images = await Promise.all(
+        shots.map(
+          ({ url }) =>
+            new Promise<HTMLImageElement>((resolve, reject) => {
+              const image = new Image();
+              image.onload = () => resolve(image);
+              image.onerror = () => reject(new Error("frame decode failed"));
+              image.src = url;
+            }),
+        ),
+      );
+      const width = 360;
+      const height = Math.max(90, Math.round((images[0].height / images[0].width) * width));
+      const label = 24;
+      const sheet = document.createElement("canvas");
+      sheet.width = width * 2;
+      sheet.height = (height + label) * 2;
+      const ctx = sheet.getContext("2d");
+      if (!ctx) throw new Error("no 2d context");
+      ctx.fillStyle = "#141210";
+      ctx.fillRect(0, 0, sheet.width, sheet.height);
+      images.forEach((image, index) => {
+        const x = (index % 2) * width;
+        const y = Math.floor(index / 2) * (height + label);
+        ctx.drawImage(image, x, y, width, height);
+        ctx.fillStyle = "#1b1815";
+        ctx.fillRect(x, y + height, width, label);
+        ctx.fillStyle = "#f1e4d0";
+        ctx.font = "600 12px ui-sans-serif, system-ui, sans-serif";
+        ctx.textBaseline = "middle";
+        ctx.fillText(`${rig.name} · ${shots[index].time.toFixed(2)}s`, x + 10, y + height + label / 2);
+      });
+      setShotUrl(sheet.toDataURL("image/jpeg", 0.82));
+      setStatus(`Pose sheet captured for ${rig.name}.`);
+      if (!wide) setPanel("agent");
+    } catch {
+      setStatus("Could not capture the pose sheet. Keep the viewport open and try again.");
+    } finally {
+      state.setPlayhead(previous);
+      state.setPlaying(wasPlaying);
+    }
+  }
 
   function paintShader(shader: ShaderId) {
     const id = useMeshwick.getState().selectedId;
@@ -866,12 +945,27 @@ export function Studio() {
           <button type="button" className="icon-btn" onClick={() => useMeshwick.getState().frame("front")}>Front</button>
           <button type="button" className="icon-btn" onClick={() => useMeshwick.getState().frame("top")}>Top</button>
           <button type="button" className="icon-btn" onClick={() => void spin()}>Spin</button>
+          <button type="button" className="icon-btn" disabled={!poseRig} title={poseRig ? `Capture four poses of ${poseRig.name}` : "Select a rigged mesh first"} onClick={() => void poseSheet()}>
+            Pose sheet
+          </button>
           <button type="button" className={wire ? "icon-btn is-on" : "icon-btn"} aria-pressed={wire} onClick={() => useMeshwick.getState().setWire(!wire)}>
             Wire
           </button>
           <button type="button" className={axes ? "icon-btn is-on" : "icon-btn"} aria-pressed={axes} onClick={() => useMeshwick.getState().setAxes(!axes)}>
             Axes
           </button>
+          <details className="menu">
+            <summary className={viewMode === "studio" ? "icon-btn" : "icon-btn is-on"}>
+              {VIEW_MODES.find((mode) => mode.id === viewMode)?.label ?? "View"}
+            </summary>
+            <div className="menu-pop">
+              {VIEW_MODES.map((mode) => (
+                <button key={mode.id} type="button" className={viewMode === mode.id ? "is-on" : ""} title={mode.hint} onClick={() => useMeshwick.getState().setViewMode(mode.id)}>
+                  {mode.label}
+                </button>
+              ))}
+            </div>
+          </details>
           <details className="menu">
             <summary className="icon-btn">
               <Download /> Export

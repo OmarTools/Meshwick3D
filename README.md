@@ -48,7 +48,7 @@ It is not a wrapper around a hosted 3D generator. The modeling, CSG, validation,
 | **Image to 3D** | Ten silhouette modes, including balloon inflation with seam crinkles and a welded membrane rim, plus five ready-made PNG presets |
 | **Rigging** | Auto-weighted 2–12 bone chains, pose editing, weight heatmap, skinned GLB export |
 | **Animation** | Transform and material keyframes, timeline playback, glTF animation export |
-| **Look development** | PBR materials, procedural textures, game shaders, emissive/opacity controls, texture baking |
+| **Look development** | PBR materials, procedural textures, game shaders, emissive/opacity controls, texture baking, clay/normal/UV/wireframe diagnostics and rig pose sheets |
 | **Exact CSG** | Volume-correct union, difference, and intersection through a lazily loaded Manifold kernel, with a BSP fallback |
 | **Mesh contracts** | Topology, watertightness, triangle budget, ground contact, size tolerance, minimum wall, genus, and component count |
 | **Assets** | Browser-local prefab library, reusable groups, saved projects, scene import/export |
