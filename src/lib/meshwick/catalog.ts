@@ -721,6 +721,22 @@ const RAW_TOOLS: ToolSpec[] = [
     },
   },
   {
+    name: "meshwick_sdf",
+    description:
+      "Model with a declarative signed-distance tree and mesh it with Surface Nets. Primitives: sphere (radius), box (size), capsule (radius, height), cylinder (radius, height), torus (radius, tube). Booleans: union, subtract, intersect, smooth_union, smooth_subtract, smooth_intersect; smooth ops take smoothness. Modifiers: round (radius), shell (thickness), twist/bend (angle), taper (amount), displace (amount, frequency), mirror (axis x/y/z), repeat (spacing, count). Every node accepts position, rotation in degrees, and scale; children nest up to depth 6 and 48 nodes total. resolution is 8-40 (default 22); the result is a smooth-shaded lowpoly mesh and is rejected if it exceeds the scene triangle cap. seat true (default) puts the result on the ground.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        tree: { type: "object", description: "Root SDF node, e.g. {op:'smooth_union', smoothness:0.2, children:[{op:'sphere', radius:0.5, position:[0,0.5,0]}, {op:'box', size:[1,0.5,1], position:[0,0.25,0]}]}." },
+        resolution: { type: "integer", minimum: 8, maximum: 40, description: "Grid cells across the longest axis, default 22." },
+        seat: { type: "boolean", description: "Translate the result so its lowest point sits on y=0. Default true." },
+        name: { type: "string" },
+        material,
+      },
+      required: ["tree"],
+    },
+  },
+  {
     name: "meshwick_snap_face",
     description:
       "Snap a node flush to a target node's nearest face, or to the ground. The node moves as a whole; rotation and scale are unchanged. target is a node id or \"ground\" (the default). face picks left/right/front/back/top/bottom in the target's own axes, so a rotated prop seats against its real oriented face plane rather than its world bounding box: right/left are its local X faces, top/bottom its local Y faces, and back/front its local Z faces. Omit face to use the nearest face the node is already outside of. gap leaves that much clear space along the face normal in meters, and align (default true) centres the node on the target face's other two axes.",

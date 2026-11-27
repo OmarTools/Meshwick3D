@@ -6,13 +6,13 @@
 
 ### An AI-native 3D asset studio for the browser.
 
-Block out, sculpt, rig, animate, validate, and export game-ready meshes — by hand, or through **81 MCP tools** that let an AI agent drive the same scene.
+Block out, sculpt, rig, animate, validate, and export game-ready meshes — by hand, or through **82 MCP tools** that let an AI agent drive the same scene.
 
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.7-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=111111)](https://react.dev/)
 [![Three.js](https://img.shields.io/badge/Three.js-r186-000000?logo=three.js&logoColor=white)](https://threejs.org/)
 [![MCP](https://img.shields.io/badge/MCP-streamable_HTTP-6B4FBB)](https://modelcontextprotocol.io/)
-[![Tests](https://img.shields.io/badge/tests-274_passing-2EA043)](#quality)
+[![Tests](https://img.shields.io/badge/tests-280_passing-2EA043)](#quality)
 
 [Features](#what-ships) · [Architecture](#architecture) · [MCP quick start](#mcp-quick-start) · [Run locally](#run-locally) · [Roadmap](ROADMAP.md)
 
@@ -37,7 +37,7 @@ It is not a wrapper around a hosted 3D generator. The modeling, CSG, validation,
 | **Geometry** | Custom procedural mesh pipeline + Manifold-3D WASM for exact CSG |
 | **Exports** | GLB (including skinning and LOD), OBJ, STL, scene JSON |
 | **Storage** | Browser autosave, local project store, optional PostgreSQL |
-| **Quality** | Typecheck, ESLint, **215** Node tests, **59** TypeScript tests, production build |
+| **Quality** | Typecheck, ESLint, **221** Node tests, **59** TypeScript tests, production build |
 
 ## What ships
 
@@ -53,7 +53,7 @@ It is not a wrapper around a hosted 3D generator. The modeling, CSG, validation,
 | **Mesh contracts** | Topology, watertightness, triangle budget, ground contact, size tolerance, minimum wall, genus, and component count |
 | **Assets** | Browser-local prefab library, reusable groups, saved projects, scene import/export |
 | **LODs** | Auto-decimated or hand-built detail sets with distance switching and an `MSFT_lod` GLB chain |
-| **Agent access** | 81 typed MCP tools, resource URIs, prompt templates, live scene sync, viewport screenshots and turntables |
+| **Agent access** | 82 typed MCP tools, resource URIs, prompt templates, live scene sync, viewport screenshots and turntables |
 
 ## Engineering highlights
 
@@ -84,7 +84,7 @@ flowchart LR
     Agent["AI agent<br/>Claude · Cursor · custom"] -->|"MCP JSON-RPC"| API["/api/mcp"]
     Human["Human in browser"] --> UI["React + Three.js studio"]
 
-    API --> Tools["81 typed scene tools"]
+    API --> Tools["82 typed scene tools"]
     UI --> Tools
 
     Tools --> Geo["Geometry pipeline<br/>kits · low-poly · sculpt"]
@@ -165,7 +165,7 @@ A typical agent loop:
 |---|---|
 | `npm run typecheck` | Passes |
 | `npm run lint` | Passes |
-| `npm run test:meshwick` (Node suites) | **215 / 215** |
+| `npm run test:meshwick` (Node suites) | **221 / 221** |
 | `npm run test:meshwick` (TypeScript suites) | **59 / 59** |
 | `npm run build` | Passes, including the WASM bundle |
 

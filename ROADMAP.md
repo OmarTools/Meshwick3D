@@ -184,11 +184,20 @@ already at parity are not ported; these are the additive slices.
       3×2 page for CSG and merged meshes. Vertex order is unchanged, so rigs and
       painted weights survive, and the existing Bake texture action renders the
       new UV layout to an albedo.
-- [ ] **Declarative SDF modeling** — a JSON tree of primitives, smooth
-      union/subtract/intersect, shell/round/twist/bend/taper/displace/mirror/
-      repeat modifiers, and per-node transforms, meshed with Surface Nets and
-      optional dual contouring. Largest slice; needs chunking or a worker at
-      useful resolutions.
+- [x] **Declarative SDF modeling** — `meshwick_sdf` evaluates a JSON tree of
+      sphere/box/capsule/cylinder/torus primitives, min/max and smooth
+      union/subtract/intersect, and round/shell/twist/bend/taper/displace/
+      mirror/repeat modifiers, with position, rotation, and scale on every node.
+      Surface Nets meshes the field into a smooth-shaded lowpoly node with
+      gradient-corrected winding, watertight results, and the scene's existing
+      paint/rig/UV/export paths. Trees are bounded to 48 nodes and depth 6;
+      resolution is 8-40 and oversized triangle counts are rejected with a
+      lower-resolution hint. Tests cover primitives, smooth booleans, every
+      modifier, transforms, limits, and the scene tool.
+- [ ] **Optional dual-contouring mesher** — a sharp-feature-preserving
+      alternative to Surface Nets for the same SDF tree. The tree, transforms,
+      and tool schema are in place; this is only a second meshing backend, kept
+      out of the default path so triangle counts stay predictable.
 - [ ] **Editable texture recipes** — expose Texture Lab as a small node graph
       (noise, bricks, wood, weave, blend, warp, levels, blur, ramp) so an agent
       can copy a preset and change one node instead of choosing a fixed pattern.
