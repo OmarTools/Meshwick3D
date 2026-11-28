@@ -1,23 +1,24 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useThree, type ThreeEvent } from "@react-three/fiber";
 import * as THREE from "three";
 import { linearizeColors, lowpolyMesh } from "@/lib/meshwick/lowpoly";
 import { shadeMesh } from "@/lib/meshwick/shading";
 import { latheProfile } from "@/lib/meshwick/profiles";
 import {
-  applyRigWeightOverrides,
   baseRigPose,
   boneWeightAt,
   paintRigVertexWeight,
   readRigVertexWeight,
-  rigBindHeads,
   rigBoneObjectName,
   sampleRigPose,
   weightHeatColor,
 } from "@/lib/meshwick/rigging";
+import { attachSkin } from "@/lib/meshwick/skin";
+import { cloneModel, loadModelSource, mergeModelGeometry } from "@/lib/meshwick/import-model";
 import { useMeshwick, type WeightPreview } from "@/lib/meshwick/store";
 import type { RigBone, RigWeightOverride, SceneNode, SceneRig } from "@/lib/meshwick/types";
 import { buildExtrude } from "./geometries";
+import { modelSlotMaterials } from "./model-materials";
 
 const DEG = Math.PI / 180;
 
@@ -102,51 +103,35 @@ function vertexGeometry(
   return null;
 }
 
-function distanceToBone(x: number, y: number, z: number, head: readonly number[], length: number): number {
-  const t = length <= 0 ? 0 : Math.max(0, Math.min(1, (y - head[1]) / length));
-  const dx = x - head[0];
-  const dy = y - (head[1] + length * t);
-  const dz = z - head[2];
-  return Math.sqrt(dx * dx + dy * dy + dz * dz);
-}
+type MergedModelSource = { geometry: THREE.BufferGeometry; materials: THREE.Material[] };
 
-/** Bind every vertex to its two closest bones, then apply painted overrides. */
-function attachSkin(
-  geometry: THREE.BufferGeometry,
-  bones: RigBone[],
-  weightOverrides?: readonly RigWeightOverride[],
-): THREE.BufferGeometry {
-  const positions = geometry.getAttribute("position");
-  if (!positions) return geometry;
-  const heads = rigBindHeads({ bones });
-  const segments = bones.map((bone) => ({
-    head: heads.get(bone.id) ?? bone.offset,
-    length: bone.length,
-  }));
-  const skinIndex = new Uint16Array(positions.count * 4);
-  const skinWeight = new Float32Array(positions.count * 4);
-  for (let vertex = 0; vertex < positions.count; vertex += 1) {
-    const x = positions.getX(vertex);
-    const y = positions.getY(vertex);
-    const z = positions.getZ(vertex);
-    const nearest = segments
-      .map((segment, index) => ({
-        index,
-        distance: distanceToBone(x, y, z, segment.head, segment.length),
-      }))
-      .sort((a, b) => a.distance - b.distance)
-      .slice(0, 2);
-    const scores = nearest.map((item) => 1 / Math.pow(item.distance + 0.035, 2));
-    const total = scores.reduce((sum, value) => sum + value, 0) || 1;
-    nearest.forEach((item, slot) => {
-      skinIndex[vertex * 4 + slot] = item.index;
-      skinWeight[vertex * 4 + slot] = scores[slot] / total;
-    });
-  }
-  applyRigWeightOverrides(skinIndex, skinWeight, weightOverrides, bones);
-  geometry.setAttribute("skinIndex", new THREE.Uint16BufferAttribute(skinIndex, 4));
-  geometry.setAttribute("skinWeight", new THREE.Float32BufferAttribute(skinWeight, 4));
-  return geometry;
+/** Loads one imported model and flattens its hierarchy into node-local skinnable geometry. */
+function useMergedModel(node: SceneNode): MergedModelSource | null {
+  const source = node.kind === "model" ? node.model?.source : undefined;
+  const format = node.kind === "model" ? node.model?.format : undefined;
+  const [merged, setMerged] = useState<MergedModelSource | null>(null);
+  useEffect(() => {
+    setMerged(null);
+    if (!source || !format) return;
+    let alive = true;
+    let geometry: THREE.BufferGeometry | null = null;
+    void loadModelSource(source, format)
+      .then((loaded) => {
+        const next = mergeModelGeometry(cloneModel(loaded.root));
+        if (!alive) {
+          next.geometry.dispose();
+          return;
+        }
+        geometry = next.geometry;
+        setMerged(next);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+      geometry?.dispose();
+    };
+  }, [source, format]);
+  return merged;
 }
 
 function buildBones(rigId: string, bones: RigBone[]) {
@@ -193,10 +178,30 @@ export function RiggedBody({
   const endStrokeRef = useRef<(() => void) | null>(null);
   const weightBoneId = weightPreview?.boneId ?? null;
   const painting = Boolean(weightPreview?.paint);
+  const mergedModel = useMergedModel(node);
+  const builtinGeometry = useMemo(
+    () => vertexGeometry(node.kind, node.shape, node.params, node.mesh, node.shading, node.creaseAngle),
+    [node.kind, node.shape, node.params, node.mesh, node.shading, node.creaseAngle],
+  );
   const geometry = useMemo(() => {
-    const next = vertexGeometry(node.kind, node.shape, node.params, node.mesh, node.shading, node.creaseAngle);
-    return next ? attachSkin(next, rig.bones, rig.weightOverrides) : null;
-  }, [node.kind, node.shape, node.params, node.mesh, node.shading, node.creaseAngle, rig.bones, rig.weightOverrides]);
+    const source = node.kind === "model" ? mergedModel?.geometry : builtinGeometry;
+    if (!source) return null;
+    // Imported geometry is shared by every rig on this model, so skin a copy.
+    return attachSkin(node.kind === "model" ? source.clone() : source, rig.bones, rig.weightOverrides);
+  }, [node.kind, mergedModel, builtinGeometry, rig.bones, rig.weightOverrides]);
+  const slotMaterials = useMemo(
+    () =>
+      node.kind === "model" && mergedModel
+        ? modelSlotMaterials(mergedModel.materials, node.model?.materialSlots ?? [])
+        : null,
+    [node.kind, mergedModel, node.model?.materialSlots],
+  );
+  useEffect(
+    () => () => {
+      for (const material of slotMaterials?.created ?? []) material.dispose();
+    },
+    [slotMaterials],
+  );
   const rigObjects = useMemo(() => buildBones(rig.id, rig.bones), [rig.id, rig.bones]);
   const pose = useMemo(
     () => (painting ? baseRigPose(rig) : sampleRigPose(rig, playhead)),
@@ -414,8 +419,9 @@ export function RiggedBody({
         castShadow
         receiveShadow
         frustumCulled={false}
+        {...(slotMaterials ? { material: slotMaterials.materials } : {})}
       >
-        {material}
+        {slotMaterials ? null : material}
       </skinnedMesh>
       {heatmapGeometry && (
         <skinnedMesh

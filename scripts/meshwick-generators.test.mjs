@@ -95,6 +95,44 @@ describe("Meshwick gear generator", () => {
     assert.ok(bevelInner < spurInner, `bevel root ${bevelInner} under spur ${spurInner}`);
   });
 
+  it("builds a chain as a closed loop of interlocking links", () => {
+    const result = generators.gearMesh({ style: "chain", teeth: 14, radius: 0.4, thickness: 0.1 });
+    assert.ok(result.mesh, result.error);
+    const { positions, indices } = result.mesh;
+    // 14 links x 10 steps x 6 sides ring vertices, and 2 triangles per quad.
+    assert.equal(positions.length / 3, 14 * 10 * 6);
+    assert.equal(indices.length / 3, 14 * 10 * 6 * 2);
+    for (const index of indices) assert.ok(index < positions.length / 3);
+    const wire = 0.1 * 0.3;
+    const pitch = (2 * Math.PI * 0.4) / 14;
+    const halfWidth = Math.max(wire * 2.2, pitch * 0.3);
+    let maxRadius = 0;
+    for (let i = 0; i < positions.length; i += 3) {
+      maxRadius = Math.max(maxRadius, Math.hypot(positions[i], positions[i + 2]));
+    }
+    // Seated on the floor, wrapped around the requested loop radius.
+    const [lowY, highY] = axisExtent(positions, 1);
+    assert.ok(Math.abs(lowY) < 1e-6, `chain sits on the floor (${lowY})`);
+    assert.ok(highY > halfWidth, `links stand upright (${highY})`);
+    assert.ok(Math.abs(maxRadius - (0.4 + halfWidth + wire)) < 0.01, `loop radius ${maxRadius}`);
+  });
+
+  it("keeps the chain loop under the triangle cap at the link cap", () => {
+    const result = generators.gearMesh({ style: "chain", teeth: 48, radius: 2, thickness: 0.6 });
+    assert.ok(result.mesh, result.error);
+    assert.ok(result.mesh.indices.length / 3 <= 8000);
+  });
+
+  it("adds a chain loop as a chain node", () => {
+    const chain = applyTool(defaultScene(), "meshwick_gear", { style: "chain", teeth: 12, radius: 0.35 });
+    assert.notEqual(chain.ok, false, chain.note);
+    const node = chain.scene.nodes.at(-1);
+    assert.equal(node.name, "Chain");
+    assert.equal(node.kind, "lowpoly");
+    assert.ok(node.mesh && node.mesh.indices.length > 0);
+    assert.match(chain.note, /chain loop/);
+  });
+
   it("builds a rack as a bar with teeth along the top", () => {
     const result = generators.gearMesh({ style: "rack", teeth: 10, radius: 0.3, thickness: 0.1, bore: 0 });
     assert.ok(result.mesh, result.error);

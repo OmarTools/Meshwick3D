@@ -1225,10 +1225,15 @@ export function Studio() {
                   title="Generators"
                   items={[
                     { id: "gear", label: "gear" },
+                    { id: "rack", label: "rack" },
+                    { id: "chain", label: "chain" },
                     { id: "rope", label: "rope" },
                   ]}
                   onPick={(id) =>
-                    addCall({ tool: id === "gear" ? "meshwick_gear" : "meshwick_rope", arguments: {} })
+                    addCall({
+                      tool: id === "rope" ? "meshwick_rope" : "meshwick_gear",
+                      arguments: id === "rope" || id === "gear" ? {} : { style: id },
+                    })
                   }
                 />
                 <Shelf
@@ -1583,6 +1588,19 @@ function MultiInspector({ ids, onNote }: { ids: string[]; onNote: (text: string)
     if (result.ok === false) return;
     useMeshwick.getState().commit(result.scene, clear ? null : undefined);
   };
+  const checkAssembly = () => {
+    const result = applyTool(useMeshwick.getState().scene, "meshwick_assembly_qa", { ids, tolerance: 0.01 });
+    if (result.ok === false) {
+      onNote(result.note);
+      return;
+    }
+    try {
+      const report = JSON.parse(result.note) as { summary?: string };
+      onNote(typeof report.summary === "string" ? report.summary.split("\n")[0] : result.note);
+    } catch {
+      onNote(result.note);
+    }
+  };
   return (
     <div className="inspector">
       <p className="muted">
@@ -1675,6 +1693,9 @@ function MultiInspector({ ids, onNote }: { ids: string[]; onNote: (text: string)
             {op === "union" ? "Union" : op === "subtract" ? "Subtract" : "Intersect"}
           </button>
         ))}
+        <button type="button" className="btn" onClick={checkAssembly}>
+          <Check /> Assembly QA
+        </button>
         <button type="button" className="btn danger" onClick={() => run("meshwick_delete", { ids }, true)}>
           <Trash2 /> Delete
         </button>
@@ -1829,10 +1850,40 @@ function ModelMaterialSlots({ node }: { node: SceneNode }) {
   );
 }
 
+type RepairReport = {
+  before: { vertices: number; triangles: number; boundaryEdges: number; nonManifoldEdges: number; degenerateTriangles: number };
+  after: { vertices: number; triangles: number; boundaryEdges: number; nonManifoldEdges: number; degenerateTriangles: number };
+  weldedVertices: number;
+  degenerateFacesRemoved: number;
+  duplicateFacesRemoved: number;
+  nonManifoldFacesRemoved: number;
+  facesFlipped: number;
+  smallShellFacesRemoved: number;
+  holesFilled: number;
+  holesLeftOpen: number;
+  watertight: boolean;
+};
+
+type SilhouetteSummary = {
+  verdict: string;
+  primitiveScore: number;
+  flags: { kind: string; detail: string }[];
+};
+
 type CheckReport = {
   pass: boolean;
   checks: { id: string; label: string; pass: boolean; detail: string }[];
-  stats: { triangles: number; volume: number | null; genus: number | null; minWall: number | null; watertight: boolean };
+  stats: {
+    vertices: number;
+    triangles: number;
+    volume: number | null;
+    surfaceArea: number | null;
+    components: number;
+    genus: number | null;
+    minWall: number | null;
+    watertight: boolean;
+  };
+  issues: { kind: string; count: number; detail: string }[];
 };
 
 function CheckPanel({ node }: { node: SceneNode }) {
@@ -1843,6 +1894,12 @@ function CheckPanel({ node }: { node: SceneNode }) {
   const [ground, setGround] = useState(false);
   const [report, setReport] = useState<CheckReport | null>(null);
   const [note, setNote] = useState("");
+  const [repair, setRepair] = useState<RepairReport | null>(null);
+  const [repairNote, setRepairNote] = useState("");
+  const [dropRig, setDropRig] = useState(false);
+  const [silhouette, setSilhouette] = useState<SilhouetteSummary | null>(null);
+  const [silhouetteNote, setSilhouetteNote] = useState("");
+  const rigged = useMeshwick((state) => state.scene.rigs.some((rig) => rig.nodeId === node.id));
   const run = () => {
     const result = applyTool(useMeshwick.getState().scene, "meshwick_check", {
       id: node.id,
@@ -1863,6 +1920,40 @@ function CheckPanel({ node }: { node: SceneNode }) {
     } catch {
       setReport(null);
       setNote(result.note);
+    }
+  };
+  const repairMesh = () => {
+    const result = applyTool(useMeshwick.getState().scene, "meshwick_repair", {
+      id: node.id,
+      ...(rigged ? { dropRig } : {}),
+    });
+    if (result.ok === false) {
+      setRepair(null);
+      setRepairNote(result.note);
+      return;
+    }
+    useMeshwick.getState().commit(result.scene, node.id);
+    try {
+      setRepair(JSON.parse(result.note) as RepairReport);
+      setRepairNote("");
+    } catch {
+      setRepair(null);
+      setRepairNote(result.note);
+    }
+  };
+  const analyzeSilhouette = () => {
+    const result = applyTool(useMeshwick.getState().scene, "meshwick_silhouette", { id: node.id, bins: 16 });
+    if (result.ok === false) {
+      setSilhouette(null);
+      setSilhouetteNote(result.note);
+      return;
+    }
+    try {
+      setSilhouette(JSON.parse(result.note) as SilhouetteSummary);
+      setSilhouetteNote("");
+    } catch {
+      setSilhouette(null);
+      setSilhouetteNote(result.note);
     }
   };
   return (
@@ -1893,13 +1984,44 @@ function CheckPanel({ node }: { node: SceneNode }) {
           On ground
         </label>
       </div>
-      <button type="button" className="btn" onClick={run}>Run check</button>
+      <div className="row-actions">
+        <button type="button" className="btn" onClick={run}>Run check</button>
+        <button type="button" className="btn" onClick={repairMesh}>Repair mesh</button>
+        <button type="button" className="btn" onClick={analyzeSilhouette}>Silhouette</button>
+      </div>
+      {rigged && (
+        <label className="check-toggle">
+          <input type="checkbox" checked={dropRig} onChange={(event) => setDropRig(event.target.checked)} />
+          Repair drops the rig
+        </label>
+      )}
       {note && <p className="muted warn">{note}</p>}
+      {repairNote && <p className="muted warn">{repairNote}</p>}
+      {repair && (
+        <p className="muted">
+          Repaired: {repair.weldedVertices} welded ·{" "}
+          {repair.degenerateFacesRemoved + repair.duplicateFacesRemoved + repair.nonManifoldFacesRemoved} faces dropped ·{" "}
+          {repair.holesFilled} holes filled{repair.holesLeftOpen ? ` · ${repair.holesLeftOpen} left open` : ""} ·{" "}
+          {repair.after.triangles.toLocaleString()} tris{repair.watertight ? " · watertight" : ""}
+        </p>
+      )}
+      {silhouetteNote && <p className="muted warn">{silhouetteNote}</p>}
+      {silhouette && (
+        <p className="muted">
+          {silhouette.verdict} · primitive score {Math.round(silhouette.primitiveScore * 100)}%
+          {silhouette.flags.length
+            ? ` · ${silhouette.flags.length} flag${silhouette.flags.length === 1 ? "" : "s"}`
+            : " · no flags"}
+        </p>
+      )}
       {report && (
         <>
           <p className="muted">
-            {report.stats.triangles.toLocaleString()} tris · volume {report.stats.volume?.toFixed(2) ?? "—"} · genus {report.stats.genus ?? "—"} · wall{" "}
-            {report.stats.minWall == null ? "—" : `${(report.stats.minWall * 1000).toFixed(1)} mm`}
+            {report.stats.vertices.toLocaleString()} verts · {report.stats.triangles.toLocaleString()} tris ·{" "}
+            area {report.stats.surfaceArea?.toFixed(2) ?? "—"} · volume {report.stats.volume?.toFixed(2) ?? "—"} ·{" "}
+            genus {report.stats.genus ?? "—"} · {report.stats.components} component{report.stats.components === 1 ? "" : "s"} ·{" "}
+            wall {report.stats.minWall == null ? "—" : `${(report.stats.minWall * 1000).toFixed(1)} mm`}
+            {report.stats.watertight ? " · watertight" : " · open"}
           </p>
           <ul className="check-report">
             {report.checks.map((check) => (
@@ -1907,6 +2029,14 @@ function CheckPanel({ node }: { node: SceneNode }) {
                 <span className={check.pass ? "" : "warn"}>{check.pass ? "Pass" : "Fail"}</span>
                 <span>
                   <strong>{check.label}</strong> {check.detail}
+                </span>
+              </li>
+            ))}
+            {report.issues.map((issue) => (
+              <li key={issue.kind}>
+                <span className="warn">{issue.count}</span>
+                <span>
+                  <strong>{issue.kind}</strong> {issue.detail}
                 </span>
               </li>
             ))}
@@ -2550,6 +2680,8 @@ function Inspector({ node }: { node: SceneNode }) {
   const [bakeBusy, setBakeBusy] = useState(false);
   const [bakeNote, setBakeNote] = useState<{ text: string; error: boolean } | null>(null);
   const imageRef = useRef<HTMLInputElement>(null);
+  const pbrRef = useRef<HTMLInputElement>(null);
+  const [pbrNote, setPbrNote] = useState("");
   const patchMaterial = (patch: Partial<MaterialSpec>) =>
     useMeshwick.getState().patchNode(node.id, (current) => ({ ...current, material: mergeMaterial(current.material, patch) }), true);
   async function importImage(file: File) {
@@ -2579,6 +2711,43 @@ function Inspector({ node }: { node: SceneNode }) {
       patchMaterial({ image: url, imageName: file.name });
     } catch (error) {
       setImageError(error instanceof Error ? error.message : "Could not read that image.");
+    }
+  }
+  async function applyPhotoPbr(file: File) {
+    setImageError("");
+    setPbrNote("");
+    if (file.type !== "image/png") {
+      setImageError("Photo to PBR reads PNG files.");
+      return;
+    }
+    if (file.size > 4_000_000) {
+      setImageError(`That photo is ${(file.size / 1024 / 1024).toFixed(1)} MB. The limit is 4 MB.`);
+      return;
+    }
+    try {
+      const url = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => {
+          if (typeof reader.result === "string") resolve(reader.result);
+          else reject(new Error("Could not read that photo."));
+        };
+        reader.onerror = () => reject(new Error("Could not read that photo."));
+        reader.readAsDataURL(file);
+      });
+      const result = applyTool(useMeshwick.getState().scene, "meshwick_material_from_image", {
+        id: node.id,
+        image: url,
+        size: 512,
+        apply: true,
+      });
+      if (result.ok === false) {
+        setImageError(result.note);
+        return;
+      }
+      useMeshwick.getState().commit(result.scene, node.id);
+      setPbrNote("Albedo, normal, and metal-rough maps applied from the photo.");
+    } catch (error) {
+      setImageError(error instanceof Error ? error.message : "Could not read that photo.");
     }
   }
   async function bakeTexture() {
@@ -2824,6 +2993,24 @@ function Inspector({ node }: { node: SceneNode }) {
               }}
             />
             {imageError && <p className="muted warn">{imageError}</p>}
+            <div className="row-actions">
+              <button type="button" className="btn" onClick={() => pbrRef.current?.click()}>
+                <Sparkles /> Photo to PBR
+              </button>
+            </div>
+            <input
+              ref={pbrRef}
+              type="file"
+              accept="image/png"
+              hidden
+              aria-label="Photo to PBR material"
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                event.target.value = "";
+                if (file) void applyPhotoPbr(file);
+              }}
+            />
+            {pbrNote && <p className="muted">{pbrNote}</p>}
             {node.material.image && (
               <>
                 <div className="uv-row">
@@ -3343,6 +3530,17 @@ function RigPanel({ node, rig }: { node: SceneNode; rig?: SceneRig }) {
           onClick={togglePaint}
         >
           <Palette /> {painting ? "Done painting" : "Paint weights"}
+        </button>
+        <button
+          type="button"
+          className="btn"
+          onClick={() => {
+            const result = applyTool(useMeshwick.getState().scene, "meshwick_joint_fill", { id: node.id });
+            if (result.ok !== false) useMeshwick.getState().commit(result.scene, node.id);
+            setError(result.note);
+          }}
+        >
+          <Sparkles /> Fill joints
         </button>
         <button type="button" className="btn danger" onClick={remove}>
           <Trash2 /> Remove rig

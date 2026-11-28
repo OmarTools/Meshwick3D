@@ -12,7 +12,7 @@ Block out, sculpt, rig, animate, validate, and export game-ready meshes — by h
 [![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=111111)](https://react.dev/)
 [![Three.js](https://img.shields.io/badge/Three.js-r186-000000?logo=three.js&logoColor=white)](https://threejs.org/)
 [![MCP](https://img.shields.io/badge/MCP-streamable_HTTP-6B4FBB)](https://modelcontextprotocol.io/)
-[![Tests](https://img.shields.io/badge/tests-286_passing-2EA043)](#quality)
+[![Tests](https://img.shields.io/badge/tests-295_passing-2EA043)](#quality)
 
 [Features](#what-ships) · [Architecture](#architecture) · [MCP quick start](#mcp-quick-start) · [Run locally](#run-locally) · [Roadmap](ROADMAP.md)
 
@@ -37,20 +37,20 @@ It is not a wrapper around a hosted 3D generator. The modeling, CSG, validation,
 | **Geometry** | Custom procedural mesh pipeline + Manifold-3D WASM for exact CSG |
 | **Exports** | GLB (including skinning and LOD), OBJ, STL, scene JSON |
 | **Storage** | Browser autosave, local project store, optional PostgreSQL |
-| **Quality** | Typecheck, ESLint, **227** Node tests, **59** TypeScript tests, production build |
+| **Quality** | Typecheck, ESLint, **236** Node tests, **59** TypeScript tests, production build |
 
 ## What ships
 
 | Area | Capability |
 |---|---|
-| **Modeling** | Primitives, kits, lathes, extrusions, a draggable CAD profile sketch (points, holes, depth, bevel, segments), low-poly generators, SDF trees with Surface Nets or dual contouring, image-to-3D, procedural scatter/path tools |
+| **Modeling** | Primitives, kits, lathes, extrusions, a draggable CAD profile sketch (points, holes, depth, bevel, segments), low-poly generators, gears (spur, bevel, rack), interlocking chain loops and swept ropes, SDF trees with Surface Nets or dual contouring, image-to-3D, procedural scatter/path tools |
 | **Sculpting** | In-place subdivide, smooth, inflate, bend, taper, twist, spherify, crumple, melt (with optional resolidify), hammer (with shard spray), solidify, and PNG alpha-mask pinning |
 | **Image to 3D** | Ten silhouette modes, including balloon inflation with seam crinkles and a welded membrane rim, plus five ready-made PNG presets |
-| **Rigging** | Auto-weighted 2–12 bone chains, pose editing, weight heatmap, skinned GLB export |
+| **Rigging** | Auto-weighted 2–12 bone chains on built-in and imported meshes, humanoid and quadruped templates, pose presets, weight heatmap, joint-gap caps, skinned GLB export |
 | **Animation** | Transform and material keyframes, timeline playback, glTF animation export |
-| **Look development** | PBR materials, procedural textures, game shaders, emissive/opacity controls, texture baking, clay/normal/UV/wireframe diagnostics and rig pose sheets |
+| **Look development** | PBR materials, procedural textures, game shaders, emissive/opacity controls, texture baking, photo-to-PBR conversion, clay/normal/UV/wireframe diagnostics and rig pose sheets |
 | **Exact CSG** | Volume-correct union, difference, and intersection through a lazily loaded Manifold kernel, with a BSP fallback |
-| **Mesh contracts** | Topology, watertightness, triangle budget, ground contact, size tolerance, minimum wall, genus, and component count |
+| **Mesh contracts** | Topology, watertightness, triangle budget, ground contact, size tolerance, minimum wall, genus, and component count, with one-click repair, silhouette scoring, and assembly QA in the editor |
 | **Assets** | Browser-local prefab library, reusable groups, saved projects, scene import/export |
 | **LODs** | Auto-decimated or hand-built detail sets with distance switching and an `MSFT_lod` GLB chain |
 | **Agent access** | 83 typed MCP tools, resource URIs, prompt templates, live scene sync, viewport screenshots and turntables |
@@ -68,6 +68,10 @@ Manifold compiles to WebAssembly and is loaded only when an exact boolean is req
 ### Checks, not just statistics
 
 The contract engine is pure TypeScript, with no dependency on the renderer or CSG kernel. It evaluates blocking topology issues, optional watertightness, triangle budget, ground contact, axis size tolerance, and minimum wall thickness from 48 axis-aligned rays. Genus is derived from the Euler characteristic and is reported only for closed surfaces. A failed contract returns an inspectable report rather than a tool error.
+
+### Studio coverage, not just agent coverage
+
+Every capability an agent can reach has a control a human can use, and the panels report the same data the tools return. The Check panel shows the full contract report with vertex, area, component and genus stats, lists validation issues, and runs repair and silhouette scoring in place. Multi-selection adds assembly QA for floating parts, overlaps and below-ground parts. The Rig panel fills joint gaps without leaving the timeline, the Inspector converts a photo into a PBR map set, and the generator shelf covers gear, rack, chain and rope in one click.
 
 ### A complete asset path
 
@@ -165,7 +169,7 @@ A typical agent loop:
 |---|---|
 | `npm run typecheck` | Passes |
 | `npm run lint` | Passes |
-| `npm run test:meshwick` (Node suites) | **227 / 227** |
+| `npm run test:meshwick` (Node suites) | **236 / 236** |
 | `npm run test:meshwick` (TypeScript suites) | **59 / 59** |
 | `npm run build` | Passes, including the WASM bundle |
 

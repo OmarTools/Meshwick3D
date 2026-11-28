@@ -1,4 +1,4 @@
-import { Box3, Color, Group, Mesh, Vector3 } from "three";
+import { Box3, BufferGeometry, Color, Float32BufferAttribute, Group, Material, Matrix3, Matrix4, Mesh, Vector3 } from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { OBJLoader } from "three/examples/jsm/loaders/OBJLoader.js";
 import { clone as cloneSkeleton } from "three/examples/jsm/utils/SkeletonUtils.js";
@@ -137,6 +137,111 @@ export function loadModelSource(source: string, format: ModelFormat): Promise<Lo
 
 export function cloneModel(root: Group): Group {
   return cloneSkeleton(root) as Group;
+}
+
+export type MergedModel = {
+  geometry: BufferGeometry;
+  /** One base material per slot, in the same traversal order as materialSlots. */
+  materials: Material[];
+};
+
+/**
+ * Flatten an imported GLB/OBJ hierarchy into one non-indexed geometry whose
+ * groups map onto the model's material slots, expressed in the node's local
+ * frame. Imports are normalised to the same base-centred origin as built-in
+ * meshes, so these positions already match a rig's bind space.
+ */
+export function mergeModelGeometry(root: Group): MergedModel {
+  root.updateMatrixWorld(true);
+  const toLocal = new Matrix4().copy(root.matrixWorld).invert();
+  const relative = new Matrix4();
+  const normalMatrix = new Matrix3();
+  const point = new Vector3();
+  const normal = new Vector3();
+
+  const materials: Material[] = [];
+  const slotOf = new Map<Material, number>();
+  const positions: number[] = [];
+  const normals: number[] = [];
+  const uvs: number[] = [];
+  const groups: Array<{ start: number; count: number; materialIndex: number }> = [];
+  let vertices = 0;
+
+  const pushRun = (materialIndex: number, start: number) => {
+    const count = vertices - start;
+    if (count <= 0) return;
+    const last = groups[groups.length - 1];
+    if (last && last.materialIndex === materialIndex && last.start + last.count === start) {
+      last.count += count;
+      return;
+    }
+    groups.push({ start, count, materialIndex });
+  };
+
+  const meshes: Mesh[] = [];
+  root.traverse((child) => {
+    const mesh = child as Mesh;
+    if (mesh.isMesh) meshes.push(mesh);
+  });
+
+  for (const mesh of meshes) {
+    const source = mesh.geometry;
+    const position = source.getAttribute("position");
+    if (!position || position.count < 3) continue;
+    const list = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    const indices = list.map((material) => {
+      let index = slotOf.get(material);
+      if (index === undefined) {
+        index = materials.length;
+        materials.push(material);
+        slotOf.set(material, index);
+      }
+      return index;
+    });
+
+    relative.copy(toLocal).multiply(mesh.matrixWorld);
+    normalMatrix.getNormalMatrix(relative);
+
+    const index = source.index;
+    const total = index ? index.count : position.count;
+    const uv = source.getAttribute("uv");
+    const sourceNormal = source.getAttribute("normal");
+    const ranges = source.groups.length
+      ? source.groups
+      : [{ start: 0, count: total, materialIndex: 0 }];
+    for (const range of ranges) {
+      const slot = indices[range.materialIndex ?? 0] ?? indices[0];
+      if (slot === undefined) continue;
+      const start = vertices;
+      const end = Math.min(range.start + range.count, total);
+      for (let cursor = range.start; cursor + 2 < end; cursor += 3) {
+        for (let corner = 0; corner < 3; corner += 1) {
+          const vertex = index ? index.getX(cursor + corner) : cursor + corner;
+          point.fromBufferAttribute(position, vertex).applyMatrix4(relative);
+          positions.push(point.x, point.y, point.z);
+          if (sourceNormal) {
+            normal.fromBufferAttribute(sourceNormal, vertex).applyMatrix3(normalMatrix);
+            if (normal.lengthSq() > 0) normal.normalize();
+            else normal.set(0, 1, 0);
+          } else {
+            normal.set(0, 1, 0);
+          }
+          normals.push(normal.x, normal.y, normal.z);
+          if (uv) uvs.push(uv.getX(vertex), uv.getY(vertex));
+          else uvs.push(0, 0);
+          vertices += 1;
+        }
+      }
+      pushRun(slot, start);
+    }
+  }
+
+  const geometry = new BufferGeometry();
+  geometry.setAttribute("position", new Float32BufferAttribute(positions, 3));
+  geometry.setAttribute("normal", new Float32BufferAttribute(normals, 3));
+  geometry.setAttribute("uv", new Float32BufferAttribute(uvs, 2));
+  for (const group of groups) geometry.addGroup(group.start, group.count, group.materialIndex);
+  return { geometry, materials };
 }
 
 export async function readModelFile(file: File): Promise<ImportedModel> {

@@ -23,7 +23,7 @@ queued items are the remaining planned slices.
       lighting into an image albedo with one Inspector action
 - [x] **Rigging and skinning** — automatic bone chains, paintable per-vertex
       weights with a per-bone heatmap, pose mode, keyed bone animation, and
-      skinned GLB export
+      skinned GLB export, on built-in meshes and imported GLB/OBJ models
 - [x] **Characters** — procedural humanoid builder with 11 bones, vertex
       colours, and a Character shelf (`meshwick_add_character`)
 - [x] **Sculpt verbs** — `meshwick_sculpt` with subdivide, smooth (Taubin),
@@ -73,6 +73,11 @@ queued items are the remaining planned slices.
 - [x] **Transactional compose** — `meshwick_compose` commits all steps or none,
       returns created ids, and no longer leaks a partial batch into an MCP
       session
+- [x] **Studio parity** — the panels expose what the tools can do: the Check
+      panel reports full mesh stats, validation issues, one-click repair and
+      silhouette scoring; multi-selection runs assembly QA; the Rig panel fills
+      joint gaps; the Inspector converts a photo into an albedo, normal and
+      metal-rough set; and the generator shelf covers gear, rack, chain and rope
 
 ## Next
 
@@ -172,10 +177,13 @@ already at parity are not ported; these are the additive slices.
       working through save, prefab, and GLB export. `meshwick_pose_preset` and
       Rig-panel buttons apply idle, walk, run, and wave rest poses to templates
       and the procedural character rig.
-- [ ] **Imported-model rigging** — `canRigNode` still excludes imported GLB/OBJ
-      models, kits, and planes. Skinning them needs the viewport's model renderer
-      to build a skinned mesh from the imported hierarchy, not just a wider
-      guard.
+- [x] **Imported-model rigging** — `meshwick_rig` and the Inspector rig panel
+      bind imported GLB/OBJ nodes. The imported hierarchy is flattened into one
+      non-indexed geometry with a group per material slot, so per-slot overrides
+      keep rendering on the skinned mesh. Positions stay in the node's local
+      base-centred frame, so automatic nearest-bone weights, the weight brush,
+      pose mode, and skinned GLB export work unchanged. Multi-part kits and planes
+      stay excluded.
 - [x] **UV projection and atlas packing** — poly meshes store optional
       per-corner UVs (`uvs`, two floats per index), so hard seams survive
       without splitting vertices. `meshwick_uv_project` and the Inspector panel
@@ -279,8 +287,9 @@ relief, voxel, voxel-stack, contour, lowpoly, times flags.
 
 ### Generators
 
-- [x] `meshwick_gear` — spur, bevel, and rack from teeth, radius, thickness, and
-      bore; the chain variant is still open
+- [x] `meshwick_gear` — spur, bevel, rack, and chain from teeth, radius,
+      thickness, and bore; a chain is a closed loop of interleaved oval links
+      built from swept tubes, seated on the ground, and capped at 5,760 triangles
 - [x] `meshwick_rope` — swept tube between two points with parabolic sag and twist
 - [x] `meshwick_drape` — mass-spring cloth over a target with height-field
       collision, floor pooling, seeded jitter, and a triangle-budget cap
@@ -392,7 +401,7 @@ marked; the rest is folded into the sections above.
   scene data, so it saves, becomes a prefab, and embeds in GLB exports. Baking is
   available for built-in mesh nodes; imported models keep their source materials
   and per-slot overrides.
-- A rig binds one built-in mesh node to a vertical chain of 2–8 bones. Vertices
+- A rig binds one mesh node — built-in or imported — to a vertical chain of 2–12 bones. Vertices
   are auto-weighted to their two nearest bone segments. Pose mode edits local
   Euler rotations, and each edit writes a pose key at the playhead. Pose keys
   sample during playback and export as quaternion bone tracks beside the existing
@@ -401,6 +410,7 @@ marked; the rest is folded into the sections above.
   a heatmap and painted directly with an add/subtract brush. Painted vertices
   store up to four bone influences, replace automatic weights only where
   painted, and export as the normal GLB skin attributes; one stroke is one undo
-  step and resetting removes all painted overrides. Imported models, multi-part
-  kits, and planes are not riggable; OBJ/STL export writes the undeformed bind
-  mesh.
+  step and resetting removes all painted overrides. Imported GLB/OBJ models bind
+  the same way: the hierarchy is merged into one geometry that keeps its material
+  slots, and the rig drives it in the viewport and in GLB export. Multi-part kits
+  and planes are not riggable; OBJ/STL export writes the undeformed bind mesh.

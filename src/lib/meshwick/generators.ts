@@ -10,7 +10,7 @@
 
 import type { PolyMesh } from "./lowpoly";
 
-export const GEAR_STYLES = ["spur", "bevel", "rack"] as const;
+export const GEAR_STYLES = ["spur", "bevel", "rack", "chain"] as const;
 export type GearStyle = (typeof GEAR_STYLES)[number];
 
 export function isGearStyle(value: string): value is GearStyle {
@@ -53,12 +53,98 @@ function ringPoint(radius: number, angle: number, y: number): Vec3 {
   return [clean(Math.cos(angle) * radius), y, clean(Math.sin(angle) * radius)];
 }
 
+function crossOf(a: Vec3, b: Vec3): Vec3 {
+  return [
+    a[1] * b[2] - a[2] * b[1],
+    a[2] * b[0] - a[0] * b[2],
+    a[0] * b[1] - a[1] * b[0],
+  ];
+}
+
+function normalized(v: Vec3): Vec3 {
+  const length = Math.hypot(v[0], v[1], v[2]) || 1;
+  return [v[0] / length, v[1] / length, v[2] / length];
+}
+
 export function gearMesh(options: GearOptions = {}): GeneratorResult {
   const style: GearStyle = options.style && isGearStyle(options.style) ? options.style : "spur";
   const teeth = Math.round(clamp(options.teeth, 6, 48, 16));
   const radius = clamp(options.radius, 0.1, 2, 0.35);
   const thickness = clamp(options.thickness, 0.02, 0.6, 0.1);
   const bore = clamp(options.bore, 0, 0.65, 0.25) * radius;
+
+  if (style === "chain") {
+    // A closed loop of interlocking links: even links lie flat in the loop
+    // plane and odd links stand upright, so each pair hooks through its
+    // neighbours like a real chain. radius is the loop radius, teeth the link
+    // count, and thickness the wire diameter; bore is unused.
+    const links = Math.round(clamp(options.teeth, 6, 48, 16));
+    const loopRadius = clamp(options.radius, 0.1, 2, 0.35);
+    const wire = clamp(options.thickness, 0.02, 0.6, 0.1) * 0.3;
+    const steps = 10;
+    const sides = 6;
+    const pitch = (Math.PI * 2 * loopRadius) / links;
+    const halfLength = pitch * 0.62;
+    const halfWidth = Math.max(wire * 2.2, pitch * 0.3);
+    const lift = halfWidth + wire;
+    const positions: number[] = [];
+    const indices: number[] = [];
+    for (let link = 0; link < links; link += 1) {
+      const angle = (link / links) * Math.PI * 2;
+      const centre: Vec3 = [Math.cos(angle) * loopRadius, lift, Math.sin(angle) * loopRadius];
+      const tangent: Vec3 = [-Math.sin(angle), 0, Math.cos(angle)];
+      const radial: Vec3 = [Math.cos(angle), 0, Math.sin(angle)];
+      const wide: Vec3 = link % 2 === 0 ? radial : [0, 1, 0];
+      const plane = normalized(crossOf(tangent, wide));
+      const rings: number[][] = [];
+      for (let s = 0; s < steps; s += 1) {
+        const t = (s / steps) * Math.PI * 2;
+        const cos = Math.cos(t) * halfLength;
+        const sin = Math.sin(t) * halfWidth;
+        const centreAt: Vec3 = [
+          centre[0] + tangent[0] * cos + wide[0] * sin,
+          centre[1] + tangent[1] * cos + wide[1] * sin,
+          centre[2] + tangent[2] * cos + wide[2] * sin,
+        ];
+        const direction = normalized([
+          tangent[0] * -Math.sin(t) * halfLength + wide[0] * Math.cos(t) * halfWidth,
+          tangent[1] * -Math.sin(t) * halfLength + wide[1] * Math.cos(t) * halfWidth,
+          tangent[2] * -Math.sin(t) * halfLength + wide[2] * Math.cos(t) * halfWidth,
+        ]);
+        const normalA = normalized(crossOf(direction, plane));
+        const normalB = crossOf(direction, normalA);
+        const ring: number[] = [];
+        for (let k = 0; k < sides; k += 1) {
+          const ringCos = Math.cos((k / sides) * Math.PI * 2);
+          const ringSin = Math.sin((k / sides) * Math.PI * 2);
+          ring.push(positions.length / 3);
+          positions.push(
+            clean(centreAt[0] + (normalA[0] * ringCos + normalB[0] * ringSin) * wire),
+            clean(centreAt[1] + (normalA[1] * ringCos + normalB[1] * ringSin) * wire),
+            clean(centreAt[2] + (normalA[2] * ringCos + normalB[2] * ringSin) * wire),
+          );
+        }
+        rings.push(ring);
+      }
+      for (let s = 0; s < steps; s += 1) {
+        const current = rings[s];
+        const next = rings[(s + 1) % steps];
+        for (let k = 0; k < sides; k += 1) {
+          const k2 = (k + 1) % sides;
+          indices.push(current[k], next[k], next[k2]);
+          indices.push(current[k], next[k2], current[k2]);
+        }
+      }
+    }
+    // The lowest tube sample misses the exact bottom of each oval, so seat the
+    // finished loop on y = 0 instead of trusting the analytic lift.
+    let minY = Infinity;
+    for (let i = 1; i < positions.length; i += 3) minY = Math.min(minY, positions[i]);
+    if (Number.isFinite(minY) && minY !== 0) {
+      for (let i = 1; i < positions.length; i += 3) positions[i] = clean(positions[i] - minY);
+    }
+    return { mesh: { positions, indices } };
+  }
 
   if (style === "rack") {
     const pitch = (2 * Math.PI * radius) / teeth;

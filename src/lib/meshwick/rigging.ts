@@ -28,9 +28,13 @@ const BONE_NAMES = [
   "Tip",
 ];
 
-/** Imported hierarchies, multi-part kits, and flat planes do not have a single stable skin. */
+/**
+ * Multi-part kits and flat planes have no single stable skin. Imported models
+ * do: their hierarchy is merged into one geometry and skinned like a built-in
+ * mesh.
+ */
 export function canRigNode(node: SceneNode): boolean {
-  if (node.kind === "model" || node.kind === "kit") return false;
+  if (node.kind === "kit") return false;
   if (node.kind === "primitive" && node.shape === "plane") return false;
   return true;
 }

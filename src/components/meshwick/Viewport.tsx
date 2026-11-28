@@ -21,6 +21,7 @@ import { publishFrame, registerViewport } from "./capture";
 import { setExportRoot } from "./export-scene";
 import { createGameMaterial, gameTime, retint } from "./game-shader";
 import { buildExtrude } from "./geometries";
+import { createModelSlotMaterial } from "./model-materials";
 import { RiggedBody } from "./rigged-body";
 import { textureFor } from "./textures";
 
@@ -90,27 +91,7 @@ function applyModelMaterialSlots(root: THREE.Group, slots: readonly ModelMateria
     if (!spec) return original;
     const existing = overrides.get(index);
     if (existing) return existing;
-    let material: THREE.Material;
-    if (spec.shader !== "lit") {
-      const shader = createGameMaterial(spec.shader);
-      retint(shader, spec.shader, spec.color, spec.accent, spec.opacity);
-      material = shader;
-    } else {
-      const map = spec.texture !== "none" ? textureFor(spec.texture, spec.textureScale) : null;
-      material = new THREE.MeshStandardMaterial({
-        color: map ? "#ffffff" : spec.color,
-        map: map ?? undefined,
-        metalness: spec.metalness,
-        roughness: spec.roughness,
-        emissive: spec.emissive,
-        emissiveIntensity: spec.emissiveIntensity,
-        wireframe: spec.wireframe,
-        transparent: spec.opacity < 0.995,
-        opacity: spec.opacity,
-        side: spec.opacity < 0.995 ? THREE.DoubleSide : original.side,
-      });
-    }
-    material.name = slots[index].name;
+    const material = createModelSlotMaterial(spec, slots[index].name, original.side);
     overrides.set(index, material);
     created.push(material);
     return material;

@@ -689,12 +689,12 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
       const count = scene.nodes.length;
       const slot: Vec3 = [((count % 4) - 1.5) * 1.5, 0, Math.floor(count / 4) * 1.5];
       const node: SceneNode = {
-        ...makeNode("lowpoly", "custom", "Gear", args, material({ color: "#9aa0a6", roughness: 0.42, metalness: 0.72 }), {}, slot),
+        ...makeNode("lowpoly", "custom", style === "chain" ? "Chain" : "Gear", args, material({ color: "#9aa0a6", roughness: 0.42, metalness: 0.72 }), {}, slot),
         mesh: built.mesh,
       };
       const added = addNode(scene, node);
       if (added.ok === false) return added;
-      return { scene: added.scene, note: `${node.name}: ${style} gear, ${built.mesh.indices.length / 3} tris` };
+      return { scene: added.scene, note: `${node.name}: ${style === "chain" ? "chain loop" : `${style} gear`}, ${built.mesh.indices.length / 3} tris` };
     }
     case "meshwick_rope": {
       if (scene.nodes.length >= NODE_CAP) return { scene, note: `node cap reached (${NODE_CAP})`, ok: false };
@@ -2040,7 +2040,7 @@ export function applyTool(scene: SceneDoc, tool: string, args: Record<string, un
         };
       }
       if (!canRigNode(node)) {
-        return { scene, note: "rigging is available for single built-in mesh nodes only", ok: false };
+        return { scene, note: "rigging needs a mesh node: multi-part kits and planes are excluded", ok: false };
       }
       if (!existing && scene.rigs.length >= MAX_RIGS) {
         return { scene, note: `rig cap reached (${MAX_RIGS})`, ok: false };
