@@ -199,7 +199,7 @@ export function Studio() {
   const [prompt, setPrompt] = useState("A dusk watch with a tower, a lantern, and two crates");
   const [replace, setReplace] = useState(true);
   const [busy, setBusy] = useState(false);
-  const [status, setStatus] = useState("Shelf adds are instant. Forge and layouts run the MCP endpoint.");
+  const [status, setStatus] = useState("Shelf adds are instant. Forge runs your configured model, layouts run locally.");
   const [wireText, setWireText] = useState("The wire log fills after a forge or a raw call.");
   const [activity, setActivity] = useState<ActivityView[]>([]);
   const [copied, setCopied] = useState(false);
@@ -680,7 +680,7 @@ export function Studio() {
     const text = prompt.trim();
     if (text.length < 2 || busy) return;
     setBusy(true);
-    setStatus("Asking Grok for tool calls…");
+    setStatus("Asking the model for tool calls…");
     let plan = null as ReturnType<typeof localPlan> | null;
     let via = "Pattern planner";
     try {
@@ -693,7 +693,7 @@ export function Studio() {
         });
         if (parsed) {
           plan = parsed;
-          via = "Grok";
+          via = remote.model;
         } else {
           via = "Pattern planner — model returned no usable calls";
         }
@@ -1468,7 +1468,7 @@ export function Studio() {
                     </label>
                     <button type="button" className="btn btn-primary wide" disabled={busy} onClick={() => void forge()}>
                       <Sparkles />
-                      {busy ? "Forging…" : "Forge with Grok"}
+                      {busy ? "Forging…" : "Forge with AI"}
                     </button>
                     <p className="status-line">{status}</p>
                     <p className="kicker">Layouts</p>

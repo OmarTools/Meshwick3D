@@ -23,8 +23,6 @@ dist/
 
 # Tooling / workspace metadata
 .freebuff/
-.grok/
-.project_id
 .DS_Store
 Thumbs.db
 

@@ -3,9 +3,17 @@ import { EXTRUDES, KITS, LATHES, PRIMITIVES, RECIPES, TEXTURES, type Environment
 import { LOWPOLY } from "./lowpoly";
 import { SHADERS } from "./shaders";
 import { normalizeModelPlan } from "./planner";
+import { AI_ENV_HINT, requestToolCall, resolveAiConfig } from "./ai";
 
 export type PlanResponse =
-  | { ok: true; title: string; environment?: EnvironmentId; operationsJson: string }
+  | {
+      ok: true;
+      title: string;
+      environment?: EnvironmentId;
+      operationsJson: string;
+      /** Which model answered, e.g. "claude-sonnet-4-5". */
+      model: string;
+    }
   | { ok: false; error: string };
 
 const SYSTEM = `You block out 3D props for Meshwick, a browser asset studio. Call build_scene once.
@@ -32,53 +40,33 @@ export const planAsset = createServerFn({ method: "POST" })
     return { prompt, summary: String(raw?.summary ?? "").slice(0, 1200) };
   })
   .handler(async ({ data }): Promise<PlanResponse> => {
-    const apiKey = process.env.XAI_API_KEY;
-    if (!apiKey) return { ok: false, error: "AI is not available in this environment" };
+    const config = resolveAiConfig();
+    if (!config) return { ok: false, error: `AI is not available in this environment. ${AI_ENV_HINT}` };
     try {
-      const res = await fetch("https://api.x.ai/v1/chat/completions", {
-        method: "POST",
-        signal: AbortSignal.timeout(20000),
-        headers: { "content-type": "application/json", authorization: `Bearer ${apiKey}` },
-        body: JSON.stringify({
-          model: "grok-4.5",
-          temperature: 0.4,
-          max_tokens: 1400,
-          messages: [
-            { role: "system", content: SYSTEM },
-            { role: "user", content: `Brief: ${data.prompt}\n\nCurrent scene:\n${data.summary || "empty"}` },
-          ],
-          tools: [
-            {
-              type: "function",
-              function: {
-                name: "build_scene",
-                description: "Block out the Meshwick scene.",
-                parameters: {
-                  type: "object",
-                  properties: {
-                    title: { type: "string" },
-                    environment: { type: "string", enum: ["studio", "dusk", "noon", "night"] },
-                    operations: { type: "array", items: { type: "object" } },
-                  },
-                  required: ["title", "operations"],
-                },
-              },
+      const reply = await requestToolCall(config, {
+        system: SYSTEM,
+        user: `Brief: ${data.prompt}\n\nCurrent scene:\n${data.summary || "empty"}`,
+        tool: {
+          name: "build_scene",
+          description: "Block out the Meshwick scene.",
+          parameters: {
+            type: "object",
+            properties: {
+              title: { type: "string" },
+              environment: { type: "string", enum: ["studio", "dusk", "noon", "night"] },
+              operations: { type: "array", items: { type: "object" } },
             },
-          ],
-          tool_choice: { type: "function", function: { name: "build_scene" } },
-        }),
+            required: ["title", "operations"],
+          },
+        },
       });
-      if (!res.ok) return { ok: false, error: `xAI API error ${res.status}` };
-      const body = (await res.json()) as {
-        choices?: { message?: { content?: string; tool_calls?: { function?: { arguments?: string } }[] } }[];
-      };
-      const message = body.choices?.[0]?.message;
-      const argumentText = message?.tool_calls?.[0]?.function?.arguments;
+      if (!reply.ok) return { ok: false, error: reply.error };
+
       let parsed: unknown = null;
-      if (argumentText) {
-        parsed = JSON.parse(argumentText);
-      } else if (message?.content) {
-        const cleaned = message.content.replace(/^```(?:json)?/i, "").replace(/```$/, "").trim();
+      if (reply.argumentsJson) {
+        parsed = JSON.parse(reply.argumentsJson);
+      } else if (reply.text) {
+        const cleaned = reply.text.replace(/^```(?:json)?/i, "").replace(/```$/, "").trim();
         parsed = JSON.parse(cleaned);
       }
       const plan = normalizeModelPlan(parsed);
@@ -88,6 +76,7 @@ export const planAsset = createServerFn({ method: "POST" })
         title: plan.title,
         environment: plan.environment,
         operationsJson: JSON.stringify(plan.operations),
+        model: config.model,
       };
     } catch (error) {
       const message = error instanceof Error ? error.message : "Planning failed";

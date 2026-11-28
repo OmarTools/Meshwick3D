@@ -12,9 +12,9 @@ Block out, sculpt, rig, animate, validate, and export game-ready meshes — by h
 [![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=111111)](https://react.dev/)
 [![Three.js](https://img.shields.io/badge/Three.js-r186-000000?logo=three.js&logoColor=white)](https://threejs.org/)
 [![MCP](https://img.shields.io/badge/MCP-streamable_HTTP-6B4FBB)](https://modelcontextprotocol.io/)
-[![Tests](https://img.shields.io/badge/tests-295_passing-2EA043)](#quality)
+[![Tests](https://img.shields.io/badge/tests-250_passing-2EA043)](#quality)
 
-[Features](#what-ships) · [Architecture](#architecture) · [MCP quick start](#mcp-quick-start) · [Run locally](#run-locally) · [Roadmap](ROADMAP.md)
+[Features](#what-ships) · [Architecture](#architecture) · [Field notes](#field-notes) · [MCP quick start](#mcp-quick-start) · [Run locally](#run-locally) · [Roadmap](ROADMAP.md)
 
 </div>
 
@@ -37,7 +37,8 @@ It is not a wrapper around a hosted 3D generator. The modeling, CSG, validation,
 | **Geometry** | Custom procedural mesh pipeline + Manifold-3D WASM for exact CSG |
 | **Exports** | GLB (including skinning and LOD), OBJ, STL, scene JSON |
 | **Storage** | Browser autosave, local project store, optional PostgreSQL |
-| **Quality** | Typecheck, ESLint, **236** Node tests, **59** TypeScript tests, production build |
+| **Models** | Any OpenAI-compatible endpoint or Anthropic, configured server-side |
+| **Quality** | Typecheck, ESLint, **250** Node tests, production build |
 
 ## What ships
 
@@ -53,6 +54,7 @@ It is not a wrapper around a hosted 3D generator. The modeling, CSG, validation,
 | **Mesh contracts** | Topology, watertightness, triangle budget, ground contact, size tolerance, minimum wall, genus, and component count, with one-click repair, silhouette scoring, and assembly QA in the editor |
 | **Assets** | Browser-local prefab library, reusable groups, saved projects, scene import/export |
 | **LODs** | Auto-decimated or hand-built detail sets with distance switching and an `MSFT_lod` GLB chain |
+| **Forge** | Natural-language scene plans from an OpenAI-compatible or Anthropic model, with a deterministic pattern planner when no key is configured |
 | **Agent access** | 83 typed MCP tools, resource URIs, prompt templates, live scene sync, viewport screenshots and turntables |
 
 ## Engineering highlights
@@ -73,6 +75,10 @@ The contract engine is pure TypeScript, with no dependency on the renderer or CS
 
 Every capability an agent can reach has a control a human can use, and the panels report the same data the tools return. The Check panel shows the full contract report with vertex, area, component and genus stats, lists validation issues, and runs repair and silhouette scoring in place. Multi-selection adds assembly QA for floating parts, overlaps and below-ground parts. The Rig panel fills joint gaps without leaving the timeline, the Inspector converts a photo into a PBR map set, and the generator shelf covers gear, rack, chain and rope in one click.
 
+### Models are a configuration, not a dependency
+
+Forge asks one question — "build_scene" — so the transport is the only provider-specific code. OpenAI-compatible endpoints (OpenAI, Azure-style gateways, OpenRouter, Groq, Together, vLLM, LM Studio, Ollama's OpenAI shim) use chat completions with a function call; Anthropic uses messages with native tool use. Both paths return the same operation list, which goes through the same validator as a hand-built scene. Without a key the studio falls back to the deterministic pattern planner instead of failing.
+
 ### A complete asset path
 
 Procedural source meshes can be sculpted in place, automatically weighted to a generated armature, posed and keyed, combined into LOD sets, and exported as a skinned GLB. The same pipeline backs OBJ/STL export and the browser's prefab library.
@@ -81,12 +87,58 @@ Procedural source meshes can be sculpted in place, automatically weighted to a g
 
 <p align="center"><em>The Check panel running a 100 mm minimum-wall contract on a custom mesh alongside topology and triangle-budget checks.</em></p>
 
+## Field notes
+
+A few properties of this pipeline were measured rather than assumed. Every number below comes from `scripts/meshwick-sdf-bench.mjs` on Node 24.13.1, Windows x64, single process, median of five runs; re-run it on your machine before quoting it.
+
+### Surface Nets resolution costs more than it buys
+
+**Question.** How much accuracy does an SDF resolution step actually add, and what does it cost?
+
+**Method.** Mesh one unit sphere (`meshwick_sdf`, radius 1 m) at resolutions 10–22, then run the contract engine on the result with watertightness enabled. Volume comes from the divergence theorem; the reference is the closed form 4/3·π·r³ = 4.1888 m³.
+
+| Resolution | Triangles | Volume (m³) | Volume error | Min wall (m) | Contract check |
+|---:|---:|---:|---:|---:|---:|
+| 10 | 960 | 4.0024 | −4.45% | 1.161 | 6.6 ms |
+| 12 | 1,344 | 4.0581 | −3.12% | 1.186 | 7.7 ms |
+| 14 | 1,872 | 4.0924 | −2.30% | 1.171 | 7.0 ms |
+| 16 | 2,496 | 4.1148 | −1.77% | 1.177 | 10.0 ms |
+| 18 | 3,072 | 4.1304 | −1.39% | 1.175 | 12.8 ms |
+| 20 | 3,792 | 4.1414 | −1.13% | 1.175 | 16.2 ms |
+| 22 | 4,608 | 4.1494 | −0.94% | 1.181 | 19.2 ms |
+
+**What it shows.** Every resolution passes the contract with zero validation issues, so resolution is an accuracy knob, not a correctness one. The error is systematically negative — Surface Nets places the surface just inside the field — and it falls slowly: 4.8× the triangles buys 3.5 points of volume error, and the last step from 18 to 22 costs 50% more geometry for 0.45 points. 18³ is the knee; 14–18 keeps the same watertight result at 40–65% of the triangles.
+
+### Minimum wall is a sample, not a distance field
+
+`measureMinWall` fires a 4×4 grid of axis-aligned rays on each axis (48 rays) and measures the shortest entry-to-exit gap. It is honest about what that means: a wall thinner than the ray spacing, angled away from all three axes, can be missed. A failing contract is trustworthy — the measured wall really is under tolerance — while a passing one means "not contradicted by 48 samples", which is why the report exposes the measured value instead of a boolean.
+
+### Genus needs a closed surface
+
+Genus is computed from the Euler characteristic, so it is only reported when the mesh is watertight; an open mesh gets `null` rather than a number that would be wrong. The same rule keeps a repaired mesh honest: welding can close a seam or open a hole, and the genus line moves accordingly.
+
+### The triangle budget binds before the kernel does
+
+Exact booleans are not free: a union of two 9k-triangle spheres produces 22,496 triangles and is refused with `over the lowpoly budget; decimate the inputs first` rather than silently shipping a mesh no game would draw. The BSP fallback has its own split budget and bails with `split too deep` on inputs it cannot resolve, which is why `engine: "auto"` treats the exact result as primary and the BSP result as a fallback, not an equivalent.
+
+**Limitations.** Timings are one machine, one process, JavaScript's `performance.now()` — indicative of scaling, not a browser benchmark. Volume is measured on closed meshes only.
+
+```mermaid
+flowchart LR
+    Edit["Edit, generate, or import"] --> Mesh["Mesh<br/>kits · low-poly · sculpt · SDF"]
+    Mesh --> Contract{"Contract<br/>topology · watertight<br/>budget · wall"}
+    Contract -->|"pass"| Export["Export<br/>GLB · OBJ · STL"]
+    Contract -->|"issues"| Repair["Repair<br/>weld · re-wind · fill holes"]
+    Repair --> Contract
+```
+
 ## Architecture
 
 ```mermaid
 flowchart LR
     Agent["AI agent<br/>Claude · Cursor · custom"] -->|"MCP JSON-RPC"| API["/api/mcp"]
     Human["Human in browser"] --> UI["React + Three.js studio"]
+    Forge["Forge planner<br/>OpenAI-compatible or Anthropic"] --> Tools
 
     API --> Tools["83 typed scene tools"]
     UI --> Tools
@@ -113,6 +165,7 @@ flowchart LR
 | Exact CSG | `src/lib/meshwick/manifold.ts` |
 | Contract checks | `src/lib/meshwick/check.ts`, `diagnostics.ts` |
 | Rigging, animation, LOD | `src/lib/meshwick/rigging.ts`, `animation.ts`, `decimate.ts`, `ops.ts` |
+| LLM transport for Forge | `src/lib/meshwick/ai.ts`, `plan-asset.ts` |
 | Persistence | `src/lib/meshwick/projects.server.ts`, `migrations/` |
 
 Existing projects in the old `.kiln` data directory or autosave key are still loaded through legacy fallbacks.
@@ -163,19 +216,42 @@ A typical agent loop:
 3. Review visually with `meshwick_screenshot`.
 4. Save the project or export GLB/OBJ/STL.
 
+## Forge configuration
+
+The Forge panel turns a brief into a scene plan. It reads the model settings from the server environment only; nothing is exposed to the browser.
+
+```bash
+# OpenAI or anything speaking the same API
+OPENAI_API_KEY=sk-...
+OPENAI_MODEL=gpt-4.1-mini
+# OPENAI_BASE_URL=http://127.0.0.1:11434/v1   # Ollama, LM Studio, vLLM, OpenRouter, Groq, …
+
+# …or Anthropic
+ANTHROPIC_API_KEY=sk-ant-...
+ANTHROPIC_MODEL=claude-sonnet-4-5
+```
+
+Precedence and overrides:
+
+| Variable | Effect |
+|---|---|
+| `AI_PROVIDER` | `openai` or `anthropic`; otherwise the first configured key wins (`ANTHROPIC_API_KEY`, then `OPENAI_API_KEY`) |
+| `AI_MODEL`, `AI_BASE_URL` | Provider-neutral overrides |
+| `OPENAI_MODEL`, `OPENAI_BASE_URL` | Model and endpoint for the OpenAI-compatible path |
+| `ANTHROPIC_MODEL`, `ANTHROPIC_BASE_URL` | Model and endpoint for the Anthropic path |
+
+With no key set the panel uses its deterministic pattern planner and says so; the studio stays fully usable. Plans are schema-validated before any tool runs, so a hallucinated tool name or malformed operation is rejected rather than applied.
+
 ## Quality
 
 | Check | Result |
 |---|---|
 | `npm run typecheck` | Passes |
 | `npm run lint` | Passes |
-| `npm run test:meshwick` (Node suites) | **236 / 236** |
-| `npm run test:meshwick` (TypeScript suites) | **59 / 59** |
+| `npm test` | **250 / 250** |
 | `npm run build` | Passes, including the WASM bundle |
 
-The test suites cover geometry operations, generators, rigging, export-adjacent transforms, collision, exact CSG volumes, contract checks, and the MCP layer itself: protocol compliance, malformed input, live-sync revisions, Origin protection, and project-store safety.
-
-`npm test` additionally runs the Grok App Builder platform tests, which expect the gitignored `.grok/` directory and fail on a plain clone. Use `npm run test:meshwick` for the Meshwick suites.
+The test suites cover geometry operations, generators, rigging, export-adjacent transforms, collision, exact CSG volumes, contract checks, the LLM transport, and the MCP layer itself: protocol compliance, malformed input, live-sync revisions, Origin protection, and project-store safety.
 
 ## Run locally
 
@@ -188,10 +264,9 @@ npm ci
 npm run dev
 ```
 
-Open **http://localhost:8080**. Core modeling works locally
- without API keys. The optional “Forge with Grok” flow uses the configured MCP endpoint.
+Open **http://localhost:8080**. Core modeling works locally without API keys; Forge uses a model only if one is configured (see [Forge configuration](#forge-configuration)).
 
-For a PostgreSQL-backed project store instead of the local `.meshwick` store, set `DATABASE_URL` before starting.
+For a PostgreSQL-backed project store instead of the local `.meshwick` store, set `DATABASE_URL` before starting. Migrations in `migrations/` are applied automatically on first query, or explicitly with `npm run db:migrate`.
 
 ```bash
 npm test
@@ -203,11 +278,11 @@ npm run build
 
 ```text
 src/components/meshwick/   React studio, viewport, inspector, panels
-src/lib/meshwick/          scene model, geometry, rigging, MCP, checks
-src/routes/            TanStack Start routes and the MCP endpoint
-scripts/               Node test suites and project tooling
-migrations/            PostgreSQL schema
-docs/images/      README captures from the running app
+src/lib/meshwick/          scene model, geometry, rigging, MCP, checks, Forge
+src/routes/                TanStack Start routes and the MCP endpoint
+scripts/                   Node test suites and measurement scripts
+migrations/                PostgreSQL schema
+docs/images/               README captures from the running app
 ```
 
 ## Roadmap
