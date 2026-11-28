@@ -901,7 +901,7 @@ export function Studio() {
     <div className="meshwick">
       <header className="meshwick-top">
         <div className="brand">
-          <span className="mark" aria-hidden="true" />
+          <img className="mark" src="/favicon.svg" alt="" aria-hidden="true" width={28} height={28} />
           <div>
             <strong>Meshwick</strong>
             <span>MCP asset studio</span>
