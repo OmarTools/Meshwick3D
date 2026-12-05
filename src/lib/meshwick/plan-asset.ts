@@ -4,6 +4,7 @@ import { LOWPOLY } from "./lowpoly";
 import { SHADERS } from "./shaders";
 import { normalizeModelPlan } from "./planner";
 import { AI_ENV_HINT, requestToolCall, resolveAiConfig } from "./ai";
+import { planWithRepair, type PlanAttempt } from "./plan-validate";
 
 export type PlanResponse =
   | {
@@ -13,6 +14,9 @@ export type PlanResponse =
       operationsJson: string;
       /** Which model answered, e.g. "claude-sonnet-4-5". */
       model: string;
+      /** 1 when the first plan validated, 2 when a repair round was needed. */
+      attempts: number;
+      repaired: boolean;
     }
   | { ok: false; error: string };
 
@@ -32,6 +36,27 @@ Rules:
 - Give the scene a short title and an environment: studio, dusk, noon, or night.
 Example operations item: {"tool":"meshwick_add_kit","arguments":{"kit":"lantern","position":[1.2,0,0.4],"material":{"color":"#9aa0a6","texture":"metal","metalness":0.7,"roughness":0.3}}}`;
 
+const BUILD_SCENE = {
+  name: "build_scene",
+  description: "Block out the Meshwick scene.",
+  parameters: {
+    type: "object",
+    properties: {
+      title: { type: "string" },
+      environment: { type: "string", enum: ["studio", "dusk", "noon", "night"] },
+      operations: { type: "array", items: { type: "object" } },
+    },
+    required: ["title", "operations"],
+  },
+};
+
+/** Models wrap JSON in fences often enough that the call arguments are not the only path. */
+function parseArguments(argumentsJson: string | null, text: string | null): unknown {
+  if (argumentsJson) return JSON.parse(argumentsJson);
+  if (!text) return null;
+  return JSON.parse(text.replace(/^```(?:json)?/i, "").replace(/```$/, "").trim());
+}
+
 export const planAsset = createServerFn({ method: "POST" })
   .validator((data: unknown) => {
     const raw = data as { prompt?: string; summary?: string };
@@ -42,41 +67,42 @@ export const planAsset = createServerFn({ method: "POST" })
   .handler(async ({ data }): Promise<PlanResponse> => {
     const config = resolveAiConfig();
     if (!config) return { ok: false, error: `AI is not available in this environment. ${AI_ENV_HINT}` };
-    try {
+
+    const brief = `Brief: ${data.prompt}\n\nCurrent scene:\n${data.summary || "empty"}`;
+
+    const attempt = async (repair: string | null): Promise<PlanAttempt> => {
       const reply = await requestToolCall(config, {
         system: SYSTEM,
-        user: `Brief: ${data.prompt}\n\nCurrent scene:\n${data.summary || "empty"}`,
-        tool: {
-          name: "build_scene",
-          description: "Block out the Meshwick scene.",
-          parameters: {
-            type: "object",
-            properties: {
-              title: { type: "string" },
-              environment: { type: "string", enum: ["studio", "dusk", "noon", "night"] },
-              operations: { type: "array", items: { type: "object" } },
-            },
-            required: ["title", "operations"],
-          },
-        },
+        user: repair ? `${brief}\n\n${repair}` : brief,
+        tool: BUILD_SCENE,
       });
       if (!reply.ok) return { ok: false, error: reply.error };
-
       let parsed: unknown = null;
-      if (reply.argumentsJson) {
-        parsed = JSON.parse(reply.argumentsJson);
-      } else if (reply.text) {
-        const cleaned = reply.text.replace(/^```(?:json)?/i, "").replace(/```$/, "").trim();
-        parsed = JSON.parse(cleaned);
+      try {
+        parsed = parseArguments(reply.argumentsJson, reply.text);
+      } catch (error) {
+        const detail = error instanceof Error ? error.message : "invalid JSON";
+        return { ok: false, error: `The plan was not valid JSON: ${detail}` };
       }
       const plan = normalizeModelPlan(parsed);
       if (!plan) return { ok: false, error: "The model returned no usable tool calls" };
+      return { ok: true, plan };
+    };
+
+    try {
+      const outcome = await planWithRepair(attempt);
+      if (!outcome.ok) {
+        const detail = outcome.issues.length ? `: ${outcome.issues.slice(0, 3).join("; ")}` : "";
+        return { ok: false, error: `${outcome.error}${detail}` };
+      }
       return {
         ok: true,
-        title: plan.title,
-        environment: plan.environment,
-        operationsJson: JSON.stringify(plan.operations),
+        title: outcome.plan.title,
+        environment: outcome.plan.environment,
+        operationsJson: JSON.stringify(outcome.plan.operations),
         model: config.model,
+        attempts: outcome.attempts,
+        repaired: outcome.repaired,
       };
     } catch (error) {
       const message = error instanceof Error ? error.message : "Planning failed";

@@ -12,8 +12,9 @@ Block out, sculpt, rig, animate, validate, and export game-ready meshes — by h
 [![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=111111)](https://react.dev/)
 [![Three.js](https://img.shields.io/badge/Three.js-r186-000000?logo=three.js&logoColor=white)](https://threejs.org/)
 [![MCP](https://img.shields.io/badge/MCP-streamable_HTTP-6B4FBB)](https://modelcontextprotocol.io/)
-[![Tests](https://img.shields.io/badge/tests-250_passing-2EA043)](#quality)
+[![Tests](https://img.shields.io/badge/tests-261_passing-2EA043)](#quality)
 [![CI](https://github.com/OmarTools/Meshwick3D/actions/workflows/ci.yml/badge.svg)](https://github.com/OmarTools/Meshwick3D/actions/workflows/ci.yml)
+[![License](https://img.shields.io/badge/license-Apache--2.0-8A2BE2)](LICENSE)
 
 [Features](#what-ships) · [Architecture](#architecture) · [Field notes](#field-notes) · [MCP quick start](#mcp-quick-start) · [Run locally](#run-locally) · [What's next](#whats-next) · [Roadmap](ROADMAP.md)
 
@@ -39,7 +40,8 @@ It is not a wrapper around a hosted 3D generator. The modeling, CSG, validation,
 | **Exports** | GLB (including skinning and LOD), OBJ, STL, scene JSON |
 | **Storage** | Browser autosave, local project store, optional PostgreSQL |
 | **Models** | Any OpenAI-compatible endpoint or Anthropic, configured server-side |
-| **Quality** | Typecheck, ESLint, **250** Node tests, production build |
+| **Licence** | Apache-2.0 — commercial use and forks allowed, notices kept, name reserved |
+| **Quality** | Typecheck, ESLint, **261** Node tests, production build |
 
 ## What ships
 
@@ -240,8 +242,11 @@ Precedence and overrides:
 | `AI_MODEL`, `AI_BASE_URL` | Provider-neutral overrides |
 | `OPENAI_MODEL`, `OPENAI_BASE_URL` | Model and endpoint for the OpenAI-compatible path |
 | `ANTHROPIC_MODEL`, `ANTHROPIC_BASE_URL` | Model and endpoint for the Anthropic path |
+| `MESHWICK_FORGE_KEYLESS` | `1`, `true`, `yes` or `on` ignores every key and uses the pattern planner |
 
-With no key set the panel uses its deterministic pattern planner and says so; the studio stays fully usable. Plans are schema-validated before any tool runs, so a hallucinated tool name or malformed operation is rejected rather than applied.
+With no key set the panel uses its deterministic pattern planner and says so; the studio stays fully usable. `MESHWICK_FORGE_KEYLESS=1` makes that a configuration fact rather than luck, and it wins over any key that happens to be in the environment — which is how a public instance should run. A visitor then cannot spend the owner's credits, because there is nothing to spend. This repository's hosted instance is keyless: Forge there is the pattern planner, and every other tool works without it.
+
+Plans are checked against the tool catalog before anything runs: an unknown tool, a missing required argument, or a value outside a tool's enum is refused. A refused plan is sent back to the model once with the validator's exact complaints, and only the corrected answer reaches the scene, so Forge reports `repaired` when that round was needed.
 
 ## Quality
 
@@ -249,7 +254,7 @@ With no key set the panel uses its deterministic pattern planner and says so; th
 |---|---|
 | `npm run typecheck` | Passes |
 | `npm run lint` | Passes |
-| `npm test` | **250 / 250** |
+| `npm test` | **261 / 261** |
 | `npm run build` | Passes, including the WASM bundle |
 
 The test suites cover geometry operations, generators, rigging, export-adjacent transforms, collision, exact CSG volumes, contract checks, the LLM transport, and the MCP layer itself: protocol compliance, malformed input, live-sync revisions, Origin protection, and project-store safety.
@@ -258,8 +263,8 @@ GitHub Actions runs the typecheck, lint, test suite and build on every push and 
 
 ## What's next
 
-Ranked by value per unit of work, not by novelty. Checked items landed with the
-commit that added this list, so it doubles as a record of what changed.
+Ranked by value per unit of work, not by novelty. Checked items are in the
+repository, so the list doubles as a record of what changed.
 
 - [x] **CI on every push** — typecheck, lint, tests and the Nitro build run in
       GitHub Actions on Node 22 and 24; the suite no longer depends on someone
@@ -267,24 +272,29 @@ commit that added this list, so it doubles as a record of what changed.
 - [x] **CSG volume checks** — unions, intersections and differences are asserted
       against closed-form volumes in `scripts/meshwick-boolean.test.mjs`, and
       `meshwick_boolean` names the kernel it used (`manifold` or `BSP fallback`).
-- [ ] **Spend guard before any public instance** — `planAsset` reads the model
-      key from the server environment, so a hosted copy with a key is an open
-      wallet. Per-IP rate limits, a daily cap and token usage in the response are
-      prerequisites for a demo.
+- [x] **Keyless public instances** — the policy is settled as keyless:
+      `MESHWICK_FORGE_KEYLESS=1` beats any configured key, so a hosted copy runs
+      Forge on the pattern planner and there is no wallet behind the endpoint. A
+      keyed public instance is a different product and would still need per-IP
+      limits, a daily cap and token accounting first.
 - [ ] **A public demo in the About field** — `/api/mcp` is already streamable
-      HTTP, so one hosted instance would serve both the studio and MCP clients;
-      Forge either runs keyless on the pattern planner or is gated per the item
-      above.
-- [ ] **A Forge repair round** — plans are validated before execution, but a
-      rejected plan is terminal. Send the validator errors back for one retry,
-      then measure the pass rate over a fixed brief corpus and publish it beside
-      the field notes.
+      HTTP, so one hosted instance would serve both the studio and MCP clients.
+      The policy question is answered; what is left is picking a host.
+- [x] **A Forge repair round** — a rejected plan goes back to the model once
+      with the validator's exact complaints (unknown tool, missing required
+      argument, value outside an enum), and the response reports `attempts` and
+      `repaired` so the retry is visible in the status line.
+- [ ] **Measure the repair pass rate** — run a fixed brief corpus with and
+      without the retry and publish the delta beside the field notes. Needs a
+      model key, so it cannot be measured from a keyless checkout.
 - [ ] **Session traces and replay** — record MCP tool calls under
       `.meshwick/traces/` and replay them; an agent bug report becomes a
       deterministic fixture instead of a description.
-- [ ] **Autosave and WebGL context recovery** — unsaved sculpt work currently
-      dies with a reload, a crash or a GPU reset; a periodic snapshot plus a
-      restore prompt is the cheapest fix for the most expensive failure.
+- [x] **Autosave and WebGL context recovery** — the scene already mirrored to
+      `localStorage` and to the server autosave, which covers a reload. A lost GPU
+      context now cancels the event so the browser may restore it, shows a
+      restoring notice over the stage, and rebuilds the canvas, instead of
+      leaving a black rectangle over unsaved work.
 - [ ] **Scene permalinks** — compress the scene into the URL hash, so a scene is
       shareable without an account, database or backend.
 - [ ] **glTF validation and compression numbers** — run the Khronos validator
@@ -295,9 +305,8 @@ commit that added this list, so it doubles as a record of what changed.
 - [ ] **The catalog as the single source of truth** — generate the tool docs, a
       JSON Schema index and an `npx meshwick-mcp` stdio bridge for clients that
       only speak stdio, from the 83 entries already in `catalog.ts`.
-- [ ] **Licence and citation** — no `LICENSE` file currently means all rights
-      reserved. Pick MIT or Apache-2.0, then add `CITATION.cff` so the field
-      notes are citable.
+- [x] **Licence and citation** — Apache-2.0 in `LICENSE` with the licence field
+      in `package.json`, and a `CITATION.cff` so the field notes are citable.
 - [x] **Line endings** — `.gitattributes` pins LF and marks binaries, so commits
       stop reporting CRLF churn.
 
@@ -321,6 +330,14 @@ npm test
 npm run typecheck
 npm run build
 ```
+
+## Licence
+
+Apache-2.0 — see [LICENSE](LICENSE). In plain terms: use it, modify it, ship it inside a commercial product and sell around it, provided you keep the copyright and licence notices, state which files you changed, and pass the licence on. Section 3 adds an explicit patent grant, and warranty and liability are disclaimed.
+
+What the licence does not do is grant trademark rights: under section 6 the Meshwick name and logo stay with the project, so a fork or a paid derivative should ship under its own name and icon.
+
+If you build on the measurements in [Field notes](#field-notes), [CITATION.cff](CITATION.cff) gives a citable entry for the repository.
 
 ## Repository map
 

@@ -336,6 +336,20 @@ relief, voxel, voxel-stack, contour, lowpoly, times flags.
       archive, so the bundled PNGs are procedural template art tuned to each
       silhouette.
 
+### Project and hosting
+
+- [x] Apache-2.0 licence — `LICENSE`, the `license` field in `package.json`, and
+      a `CITATION.cff` for the README measurements
+- [x] Keyless by configuration — `MESHWICK_FORGE_KEYLESS` ignores any configured
+      key, so a public instance runs the pattern planner instead of the owner's
+      wallet
+- [x] Forge repair round — a rejected plan returns to the model once with the
+      validator's exact errors, and the response reports `attempts` / `repaired`
+- [x] WebGL context recovery — a lost context is kept restorable, announced over
+      the stage, and rebuilt as a fresh canvas
+- [ ] A public demo — the hosted instance and the About link, once a host is
+      chosen
+
 ## Archive reference
 
 Everything found in `~/Downloads/tools` so it is not lost. Shipped items are

@@ -909,20 +909,60 @@ function World() {
   );
 }
 
+/**
+ * A lost GPU context is recoverable, but only if the page asks for it: cancelling
+ * the event keeps the context restorable, and a fresh renderer rebuilds the
+ * resources three.js holds. Without this a driver reset leaves a black rectangle
+ * over unsaved work.
+ */
 export function Viewport() {
+  const [canvas, setCanvas] = useState<HTMLCanvasElement | null>(null);
+  const [generation, setGeneration] = useState(0);
+  const [lost, setLost] = useState(false);
+
+  useEffect(() => {
+    if (!canvas) return;
+    const onLost = (event: Event) => {
+      event.preventDefault();
+      setLost(true);
+    };
+    const onRestored = () => {
+      setLost(false);
+      setGeneration((value) => value + 1);
+    };
+    canvas.addEventListener("webglcontextlost", onLost);
+    canvas.addEventListener("webglcontextrestored", onRestored);
+    return () => {
+      canvas.removeEventListener("webglcontextlost", onLost);
+      canvas.removeEventListener("webglcontextrestored", onRestored);
+    };
+  }, [canvas]);
+
   return (
-    <Canvas
-      shadows
-      dpr={[1, 1.75]}
-      camera={{ position: [5.2, 3.4, 6.3], fov: 38, near: 0.08, far: 80 }}
-      gl={{ antialias: true, preserveDrawingBuffer: true }}
-      onPointerMissed={() => useMeshwick.getState().select(null)}
-      onCreated={({ gl }) => {
-        gl.toneMapping = THREE.ACESFilmicToneMapping;
-        gl.toneMappingExposure = 1.05;
-      }}
-    >
-      <World />
-    </Canvas>
+    <>
+      <Canvas
+        key={generation}
+        shadows
+        dpr={[1, 1.75]}
+        camera={{ position: [5.2, 3.4, 6.3], fov: 38, near: 0.08, far: 80 }}
+        gl={{ antialias: true, preserveDrawingBuffer: true }}
+        onPointerMissed={() => useMeshwick.getState().select(null)}
+        onCreated={({ gl }) => {
+          gl.toneMapping = THREE.ACESFilmicToneMapping;
+          gl.toneMappingExposure = 1.05;
+          setCanvas(gl.domElement);
+        }}
+      >
+        <World />
+      </Canvas>
+      {lost && (
+        <div
+          className="stage-wait"
+          style={{ position: "absolute", inset: 0, zIndex: 4, background: "rgba(16,14,12,0.82)" }}
+        >
+          The GPU context was lost. Restoring the viewport…
+        </div>
+      )}
+    </>
   );
 }

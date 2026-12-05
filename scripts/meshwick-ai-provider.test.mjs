@@ -77,6 +77,21 @@ describe("resolveAiConfig", () => {
     assert.equal(ai.resolveAiConfig({ OPENAI_API_KEY: "   " }), null);
     assert.equal(ai.resolveAiConfig({ AI_PROVIDER: "anthropic", OPENAI_API_KEY: "sk" }), null);
   });
+
+  it("ignores every configured key when the instance is pinned keyless", () => {
+    for (const value of ["1", "true", "yes", "on", "TRUE"]) {
+      assert.equal(
+        ai.resolveAiConfig({
+          ANTHROPIC_API_KEY: "sk-ant",
+          OPENAI_API_KEY: "sk-openai",
+          MESHWICK_FORGE_KEYLESS: value,
+        }),
+        null,
+      );
+    }
+    assert.equal(ai.resolveAiConfig({ OPENAI_API_KEY: "sk", MESHWICK_FORGE_KEYLESS: "0" })?.provider, "openai");
+    assert.equal(ai.resolveAiConfig({ OPENAI_API_KEY: "sk", MESHWICK_FORGE_KEYLESS: "" })?.provider, "openai");
+  });
 });
 
 describe("requestToolCall", () => {

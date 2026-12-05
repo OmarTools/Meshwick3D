@@ -693,7 +693,7 @@ export function Studio() {
         });
         if (parsed) {
           plan = parsed;
-          via = remote.model;
+          via = remote.repaired ? `${remote.model} — repaired` : remote.model;
         } else {
           via = "Pattern planner — model returned no usable calls";
         }

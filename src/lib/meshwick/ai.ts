@@ -14,6 +14,10 @@
  * present wins (`ANTHROPIC_API_KEY` first, then `OPENAI_API_KEY`). Nothing here
  * is imported by the browser bundle: `plan-asset.ts` calls it from a server
  * function only.
+ *
+ * `MESHWICK_FORGE_KEYLESS=1` beats every key: a public instance runs on the
+ * pattern planner, so a visitor cannot spend the owner's credits even if a key
+ * was left in the hosted environment.
  */
 
 export type AiProvider = "openai" | "anthropic";
@@ -74,12 +78,19 @@ function trimBaseUrl(url: string): string {
   return url.replace(/\/+$/, "");
 }
 
+function isOn(env: AiEnv, key: string): boolean {
+  const value = read(env, key)?.toLowerCase();
+  return value === "1" || value === "true" || value === "yes" || value === "on";
+}
+
 /**
  * Resolve provider settings from the environment, or `null` when no usable key
  * is configured. `AI_PROVIDER` may name a provider, but it never invents a key:
  * naming one without its key is a configuration error, reported as null.
  */
 export function resolveAiConfig(env: AiEnv = process.env): AiConfig | null {
+  // Checked before the keys, so the flag cannot be defeated by a configured key.
+  if (isOn(env, "MESHWICK_FORGE_KEYLESS")) return null;
   const anthropicKey = read(env, "ANTHROPIC_API_KEY");
   const openaiKey = read(env, "OPENAI_API_KEY");
   const requested = read(env, "AI_PROVIDER")?.toLowerCase();

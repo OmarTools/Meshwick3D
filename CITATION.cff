@@ -1,0 +1,25 @@
+cff-version: 1.2.0
+title: Meshwick3D
+message: "If you use Meshwick3D or the measurements in its README field notes, cite this repository."
+type: software
+authors:
+  - name: Omar
+    website: "https://github.com/OmarTools"
+repository-code: "https://github.com/OmarTools/Meshwick3D"
+url: "https://github.com/OmarTools/Meshwick3D"
+abstract: >-
+  An AI-native browser 3D asset studio: blockout, sculpting, exact CSG, rigging,
+  animation, mesh contracts, LODs and game-ready export, driven by a React and
+  Three.js editor or by 83 typed MCP tools over streamable HTTP.
+keywords:
+  - 3d
+  - three.js
+  - mcp
+  - procedural-geometry
+  - csg
+  - gltf
+  - rigging
+  - game-assets
+license: Apache-2.0
+version: 0.1.0
+date-released: "2026-12-05"

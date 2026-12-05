@@ -2,6 +2,8 @@
   "name": "meshwick",
   "description": "Meshwick — an AI-native browser 3D asset studio. Block out, sculpt, rig, animate, validate, and export game-ready meshes with 83 MCP tools, exact Manifold CSG, and mesh contracts.",
   "private": true,
+  "license": "Apache-2.0",
+  "author": "Omar (https://github.com/OmarTools)",
   "sideEffects": false,
   "type": "module",
   "overrides": {
