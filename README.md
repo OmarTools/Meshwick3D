@@ -13,8 +13,9 @@ Block out, sculpt, rig, animate, validate, and export game-ready meshes — by h
 [![Three.js](https://img.shields.io/badge/Three.js-r186-000000?logo=three.js&logoColor=white)](https://threejs.org/)
 [![MCP](https://img.shields.io/badge/MCP-streamable_HTTP-6B4FBB)](https://modelcontextprotocol.io/)
 [![Tests](https://img.shields.io/badge/tests-250_passing-2EA043)](#quality)
+[![CI](https://github.com/OmarTools/Meshwick3D/actions/workflows/ci.yml/badge.svg)](https://github.com/OmarTools/Meshwick3D/actions/workflows/ci.yml)
 
-[Features](#what-ships) · [Architecture](#architecture) · [Field notes](#field-notes) · [MCP quick start](#mcp-quick-start) · [Run locally](#run-locally) · [Roadmap](ROADMAP.md)
+[Features](#what-ships) · [Architecture](#architecture) · [Field notes](#field-notes) · [MCP quick start](#mcp-quick-start) · [Run locally](#run-locally) · [What's next](#whats-next) · [Roadmap](ROADMAP.md)
 
 </div>
 
@@ -252,6 +253,53 @@ With no key set the panel uses its deterministic pattern planner and says so; th
 | `npm run build` | Passes, including the WASM bundle |
 
 The test suites cover geometry operations, generators, rigging, export-adjacent transforms, collision, exact CSG volumes, contract checks, the LLM transport, and the MCP layer itself: protocol compliance, malformed input, live-sync revisions, Origin protection, and project-store safety.
+
+GitHub Actions runs the typecheck, lint, test suite and build on every push and pull request, on Node 22 and 24 (`.github/workflows/ci.yml`), so these results are re-derived rather than remembered.
+
+## What's next
+
+Ranked by value per unit of work, not by novelty. Checked items landed with the
+commit that added this list, so it doubles as a record of what changed.
+
+- [x] **CI on every push** — typecheck, lint, tests and the Nitro build run in
+      GitHub Actions on Node 22 and 24; the suite no longer depends on someone
+      remembering to run it.
+- [x] **CSG volume checks** — unions, intersections and differences are asserted
+      against closed-form volumes in `scripts/meshwick-boolean.test.mjs`, and
+      `meshwick_boolean` names the kernel it used (`manifold` or `BSP fallback`).
+- [ ] **Spend guard before any public instance** — `planAsset` reads the model
+      key from the server environment, so a hosted copy with a key is an open
+      wallet. Per-IP rate limits, a daily cap and token usage in the response are
+      prerequisites for a demo.
+- [ ] **A public demo in the About field** — `/api/mcp` is already streamable
+      HTTP, so one hosted instance would serve both the studio and MCP clients;
+      Forge either runs keyless on the pattern planner or is gated per the item
+      above.
+- [ ] **A Forge repair round** — plans are validated before execution, but a
+      rejected plan is terminal. Send the validator errors back for one retry,
+      then measure the pass rate over a fixed brief corpus and publish it beside
+      the field notes.
+- [ ] **Session traces and replay** — record MCP tool calls under
+      `.meshwick/traces/` and replay them; an agent bug report becomes a
+      deterministic fixture instead of a description.
+- [ ] **Autosave and WebGL context recovery** — unsaved sculpt work currently
+      dies with a reload, a crash or a GPU reset; a periodic snapshot plus a
+      restore prompt is the cheapest fix for the most expensive failure.
+- [ ] **Scene permalinks** — compress the scene into the URL hash, so a scene is
+      shareable without an account, database or backend.
+- [ ] **glTF validation and compression numbers** — run the Khronos validator
+      over export fixtures and report meshopt/Draco sizes, turning
+      "game-ready" into a measured claim like the mesher table.
+- [ ] **A golden-scene corpus** — snapshot stats and scene JSON per tool so
+      geometry drift shows up as a diff in CI rather than a user report.
+- [ ] **The catalog as the single source of truth** — generate the tool docs, a
+      JSON Schema index and an `npx meshwick-mcp` stdio bridge for clients that
+      only speak stdio, from the 83 entries already in `catalog.ts`.
+- [ ] **Licence and citation** — no `LICENSE` file currently means all rights
+      reserved. Pick MIT or Apache-2.0, then add `CITATION.cff` so the field
+      notes are citable.
+- [x] **Line endings** — `.gitattributes` pins LF and marks binaries, so commits
+      stop reporting CRLF churn.
 
 ## Run locally
 
