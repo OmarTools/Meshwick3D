@@ -12,7 +12,7 @@ Block out, sculpt, rig, animate, validate, and export game-ready meshes — by h
 [![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=111111)](https://react.dev/)
 [![Three.js](https://img.shields.io/badge/Three.js-r186-000000?logo=three.js&logoColor=white)](https://threejs.org/)
 [![MCP](https://img.shields.io/badge/MCP-streamable_HTTP-6B4FBB)](https://modelcontextprotocol.io/)
-[![Tests](https://img.shields.io/badge/tests-270_passing-2EA043)](#quality)
+[![Tests](https://img.shields.io/badge/tests-280_passing-2EA043)](#quality)
 [![CI](https://github.com/OmarTools/Meshwick3D/actions/workflows/ci.yml/badge.svg)](https://github.com/OmarTools/Meshwick3D/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-Apache--2.0-8A2BE2)](LICENSE)
 
@@ -41,7 +41,7 @@ It is not a wrapper around a hosted 3D generator. The modeling, CSG, validation,
 | **Storage** | Browser autosave, local project store, optional PostgreSQL |
 | **Models** | Any OpenAI-compatible endpoint or Anthropic, configured server-side |
 | **Licence** | Apache-2.0 — commercial use and forks allowed, notices kept, name reserved |
-| **Quality** | Typecheck, ESLint, **270** Node tests, production build |
+| **Quality** | Typecheck, ESLint, **280** Node tests, production build |
 
 ## What ships
 
@@ -195,6 +195,7 @@ Client configuration keys vary by host; the endpoint is the stable part. The ful
 - **Session ids are secrets.** Anyone who has a session id (or a `?session=` join link) can read and edit that live scene. Ids are 128-bit random values; treat join links like passwords.
 - **Sessions live in server memory** (30-minute idle expiry, 60 sessions). That fits `npm run dev` and any long-running Node host. On serverless hosts such as Vercel, consecutive requests can land on different instances, so live sync and screenshots are unreliable there; pass `scene` on each call to stay stateless (`structuredContent.scene` is the next document). An agent whose session has expired is told so in the first reply.
 - **Projects** are stored in `.meshwick/` locally (writes are serialized and a damaged store is moved aside as `projects.json.corrupt-*` rather than overwritten) or in PostgreSQL when `DATABASE_URL` is set. There is no per-user auth on the project store.
+- **Traces** land in `.meshwick/traces/*.jsonl` and hold the exact arguments of each recorded call, so treat them like a log file. File names are hashes of the session id, so a trace never carries a live session token. `MESHWICK_TRACES=0` switches recording off.
 
 Useful entry points:
 
@@ -218,6 +219,18 @@ A typical agent loop:
 2. Validate with `meshwick_check` before export.
 3. Review visually with `meshwick_screenshot`.
 4. Save the project or export GLB/OBJ/STL.
+
+### Session traces
+
+Every `tools/call` that reaches the scene layer is appended to `.meshwick/traces/<session hash>-<date>.jsonl`: the tool, its exact arguments, status, duration, and summary. `npm run traces` reads them back.
+
+```bash
+npm run traces -- list                            # files, sizes, newest first
+npm run traces -- show <file>                     # calls, errors, the tools used
+npm run traces -- replay <file> --out scene.json  # re-run the session on a server
+```
+
+Replay is stateless: each response's scene becomes the input of the next call, so a trace recorded against a live studio reproduces the same scene chain anywhere. Failed calls stay in the trace, because reproducing the failure is the point. Viewport captures (`meshwick_screenshot`, `meshwick_turntable`) and project-store calls are not traced — they are not part of the scene chain. Set `MESHWICK_TRACES=0` to turn recording off; each file stops growing at 4 MB.
 
 ## Forge configuration
 
@@ -254,7 +267,7 @@ Plans are checked against the tool catalog before anything runs: an unknown tool
 |---|---|
 | `npm run typecheck` | Passes |
 | `npm run lint` | Passes |
-| `npm test` | **270 / 270** |
+| `npm test` | **280 / 280** |
 | `npm run build` | Passes, including the WASM bundle |
 
 The test suites cover geometry operations, generators, rigging, export-adjacent transforms, collision, exact CSG volumes, contract checks, the LLM transport, and the MCP layer itself: protocol compliance, malformed input, live-sync revisions, Origin protection, and project-store safety.
@@ -287,9 +300,11 @@ repository, so the list doubles as a record of what changed.
 - [ ] **Measure the repair pass rate** — run a fixed brief corpus with and
       without the retry and publish the delta beside the field notes. Needs a
       model key, so it cannot be measured from a keyless checkout.
-- [ ] **Session traces and replay** — record MCP tool calls under
-      `.meshwick/traces/` and replay them; an agent bug report becomes a
-      deterministic fixture instead of a description.
+- [x] **Session traces and replay** — each scene tool call is appended to
+      `.meshwick/traces/` with its exact arguments (session id as a hash, 4 MB per
+      file), and `npm run traces -- list | show | replay` re-runs a recorded
+      session statelessly, carrying each scene forward into the next call. An
+      agent bug report is now a fixture instead of a description.
 - [x] **Autosave and WebGL context recovery** — the scene already mirrored to
       `localStorage` and to the server autosave, which covers a reload. A lost GPU
       context now cancels the event so the browser may restore it, shows a

@@ -73,6 +73,9 @@ queued items are the remaining planned slices.
 - [x] **Transactional compose** — `meshwick_compose` commits all steps or none,
       returns created ids, and no longer leaks a partial batch into an MCP
       session
+- [x] **Session traces** — scene tool calls are appended to
+      `.meshwick/traces/*.jsonl` with their arguments, and
+      `npm run traces -- list|show|replay` re-runs a recorded session statelessly
 - [x] **Scene permalinks** — Export → Copy scene link deflates the scene into
       the URL hash and opening it loads the scene ahead of the autosave, with a
       120 KB cap so oversized scenes fail with an explanation

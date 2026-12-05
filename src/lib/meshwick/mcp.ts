@@ -710,6 +710,20 @@ async function respond(msg: Rpc, request: Request): Promise<Response | null> {
           }),
         );
         bucket.activityRev += 1;
+        // The trace is the replayable copy: exact arguments, in order, with the
+        // session reduced to a hash. Best effort, so it never affects the reply.
+        void import("./traces.server")
+          .then((traces) =>
+            traces.recordTraceCall({
+              sessionId: activeId,
+              tool: String(params.name ?? "unknown"),
+              args,
+              status: body.isError === true ? "error" : "ok",
+              durationMs,
+              summary: bodySummary(result.body) || "No summary",
+            }),
+          )
+          .catch(() => {});
       }
     }
   }
