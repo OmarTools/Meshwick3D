@@ -73,6 +73,12 @@ queued items are the remaining planned slices.
 - [x] **Transactional compose** — `meshwick_compose` commits all steps or none,
       returns created ids, and no longer leaks a partial batch into an MCP
       session
+- [x] **Scene permalinks** — Export → Copy scene link deflates the scene into
+      the URL hash and opening it loads the scene ahead of the autosave, with a
+      120 KB cap so oversized scenes fail with an explanation
+- [x] **Generated tool reference** — `npm run docs:tools` writes `docs/tools.md`
+      and `docs/tools.schema.json` from the MCP catalog, and a test fails when
+      either file drifts
 - [x] **Studio parity** — the panels expose what the tools can do: the Check
       panel reports full mesh stats, validation issues, one-click repair and
       silhouette scoring; multi-selection runs assembly QA; the Rig panel fills

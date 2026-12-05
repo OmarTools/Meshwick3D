@@ -35,6 +35,7 @@ import { useAssetLibrary } from "@/lib/meshwick/asset-store";
 import { localBox } from "@/lib/meshwick/bounds";
 import { applyBooleanTool, applyTool } from "@/lib/meshwick/ops";
 import { IMAGE_PRESET_SPECS } from "@/lib/meshwick/image-presets";
+import { decodeScenePermalink, encodeScenePermalink, PERMALINK_PREFIX } from "@/lib/meshwick/permalink";
 import { planAsset } from "@/lib/meshwick/plan-asset";
 import { localPlan, normalizeModelPlan } from "@/lib/meshwick/planner";
 import { withPivot } from "@/lib/meshwick/pivot";
@@ -246,7 +247,6 @@ export function Studio() {
     const unwatch = watchShots(setShotUrl);
     void fetchProjects().then(setProjects).catch(() => setProjects([]));
     let ready = false;
-    let restoredLocal = false;
     const unsub = useMeshwick.subscribe((state, prev) => {
       if (!ready) return;
       if (state.scene !== prev.scene) {
@@ -283,19 +283,21 @@ export function Studio() {
         }, 2500);
       }
     });
-    try {
-      const raw = localStorage.getItem("meshwick.scene.v1") ?? localStorage.getItem("kiln.scene.v1");
-      if (raw) {
-        const loaded = sanitizeScene(JSON.parse(raw));
-        if (loaded.nodes.length) {
-          useMeshwick.getState().replaceSilent(loaded);
-          restoredLocal = true;
+    const restoreAutosave = () => {
+      let restored = false;
+      try {
+        const raw = localStorage.getItem("meshwick.scene.v1") ?? localStorage.getItem("kiln.scene.v1");
+        if (raw) {
+          const loaded = sanitizeScene(JSON.parse(raw));
+          if (loaded.nodes.length) {
+            useMeshwick.getState().replaceSilent(loaded);
+            restored = true;
+          }
         }
+      } catch {
+        /* keep the empty floor */
       }
-    } catch {
-      /* keep the empty floor */
-    }
-    if (!restoredLocal) {
+      if (restored) return;
       void fetch("/api/projects?id=autosave")
         .then(async (response) => (response.ok ? response.json() : null))
         .then((data) => {
@@ -309,6 +311,25 @@ export function Studio() {
           }
         })
         .catch(() => {});
+    };
+    // A scene link is an explicit instruction from whoever shared it, so it opens
+    // instead of the autosave; a damaged link falls back to the autosave rather
+    // than leaving the stage empty.
+    const linkHash = window.location.hash;
+    if (linkHash.startsWith(PERMALINK_PREFIX)) {
+      void decodeScenePermalink(linkHash)
+        .then((opened) => {
+          if (opened.ok) {
+            useMeshwick.getState().replaceSilent(opened.scene);
+            setStatus(`Loaded \u201c${opened.scene.name}\u201d from the link. Autosave still tracks your edits.`);
+            return;
+          }
+          setStatus(`Scene link not opened: ${opened.error}. Restoring the autosave instead.`);
+          restoreAutosave();
+        })
+        .catch(() => restoreAutosave());
+    } else {
+      restoreAutosave();
     }
     ready = true;
     setMounted(true);
@@ -676,6 +697,22 @@ export function Studio() {
     }
   }
 
+  async function copySceneLink() {
+    setStatus("Packing the scene into a link…");
+    const packed = await encodeScenePermalink(useMeshwick.getState().scene);
+    if (!packed.ok) {
+      setStatus(packed.error);
+      return;
+    }
+    const url = `${window.location.origin}${window.location.pathname}${packed.hash}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      setStatus("Scene link copied. It carries the scene itself: no account, no project, no server.");
+    } catch {
+      setStatus(`Copy failed, so the link stays here: ${url}`);
+    }
+  }
+
   async function forge() {
     const text = prompt.trim();
     if (text.length < 2 || busy) return;
@@ -992,6 +1029,8 @@ export function Studio() {
               </button>
               <p className="muted">Game shaders export as their base color unless baked to an image. PBR textures stay in the file. Rigged meshes export their skeleton and pose animation in GLB. Selections and groups export as one mesh file.</p>
               <button type="button" onClick={() => exportJson(`${slugName(scene.name)}.meshwick.json`, scene)}>Scene JSON</button>
+              <button type="button" onClick={() => void copySceneLink()}>Copy scene link</button>
+              <p className="muted">A link packs the scene into the URL and opens it in any studio, with no account or project behind it. Links are capped at 120 KB, so a scene with embedded models or textures needs Scene JSON or a saved project instead.</p>
             </div>
           </details>
           <input

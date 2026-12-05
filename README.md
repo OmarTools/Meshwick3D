@@ -12,7 +12,7 @@ Block out, sculpt, rig, animate, validate, and export game-ready meshes — by h
 [![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=111111)](https://react.dev/)
 [![Three.js](https://img.shields.io/badge/Three.js-r186-000000?logo=three.js&logoColor=white)](https://threejs.org/)
 [![MCP](https://img.shields.io/badge/MCP-streamable_HTTP-6B4FBB)](https://modelcontextprotocol.io/)
-[![Tests](https://img.shields.io/badge/tests-261_passing-2EA043)](#quality)
+[![Tests](https://img.shields.io/badge/tests-270_passing-2EA043)](#quality)
 [![CI](https://github.com/OmarTools/Meshwick3D/actions/workflows/ci.yml/badge.svg)](https://github.com/OmarTools/Meshwick3D/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-Apache--2.0-8A2BE2)](LICENSE)
 
@@ -41,7 +41,7 @@ It is not a wrapper around a hosted 3D generator. The modeling, CSG, validation,
 | **Storage** | Browser autosave, local project store, optional PostgreSQL |
 | **Models** | Any OpenAI-compatible endpoint or Anthropic, configured server-side |
 | **Licence** | Apache-2.0 — commercial use and forks allowed, notices kept, name reserved |
-| **Quality** | Typecheck, ESLint, **261** Node tests, production build |
+| **Quality** | Typecheck, ESLint, **270** Node tests, production build |
 
 ## What ships
 
@@ -55,7 +55,7 @@ It is not a wrapper around a hosted 3D generator. The modeling, CSG, validation,
 | **Look development** | PBR materials, procedural textures, game shaders, emissive/opacity controls, texture baking, photo-to-PBR conversion, clay/normal/UV/wireframe diagnostics and rig pose sheets |
 | **Exact CSG** | Volume-correct union, difference, and intersection through a lazily loaded Manifold kernel, with a BSP fallback |
 | **Mesh contracts** | Topology, watertightness, triangle budget, ground contact, size tolerance, minimum wall, genus, and component count, with one-click repair, silhouette scoring, and assembly QA in the editor |
-| **Assets** | Browser-local prefab library, reusable groups, saved projects, scene import/export |
+| **Assets** | Browser-local prefab library, reusable groups, saved projects, scene import/export, and scene permalinks (the whole scene compressed into a URL) |
 | **LODs** | Auto-decimated or hand-built detail sets with distance switching and an `MSFT_lod` GLB chain |
 | **Forge** | Natural-language scene plans from an OpenAI-compatible or Anthropic model, with a deterministic pattern planner when no key is configured |
 | **Agent access** | 83 typed MCP tools, resource URIs, prompt templates, live scene sync, viewport screenshots and turntables |
@@ -187,7 +187,7 @@ Start the app, then point an MCP client at the streamable-HTTP endpoint:
 }
 ```
 
-Client configuration keys vary by host; the endpoint is the stable part. Every tool is namespaced `meshwick_*`, carries MCP `readOnlyHint` / `destructiveHint` / `idempotentHint` annotations so hosts can decide when to ask before running it, and publishes a schema that strict function-calling clients accept.
+Client configuration keys vary by host; the endpoint is the stable part. The full tool list is generated from the catalog: [docs/tools.md](docs/tools.md) for people and [docs/tools.schema.json](docs/tools.schema.json) for clients, both written by `npm run docs:tools`. Every tool is namespaced `meshwick_*`, carries MCP `readOnlyHint` / `destructiveHint` / `idempotentHint` annotations so hosts can decide when to ask before running it, and publishes a schema that strict function-calling clients accept.
 
 ### Security and hosting notes
 
@@ -254,7 +254,7 @@ Plans are checked against the tool catalog before anything runs: an unknown tool
 |---|---|
 | `npm run typecheck` | Passes |
 | `npm run lint` | Passes |
-| `npm test` | **261 / 261** |
+| `npm test` | **270 / 270** |
 | `npm run build` | Passes, including the WASM bundle |
 
 The test suites cover geometry operations, generators, rigging, export-adjacent transforms, collision, exact CSG volumes, contract checks, the LLM transport, and the MCP layer itself: protocol compliance, malformed input, live-sync revisions, Origin protection, and project-store safety.
@@ -295,16 +295,20 @@ repository, so the list doubles as a record of what changed.
       context now cancels the event so the browser may restore it, shows a
       restoring notice over the stage, and rebuilds the canvas, instead of
       leaving a black rectangle over unsaved work.
-- [ ] **Scene permalinks** — compress the scene into the URL hash, so a scene is
-      shareable without an account, database or backend.
+- [x] **Scene permalinks** — Export → Copy scene link deflates the scene into
+      `#scene=`, and opening that URL loads it ahead of the autosave. Links are
+      capped at 120 KB, so a scene carrying embedded models or textures says so
+      instead of producing a URL nobody can paste.
 - [ ] **glTF validation and compression numbers** — run the Khronos validator
       over export fixtures and report meshopt/Draco sizes, turning
       "game-ready" into a measured claim like the mesher table.
 - [ ] **A golden-scene corpus** — snapshot stats and scene JSON per tool so
       geometry drift shows up as a diff in CI rather than a user report.
-- [ ] **The catalog as the single source of truth** — generate the tool docs, a
-      JSON Schema index and an `npx meshwick-mcp` stdio bridge for clients that
-      only speak stdio, from the 83 entries already in `catalog.ts`.
+- [x] **Tool docs and schemas from the catalog** — `npm run docs:tools` renders
+      `docs/tools.md` and `docs/tools.schema.json` from the 83 catalog entries, and
+      a test fails when either file drifts from the catalog.
+- [ ] **An `npx meshwick-mcp` stdio bridge** — the last piece of that item: a
+      stdio shim for MCP clients that cannot speak streamable HTTP.
 - [x] **Licence and citation** — Apache-2.0 in `LICENSE` with the licence field
       in `package.json`, and a `CITATION.cff` so the field notes are citable.
 - [x] **Line endings** — `.gitattributes` pins LF and marks binaries, so commits
@@ -348,6 +352,7 @@ src/routes/                TanStack Start routes and the MCP endpoint
 scripts/                   Node test suites and measurement scripts
 migrations/                PostgreSQL schema
 docs/images/               README captures from the running app
+docs/tools.md              generated tool reference (npm run docs:tools)
 ```
 
 ## Roadmap

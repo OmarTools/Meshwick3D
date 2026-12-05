@@ -19,6 +19,7 @@
     "test": "node --test scripts/**/*.test.mjs",
     "test:meshwick": "node --test scripts/meshwick-*.test.mjs",
     "lint": "eslint .",
+    "docs:tools": "node scripts/generate-tool-docs.mjs",
     "format": "prettier --write ."
   },
   "dependencies": {
