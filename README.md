@@ -12,7 +12,7 @@ Block out, sculpt, rig, animate, validate, and export game-ready meshes — by h
 [![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=111111)](https://react.dev/)
 [![Three.js](https://img.shields.io/badge/Three.js-r186-000000?logo=three.js&logoColor=white)](https://threejs.org/)
 [![MCP](https://img.shields.io/badge/MCP-streamable_HTTP-6B4FBB)](https://modelcontextprotocol.io/)
-[![Tests](https://img.shields.io/badge/tests-280_passing-2EA043)](#quality)
+[![Tests](https://img.shields.io/badge/tests-284_passing-2EA043)](#quality)
 [![CI](https://github.com/OmarTools/Meshwick3D/actions/workflows/ci.yml/badge.svg)](https://github.com/OmarTools/Meshwick3D/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-Apache--2.0-8A2BE2)](LICENSE)
 
@@ -41,7 +41,7 @@ It is not a wrapper around a hosted 3D generator. The modeling, CSG, validation,
 | **Storage** | Browser autosave, local project store, optional PostgreSQL |
 | **Models** | Any OpenAI-compatible endpoint or Anthropic, configured server-side |
 | **Licence** | Apache-2.0 — commercial use and forks allowed, notices kept, name reserved |
-| **Quality** | Typecheck, ESLint, **280** Node tests, production build |
+| **Quality** | Typecheck, ESLint, **284** Node tests, production build |
 
 ## What ships
 
@@ -220,6 +220,23 @@ A typical agent loop:
 3. Review visually with `meshwick_screenshot`.
 4. Save the project or export GLB/OBJ/STL.
 
+### stdio clients
+
+Clients that only speak stdio bridge to the same endpoint, with no server of their own to run:
+
+```json
+{
+  "mcpServers": {
+    "meshwick": {
+      "command": "node",
+      "args": ["/path/to/Meshwick3D/bin/meshwick-mcp.mjs", "http://localhost:8080/api/mcp"]
+    }
+  }
+}
+```
+
+`bin/meshwick-mcp.mjs` reads newline-delimited JSON-RPC on stdin, forwards each message to `MESHWICK_URL` (or the argument), and keeps the `mcp-session-id` the server issues so the whole conversation stays in one scene. It imports nothing from the app and needs only Node.
+
 ### Session traces
 
 Every `tools/call` that reaches the scene layer is appended to `.meshwick/traces/<session hash>-<date>.jsonl`: the tool, its exact arguments, status, duration, and summary. `npm run traces` reads them back.
@@ -267,7 +284,7 @@ Plans are checked against the tool catalog before anything runs: an unknown tool
 |---|---|
 | `npm run typecheck` | Passes |
 | `npm run lint` | Passes |
-| `npm test` | **280 / 280** |
+| `npm test` | **284 / 284** |
 | `npm run build` | Passes, including the WASM bundle |
 
 The test suites cover geometry operations, generators, rigging, export-adjacent transforms, collision, exact CSG volumes, contract checks, the LLM transport, and the MCP layer itself: protocol compliance, malformed input, live-sync revisions, Origin protection, and project-store safety.
@@ -322,8 +339,10 @@ repository, so the list doubles as a record of what changed.
 - [x] **Tool docs and schemas from the catalog** — `npm run docs:tools` renders
       `docs/tools.md` and `docs/tools.schema.json` from the 83 catalog entries, and
       a test fails when either file drifts from the catalog.
-- [ ] **An `npx meshwick-mcp` stdio bridge** — the last piece of that item: a
-      stdio shim for MCP clients that cannot speak streamable HTTP.
+- [x] **A stdio bridge** — `bin/meshwick-mcp.mjs` forwards newline-delimited
+      JSON-RPC to the HTTP endpoint and keeps the session the server issues, so
+      stdio-only hosts reach the same 83 tools. It runs on plain Node; the `bin`
+      entry is what `npx meshwick-mcp` would use once the package is published.
 - [x] **Licence and citation** — Apache-2.0 in `LICENSE` with the licence field
       in `package.json`, and a `CITATION.cff` so the field notes are citable.
 - [x] **Line endings** — `.gitattributes` pins LF and marks binaries, so commits
@@ -364,7 +383,8 @@ If you build on the measurements in [Field notes](#field-notes), [CITATION.cff](
 src/components/meshwick/   React studio, viewport, inspector, panels
 src/lib/meshwick/          scene model, geometry, rigging, MCP, checks, Forge
 src/routes/                TanStack Start routes and the MCP endpoint
-scripts/                   Node test suites and measurement scripts
+scripts/                   Node test suites, trace CLI and docs generator
+bin/                       stdio MCP bridge (plain Node, no imports from the app)
 migrations/                PostgreSQL schema
 docs/images/               README captures from the running app
 docs/tools.md              generated tool reference (npm run docs:tools)

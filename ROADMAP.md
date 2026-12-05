@@ -73,6 +73,9 @@ queued items are the remaining planned slices.
 - [x] **Transactional compose** — `meshwick_compose` commits all steps or none,
       returns created ids, and no longer leaks a partial batch into an MCP
       session
+- [x] **stdio MCP bridge** — `bin/meshwick-mcp.mjs` forwards newline-delimited
+      JSON-RPC to the HTTP endpoint and keeps the server's session, for hosts that
+      cannot speak streamable HTTP
 - [x] **Session traces** — scene tool calls are appended to
       `.meshwick/traces/*.jsonl` with their arguments, and
       `npm run traces -- list|show|replay` re-runs a recorded session statelessly
