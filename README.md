@@ -17,7 +17,7 @@ Block out, sculpt, rig, animate, validate, and export game-ready meshes — by h
 [![Release](https://img.shields.io/github/v/release/OmarTools/Meshwick3D)](https://github.com/OmarTools/Meshwick3D/releases/latest)
 [![License](https://img.shields.io/badge/license-Apache--2.0-8A2BE2)](LICENSE)
 
-[Features](#what-ships) · [Architecture](#architecture) · [Field notes](#field-notes) · [MCP quick start](#mcp-quick-start) · [Download](#run-from-a-release) · [Run locally](#run-locally) · [What's next](#whats-next) · [Roadmap](ROADMAP.md)
+[Quick start](#quick-start) · [Features](#what-ships) · [Architecture](#architecture) · [Field notes](#field-notes) · [MCP quick start](#mcp-quick-start) · [Run locally](#run-locally) · [What's next](#whats-next) · [Roadmap](ROADMAP.md)
 
 </div>
 
@@ -26,6 +26,42 @@ Block out, sculpt, rig, animate, validate, and export game-ready meshes — by h
 Meshwick is a browser-based 3D blockout and asset studio built around a single, validated scene document. A human can work in the React/Three.js editor while an AI agent works through MCP — both use the same geometry, material, rigging, and export tools.
 
 It is not a wrapper around a hosted 3D generator. The modeling, CSG, validation, rigging, animation, LOD, and export pipeline are implemented in the project.
+
+## Quick start
+
+The fastest way to run Meshwick is a release download. You need Node.js 22 or newer ([nodejs.org](https://nodejs.org/)).
+
+1. Download the latest release from [Releases](https://github.com/OmarTools/Meshwick3D/releases/latest) and unpack it.
+   - **Windows:** `meshwick-*-windows.zip`, then double-click `Start Meshwick.cmd`.
+   - **Linux and macOS:** `meshwick-*-unix.tar.gz`, then run `./start-meshwick.sh`.
+2. The launcher starts the server and opens the studio at **http://127.0.0.1:8080** (or the next free port, which it prints). Keep its window open while you use Meshwick.
+3. Connect your AI agent over MCP. Most clients (Cursor, VS Code, Codex and others) accept a URL; add this to the client's MCP config:
+
+   ```json
+   {
+     "mcpServers": {
+       "meshwick": { "url": "http://127.0.0.1:8080/api/mcp" }
+     }
+   }
+   ```
+
+   Clients that only start a command over stdio (Claude Desktop, for example) use the bridge in the release folder instead:
+
+   ```json
+   {
+     "mcpServers": {
+       "meshwick": {
+         "command": "node",
+         "args": ["C:/path/to/meshwick-mcp.mjs", "http://127.0.0.1:8080/api/mcp"]
+       }
+     }
+   }
+   ```
+
+   In the studio, open the Forge panel → **Wire** → **Copy config** to copy a config that also joins the scene open in your browser, so the agent edits the scene you see. If the launcher picked another port, use that port in the URL.
+4. Ask the agent to build something, for example: *"Use `meshwick_compose` to build a lantern, then run `meshwick_check` and `meshwick_screenshot`."*
+
+Full details are below in [Run from a release](#run-from-a-release) and [MCP quick start](#mcp-quick-start).
 
 ![Meshwick studio showing the Temple Gate procedural layout, inspector, outliner, and viewport](docs/images/studio.png)
 
@@ -235,6 +271,8 @@ Clients that only speak stdio bridge to the same endpoint, with no server of the
   }
 }
 ```
+
+In a release download this bridge is the top-level `meshwick-mcp.mjs`. In the studio, the Forge panel → **Wire** → **Copy config** button copies a config whose URL carries the open browser session, so the agent edits the same live scene.
 
 `bin/meshwick-mcp.mjs` reads newline-delimited JSON-RPC on stdin, forwards each message to `MESHWICK_URL` (or the argument), and keeps the `mcp-session-id` the server issues so the whole conversation stays in one scene. It imports nothing from the app and needs only Node.
 
