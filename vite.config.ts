@@ -69,7 +69,8 @@ export default defineConfig(({ command, isPreview }) => ({
     ...(command === "build" || isPreview
       ? [
           nitro({
-            preset: "vercel",
+            // Releases ship a plain Node server; Vercel stays the default.
+            preset: process.env.MESHWICK_NITRO_PRESET?.trim() || "vercel",
           }),
         ]
       : []),

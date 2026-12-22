@@ -359,6 +359,10 @@ relief, voxel, voxel-stack, contour, lowpoly, times flags.
       validator's exact errors, and the response reports `attempts` / `repaired`
 - [x] WebGL context recovery — a lost context is kept restorable, announced over
       the stage, and rebuilt as a fresh canvas
+- [x] Release downloads — a `v*` tag builds the standalone Node server, copies
+      the runtime PGLite and Manifold WASM assets into it, smoke-tests the
+      packaged server over MCP, and attaches `meshwick-<version>-windows.zip`
+      and `meshwick-<version>-unix.tar.gz` to GitHub Releases
 - [ ] A public demo — the hosted instance and the About link, once a host is
       chosen
 

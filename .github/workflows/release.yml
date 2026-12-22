@@ -1,0 +1,62 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test
+      - name: Build standalone server
+        run: npm run build
+        env:
+          MESHWICK_NITRO_PRESET: node-server
+      - name: Package release archives
+        run: node scripts/make-release.mjs
+      - name: Smoke-test the Windows archive
+        run: |
+          mkdir -p /tmp/pkg-zip /tmp/pkg-tar
+          unzip -q artifacts/release/meshwick-*-windows.zip -d /tmp/pkg-zip
+          node scripts/release-smoke.mjs "/tmp/pkg-zip/$(ls /tmp/pkg-zip)"
+      - name: Smoke-test the Unix archive
+        run: |
+          tar -xzf artifacts/release/meshwick-*-unix.tar.gz -C /tmp/pkg-tar
+          node scripts/release-smoke.mjs "/tmp/pkg-tar/$(ls /tmp/pkg-tar)"
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            TAG="$GITHUB_REF_NAME"
+            if [ "$TAG" != "v$VERSION" ]; then
+              echo "Tag $TAG does not match package.json version v$VERSION"
+              exit 1
+            fi
+          else
+            TAG="v$VERSION"
+          fi
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" artifacts/release/meshwick-*.zip artifacts/release/meshwick-*.tar.gz --clobber
+          else
+            gh release create "$TAG" artifacts/release/meshwick-*.zip artifacts/release/meshwick-*.tar.gz \
+              --title "Meshwick $VERSION" --notes-file artifacts/release/RELEASE_NOTES.md
+          fi

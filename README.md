@@ -14,9 +14,10 @@ Block out, sculpt, rig, animate, validate, and export game-ready meshes — by h
 [![MCP](https://img.shields.io/badge/MCP-streamable_HTTP-6B4FBB)](https://modelcontextprotocol.io/)
 [![Tests](https://img.shields.io/badge/tests-284_passing-2EA043)](#quality)
 [![CI](https://github.com/OmarTools/Meshwick3D/actions/workflows/ci.yml/badge.svg)](https://github.com/OmarTools/Meshwick3D/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/OmarTools/Meshwick3D)](https://github.com/OmarTools/Meshwick3D/releases/latest)
 [![License](https://img.shields.io/badge/license-Apache--2.0-8A2BE2)](LICENSE)
 
-[Features](#what-ships) · [Architecture](#architecture) · [Field notes](#field-notes) · [MCP quick start](#mcp-quick-start) · [Run locally](#run-locally) · [What's next](#whats-next) · [Roadmap](ROADMAP.md)
+[Features](#what-ships) · [Architecture](#architecture) · [Field notes](#field-notes) · [MCP quick start](#mcp-quick-start) · [Download](#run-from-a-release) · [Run locally](#run-locally) · [What's next](#whats-next) · [Roadmap](ROADMAP.md)
 
 </div>
 
@@ -289,7 +290,7 @@ Plans are checked against the tool catalog before anything runs: an unknown tool
 
 The test suites cover geometry operations, generators, rigging, export-adjacent transforms, collision, exact CSG volumes, contract checks, the LLM transport, and the MCP layer itself: protocol compliance, malformed input, live-sync revisions, Origin protection, and project-store safety.
 
-GitHub Actions runs the typecheck, lint, test suite and build on every push and pull request, on Node 22 and 24 (`.github/workflows/ci.yml`), so these results are re-derived rather than remembered.
+GitHub Actions runs the typecheck, lint, test suite and build on every push and pull request, on Node 22 and 24 (`.github/workflows/ci.yml`), so these results are re-derived rather than remembered. The release workflow (`.github/workflows/release.yml`) runs the same checks, builds the standalone server, smoke-tests both release archives over HTTP and MCP, and attaches them to the GitHub release.
 
 ## What's next
 
@@ -299,6 +300,12 @@ repository, so the list doubles as a record of what changed.
 - [x] **CI on every push** — typecheck, lint, tests and the Nitro build run in
       GitHub Actions on Node 22 and 24; the suite no longer depends on someone
       remembering to run it.
+- [x] **Release downloads** — a `v*` tag builds the standalone Node server in
+      GitHub Actions, copies the runtime PGLite and Manifold WASM assets Nitro
+      does not trace, smoke-tests the packaged server over MCP (exact boolean,
+      project save) on both archives, and attaches a Windows zip and a Unix
+      tar.gz to the GitHub release. Unpack and run one launcher instead of
+      `git clone`, `npm ci` and `npm run dev`; Node 22+ is still required.
 - [x] **CSG volume checks** — unions, intersections and differences are asserted
       against closed-form volumes in `scripts/meshwick-boolean.test.mjs`, and
       `meshwick_boolean` names the kernel it used (`manifold` or `BSP fallback`).
@@ -348,6 +355,15 @@ repository, so the list doubles as a record of what changed.
 - [x] **Line endings** — `.gitattributes` pins LF and marks binaries, so commits
       stop reporting CRLF churn.
 
+## Run from a release
+
+If you only want to use Meshwick, skip the clone and install steps. Download the latest release from [Releases](https://github.com/OmarTools/Meshwick3D/releases/latest), unpack it, and start it:
+
+- **Windows:** double-click `Start Meshwick.cmd`.
+- **Linux and macOS:** run `./start-meshwick.sh` (or `node start.mjs`).
+
+The launcher starts the server, waits until it answers, opens the studio at **http://127.0.0.1:8080** (or the next free port), and prints the MCP endpoint. It needs Node.js 22 or newer on the machine; nothing else is installed. Projects and traces stay in `.meshwick` inside the unpacked directory. The archive contains the studio, the MCP server, the stdio bridge and all 83 tools, but not the test suites or the measurement scripts.
+
 ## Run locally
 
 **Requirements:** Node.js 22+ and npm.
@@ -383,7 +399,8 @@ If you build on the measurements in [Field notes](#field-notes), [CITATION.cff](
 src/components/meshwick/   React studio, viewport, inspector, panels
 src/lib/meshwick/          scene model, geometry, rigging, MCP, checks, Forge
 src/routes/                TanStack Start routes and the MCP endpoint
-scripts/                   Node test suites, trace CLI and docs generator
+scripts/                   Node test suites, trace CLI, docs generator and release packaging
+packaging/                 release launchers and the end-user README.txt, packed by scripts/make-release.mjs
 bin/                       stdio MCP bridge (plain Node, no imports from the app)
 migrations/                PostgreSQL schema
 docs/images/               README captures from the running app
